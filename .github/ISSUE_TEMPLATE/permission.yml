@@ -1,0 +1,26 @@
+name: 申请使用或参与开发
+description: 仅提交可公开的用途和范围。请勿附上合同、证件或商业秘密。
+title: "[授权意向] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先阅读 [契墨版权与许可协议](https://github.com/pugyy/qimo-lang/blob/main/LICENSE)。这里是公开页面。提交意向不会自动获得授权。
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 希望沟通的用途
+      options:
+        - 参与开发、文档或翻译
+        - 二次创作或再分发
+        - 商业使用
+        - 其他许可问题
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 计划使用的版本、组件和范围
+      description: 简述公开信息即可。请勿提交私密联系方式、源码、补丁或合同。
+    validations:
+      required: true

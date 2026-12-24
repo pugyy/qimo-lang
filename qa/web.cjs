@@ -23,10 +23,14 @@ const {chromium}=require('playwright-core'),assert=require('assert'),path=requir
  await click('试判');await click('反推条件');await want('result','会员');await click('生成测试');await want('state','已生成边界快照');await click('追加到源码并测试');await want('result','边界快照');
  await click('助写');await click('生成提示词');await want('result','独立约定');
  const [f]=await Promise.all([p.waitForEvent('download'),click('代码卡片')]);assert(f.suggestedFilename().endsWith('.png'));
- for(let i=1;i<5;i++){await p.selectOption('#course',String(i));await want('state','检查完成');await click('▶ 运行');await want('state','运行完成');console.log(await p.locator('#result').innerText());await click('执行测试');await want('result','通过')}
+ for(let i=1;i<6;i++){await p.selectOption('#course',String(i));await want('state','检查完成');await click('▶ 运行');await want('state','运行完成');console.log(await p.locator('#result').innerText());await click('执行测试');await want('result','通过')}
+ await click('借 3 册');await want('result','7册');
+ await click('借 11 册');await want('result','E301');
+ await click('借 10 册');await want('result','0册');
+ await click('版权与许可');await want('rights','DXK');await want('rights','书面协议');await click('关闭');
  await p.selectOption('#course','0');await want('state','检查完成');await click('50元');await want('big','0元');
  if(process.env.QIMO_SHOT)await p.screenshot({path:process.env.QIMO_SHOT});
- await p.locator('summary').click();await p.getByLabel('免邮门槛（元）').fill('60');await click('写回并对照');await want('result','59元');
+ await p.locator('#pane summary').click();await p.getByLabel('免邮门槛（元）').fill('60');await click('写回并对照');await want('result','59元');
  await p.setViewportSize({width:390,height:844});await click('夜读');assert(await p.evaluate(()=>document.body.scrollWidth<=390));
  console.log('PASS offline lab');
  }finally{await browser.close()}

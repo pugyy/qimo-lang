@@ -1,40 +1,64 @@
+<div align="center">
+
+<img src="docs/契墨印.svg" width="68" height="68" alt="Qimo seal">
+
 # Qimo · 契墨
 
-**What happens to a 50-yuan order when a free-shipping threshold moves by one yuan?** Qimo is a programming language with Chinese syntax for writing rules, checking independent expectations, and tracing changes to affected records.
+**A statically typed programming language with Chinese syntax and executable contracts**
 
-[Try the browser lab](https://pugyy.github.io/qimo-lang/) · [Windows x64 preview](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1) · [中文首页](README.md)
+[Try Qimo](https://pugyy.github.io/qimo-lang/#borrow) · [Windows x64 preview](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1) · [Build from source](BUILDING.md) · [中文首页](README.md)
+
+</div>
+
+## What the name means
+
+**契** means an agreement. **墨** means ink. Qimo lets you put the conditions a program must satisfy next to the code that implements them. Readers can see the promise, and the program can check it.
+
+Qimo supports command-line tools, spreadsheet processing and Windows desktop applications. Units catch mismatched quantities at compile time. Decision tables carry reasons, and an independent specification can check the behavior of rules written by a person or drafted by a model.
+
+## Borrowing a book
 
 ~~~text
-单位 元
-规则 运费（金额：元） → 元 {
-    当 未满 50元 则 5元 因 “基础运费”
-    当 满 50元 则 0元 因 “满 50 元免邮”
+单位 册
+
+函数 借出（库存：册，借阅：册） → 册
+    要求 借阅 > 0册 且 借阅 ≤ 库存
+    保证 结果 + 借阅 == 库存
+{
+    返回 库存 - 借阅
 }
-输出（运费（50元））
+
+输出（借出（10册，3册））
 ~~~
 
-The two rows charge 5 yuan below 50 and zero from 50 onward. Qimo checks that each input matches exactly one row. A separate expectation file can specify the result over a whole region. Strict mode also finds inputs with no expectation. The compiler can give you a concrete counterexample in each case.
+The unit **册** counts books. The precondition **要求** limits borrowing to the available stock. The postcondition **保证** checks that the remaining and borrowed copies add up to the original stock.
 
-In the first browser lesson, select **守约 → 模拟误改** to introduce a boundary mistake. Then select **对照 → 核对明细** to find the affected order, A002. The browser runs the checker locally via WebAssembly.
+[Open the example](https://pugyy.github.io/qimo-lang/#borrow). Borrow 3 of 10 copies to see **7册**. Try borrowing 11 and the precondition fails. The browser runs a limited single-file environment locally using WebAssembly.
+
+[![Qimo browser lab showing the borrowing example](docs/借书研习台.png)](https://pugyy.github.io/qimo-lang/#borrow)
 
 ## Run locally
 
-Extract either Windows package, open PowerShell in the extracted directory and run the following commands.
+Download the [standalone compiler](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Standalone-Windows-x64.zip) or the [full development kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Windows-x64.zip). Verify the [checksums](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-SHA256.txt). Extract the package and run these commands from PowerShell on Windows x64.
 
 ~~~powershell
-.\qmcc.exe 严守 示例/中文规则.qm 示例/免邮约定.qmc
-.\qmcc.exe 示例/中文规则.qm shipping.exe --严约 示例/免邮约定.qmc
-.\shipping.exe
+.\qmcc.exe 检查 docs/借书.qm
+.\qmcc.exe docs/借书.qm borrow.exe
+.\borrow.exe
 ~~~
 
-The program prints **0元**. Use trusted inputs only. The standalone compiler has no OS sandbox.
+The program prints **7册**. Only run trusted code. The standalone compiler has no OS sandbox.
+
+For a second example, open the [decision table lesson](https://pugyy.github.io/qimo-lang/). Click **守约 → 模拟误改 → 对照 → 核对明细** to see which record is affected by a one-yuan change in a shipping threshold. See the [implementation](示例/中文规则.qm) and the [separate expectations](示例/免邮约定.qmc).
 
 ## Implementation status
 
-The [standalone compiler](内核/编译器.qm) and [rule frontend](内核/规则前端.qm) are written in Qimo. They cover a console subset, emit Windows x64 executables and use a bundled C runtime. Three successive self-builds are checked for byte equality. The full frontend is written in Go, the VM and desktop editor in C#, and the broader native target relies on bflat and NativeAOT. Linux and macOS CLI builds have not been tested on those platforms.
+The [standalone compiler](内核/编译器.qm) and [rule frontend](内核/规则前端.qm) are written in Qimo. They cover a console subset, produce Windows x64 executables and use a bundled C runtime. The self-test checks three successive builds for byte equality.
 
-For a clean source build on Windows x64, use PowerShell, Go 1.25+ and the .NET Framework C# compiler. Run **.\从源码构建.ps1** from the repository root. See [build instructions](BUILDING.md), [contributing](CONTRIBUTING.md) and [third-party notices](NOTICE.md).
+The full frontend uses Go, the VM and desktop editor use C#, and the broader native target relies on bflat and NativeAOT. Linux and macOS CLI builds have not been tested on those operating systems.
 
-## Copyright and license
+## Author and license
 
-Copyright © 2026 DXK (GitHub: pugyy). All rights reserved. Qimo is not open source: modification, derivative works, redistribution, sale or any commercial use require the author's written permission; contributions require prior permission and attribution. See [LICENSE](LICENSE) for the full terms. The Chinese version of the license prevails.
+**Copyright © 2026 DXK ([pugyy](https://github.com/pugyy)). All rights reserved.** Qimo is source-available under a [custom license](LICENSE) for individual non-commercial learning, teaching, research and evaluation. Contributions, derivative works, redistribution, sales and commercial use require prior written permission. The Chinese text controls.
+
+[Report a problem](https://github.com/pugyy/qimo-lang/issues/new/choose) · [Request permission](https://github.com/pugyy/qimo-lang/issues/new?template=permission.yml) · [Contribution process](CONTRIBUTING.md) · [Third-party notices](NOTICE.md)

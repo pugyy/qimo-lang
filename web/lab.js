@@ -111,6 +111,14 @@ function render(){
   btn(a,'生成提示词',()=>run('提示词'),'primary');btn(a,'载入草稿并守约',()=>openFile('.qm,.txt',s=>{if(!confirm('使用新草稿替换左侧源码？约定和基线会保留。'))return;code.value=s;code.oninput();tab='守约';render();run('守约')}))
  }else{
   desc(samples[$('course').value].task);const a=actions();
+  if(samples[$('course').value].file==='借书.qm'){
+   const change=n=>{
+    const lastCall=/^输出（借出（10册，\d+册））$/m;
+    if(!lastCall.test(code.value)){show('找不到原练习的输出行，请直接修改源码或重置练习');return}
+    code.value=code.value.replace(lastCall,'输出（借出（10册，'+n+'册））');code.oninput();run('运行')
+   };
+   for(const n of [3,10,11])btn(a,'借 '+n+' 册',()=>change(n),n===3?'primary':'');
+  }
   btn(a,'运行',()=>run('运行'),'primary');btn(a,'执行测试',()=>run('测试'));btn(a,'下一课',()=>load((Number($('course').value)+1)%samples.length))
  }
 }
@@ -139,10 +147,12 @@ $('card').onclick=()=>{
  g.fillStyle='#be432e';g.fillRect(91,88,79,79);g.fillStyle='#fff5de';g.font='bold 50px SimSun';g.fillText('契',105,146);
  g.font='bold 42px Microsoft YaHei';g.fillText('契墨　/　'+title,206,141,1130);g.font='32px Consolas,Microsoft YaHei';
  lines.forEach((x,i)=>{g.fillStyle='#83ada3';g.fillText(String(i+1).padStart(2,'0'),92,237+i*54);g.fillStyle=x.trim().startsWith('#')?'#9ac6ab':'#fff4db';g.fillText(x,180,237+i*54,1210)});
- g.fillStyle='#95bcb3';g.font='24px Microsoft YaHei';g.fillText('QIMO    /    V1.0.0       中文规则 · 可执行的约定',91,c.height-81);
+ g.fillStyle='#95bcb3';g.font='24px Microsoft YaHei';g.fillText('QIMO    /    V1.0.0       中文规则 · 可执行的约定      © 2026 DXK (pugyy) · github.com/pugyy/qimo-lang',91,c.height-81);
  c.toBlob(b=>download('契墨代码.png',b))
 };
 samples.forEach((s,i)=>$('course').add(new Option('0'+(i+1)+'　'+s.label,i)));
 $('course').onchange=e=>load(Number(e.target.value));$('reset').onclick=()=>load(Number($('course').value));
 document.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>run(b.dataset.op));
-load(0,true);boot();
+$('copyright').onclick=()=>$('rights').showModal();
+$('closeRights').onclick=()=>$('rights').close();
+load(location.hash==='#borrow'?samples.findIndex(s=>s.file==='借书.qm'):0,true);boot();
