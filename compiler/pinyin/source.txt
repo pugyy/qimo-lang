@@ -1,0 +1,1 @@
+https://github.com/mozillazg/pinyin-data pinyin.txt 0.16.2 SHA-256 5242bb4fb1efe352a9eeda8276c00cb6a503560f2c4a579382e9e2691e9846dc; first pronunciation only. Entries: 44440

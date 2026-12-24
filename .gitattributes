@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.gz binary
+*.png binary
+*.xlsx binary
+内核/基座.qm linguist-generated=true
+契墨研习台.html linguist-generated=true
+bench/*.cover linguist-generated=true

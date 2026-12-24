@@ -1,0 +1,19 @@
+{
+  "modules": 200,
+  "module_lines": 100000,
+  "samples_ms": [
+    634.677,
+    605.933,
+    648.916
+  ],
+  "median_ms": 634.677,
+  "build_peak_MiB": 238.145,
+  "rebuild_after_edit_ms": 733.802,
+  "run_ms": 3146.473,
+  "run_peak_MiB": 177.574,
+  "bytes": 15934622,
+  "outputs": [
+    99200,
+    99696
+  ]
+}
