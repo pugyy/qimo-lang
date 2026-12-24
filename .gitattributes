@@ -5,3 +5,5 @@
 内核/基座.qm linguist-generated=true
 契墨研习台.html linguist-generated=true
 bench/*.cover linguist-generated=true
+# Independent expectations are hashed byte for byte in a signed receipt.
+*.qmc -text
