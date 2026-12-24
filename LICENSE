@@ -1,0 +1,65 @@
+# 契墨 Qimo 版权与许可协议
+
+**版权所有 © 2026 DXK（GitHub：pugyy）。保留所有权利。**
+
+本协议适用于契墨 Qimo 项目及其全部内容，包括但不限于编译器、内核、运行时、虚拟机、桌面工作台、研习台、示例、文档、脚本与随附工具（以下统称“本项目”）。
+
+## 一、版权归属
+
+本项目的著作权及其他一切相关权利，均归作者本人所有。本项目未采用任何开源许可证；除本协议明确授予的有限权利外，作者保留全部权利。
+
+## 二、允许的使用
+
+在保留本协议与作者署名、出处的前提下，任何个人可以：
+
+1. 下载、阅读、学习本项目的源码与文档；
+2. 以非商业目的运行本项目及其示例，用于个人学习、教学、研究或评估；
+3. 在非商业文章或教学中引用本项目的片段，并注明作者与来源。
+
+## 三、参与开发
+
+任何形式的参与开发（提交代码、文档、示例、翻译、问题修复等）均须事先取得作者许可，并在贡献中如实声明贡献者身份与贡献内容。经许可提交的贡献，其版权归作者所有，作者可自由使用、修改与分发。未经许可的提交不视为被接受。
+
+## 四、二创与衍生作品
+
+未经作者书面许可，不得对本项目进行修改、改编、翻译、拆分、反编译、再发布或创作衍生作品，也不得将修改后的版本对外提供。
+
+## 五、严禁买卖
+
+严禁将本项目或其任何部分（源码、二进制、文档、示例、网页等）用于出售、出租、许可、转让、收费服务、付费分发，或以任何形式进行商业获利。未经作者书面许可，不得将本项目及其衍生品用于任何商业用途。
+
+## 六、第三方材料
+
+本项目包含的第三方材料（pinyin-data、Go 运行时、wasm_exec.js、bflat 及随附运行时等）保留其各自的许可证与版权声明，详见 NOTICE.md。第三方材料按其各自许可证使用。
+
+## 七、免责
+
+本项目按“现状”提供，不附带任何明示或默示的担保。作者不对因使用本项目而产生的任何直接或间接损失承担责任。
+
+## 八、协议变更
+
+作者保留随时修订本协议的权利。修订后的条款自发布之日起生效；修订前已获得的书面授权，按授权内容执行。
+
+**本协议以中文版本为准。英文摘要仅供参考。**
+
+---
+
+## English Summary
+
+**Copyright © 2026 DXK (GitHub: pugyy). All rights reserved.**
+
+Qimo is not open source. All rights, including copyright, in this project and all its parts (compiler, kernel, runtime, VM, editors, examples, docs, scripts and bundled tools) belong to the author. Except for the limited permissions below, all rights are reserved.
+
+Permitted: download, read, study and run the project and its examples for non-commercial personal, teaching, research or evaluation purposes, provided this license and attribution are kept.
+
+Contributions: any contribution (code, docs, examples, translations, fixes) requires prior permission from the author and must state the contributor and the contribution. Accepted contributions become the author's property.
+
+Derivative works: modification, adaptation, translation, republication or derivative works require the author's written permission.
+
+Commercial use: selling, renting, licensing, transferring, paid distribution or any other commercial exploitation of the project or any part of it is prohibited without the author's written permission.
+
+Third-party materials retain their own licenses; see NOTICE.md.
+
+No warranty. The project is provided "as is".
+
+The Chinese version of this license prevails.

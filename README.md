@@ -115,8 +115,12 @@
 
 **自举目前覆盖控制台子集。** 完整前端使用 Go，QVM 运行器和桌面工作台使用 C#，完整原生应用路径依赖 bflat 和 NativeAOT。Linux x64、macOS ARM64 的命令行前端只做过交叉构建，尚未实机验证。[架构与边界](docs/自主前端.md) · [测试方法与历史数据](docs/验证.md)
 
+## 版权与许可
+
+契墨的版权归作者所有（© 2026 DXK，GitHub：pugyy）。本项目不是开源许可：未经作者书面许可，不得修改、二创、再分发，严禁买卖或用于商业获利；参与开发须事先取得许可并声明贡献。完整条款见 [LICENSE](LICENSE)。
+
 ## 一起打磨契墨
 
-最有帮助的反馈是一条能复现的问题。比如一份可以匿名分享的运费表、一笔预期免邮却被收费的订单，或者一句读起来不自然的中文语法。[提交问题](https://github.com/pugyy/qimo-lang/issues/new/choose) · [参与指南](CONTRIBUTING.md) · [第三方声明](NOTICE.md)
+最有帮助的反馈是一条能复现的问题。比如一份可以匿名分享的运费表、一笔预期免邮却被收费的订单，或者一句读起来不自然的中文语法。[提交问题](https://github.com/pugyy/qimo-lang/issues/new/choose) · [参与指南](CONTRIBUTING.md) · [第三方声明](NOTICE.md) · [版权与许可](LICENSE)
 
 「契」是先写下的约定，「墨」是落在纸面上、可以逐行核对的代码。

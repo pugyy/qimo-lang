@@ -34,3 +34,7 @@ The program prints **0元**. Use trusted inputs only. The standalone compiler ha
 The [standalone compiler](内核/编译器.qm) and [rule frontend](内核/规则前端.qm) are written in Qimo. They cover a console subset, emit Windows x64 executables and use a bundled C runtime. Three successive self-builds are checked for byte equality. The full frontend is written in Go, the VM and desktop editor in C#, and the broader native target relies on bflat and NativeAOT. Linux and macOS CLI builds have not been tested on those platforms.
 
 For a clean source build on Windows x64, use PowerShell, Go 1.25+ and the .NET Framework C# compiler. Run **.\从源码构建.ps1** from the repository root. See [build instructions](BUILDING.md), [contributing](CONTRIBUTING.md) and [third-party notices](NOTICE.md).
+
+## Copyright and license
+
+Copyright © 2026 DXK (GitHub: pugyy). All rights reserved. Qimo is not open source: modification, derivative works, redistribution, sale or any commercial use require the author's written permission; contributions require prior permission and attribution. See [LICENSE](LICENSE) for the full terms. The Chinese version of the license prevails.
