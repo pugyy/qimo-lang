@@ -8,6 +8,8 @@ Use Qimo to process spreadsheets, build command-line tools, or write desktop app
 
 **[Try Qimo ↗](https://pugyy.github.io/qimo-lang/#borrow)** · [Download V1.0.0 preview](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1) · [Language manual](docs/语言手册.md) · [Examples](示例) · [中文](README.md)
 
+**On main** · Qimo can rebuild its runtime and compiler from Qimo source and compile the SQLite lending app as a Windows desktop executable. [Build and verify it](#how-qimo-compiles-itself).
+
 ## How many books are left?
 
 A library lends out three of its ten copies. The return statement says how to compute the answer. The guarantee says what makes the answer correct.
@@ -133,9 +135,19 @@ More examples include [word counts](示例/词频.qm), [dates and money](示例/
 
 ## How Qimo compiles itself
 
-The [standalone compiler](内核/编译器.qm) and [rule frontend](内核/规则前端.qm) are written in Qimo. They produce Windows x64 executables with a [C runtime](内核/runtime.c). Run `.\自验内核.ps1` to compare SHA-256 digests across three generations of the compiler.
+The [compiler](内核/编译器.qm) checks Qimo source and writes Windows x64 machine code directly. The [native emitter](内核/铸基.qm) builds the [runtime](内核/本机/运行库.qm) from Qimo source. With a current qmcc.exe seed, you can rebuild both using only Qimo and Windows.
 
-Self-hosting covers a console subset. The full frontend uses Go, the QVM runtime and editor use C#, and the full native application target uses bflat and NativeAOT. The Linux and macOS CLI builds have yet to be tested on those platforms.
+These commands target **main**. Follow the [build guide](BUILDING.md) to create your first seed. The preview downloads above predate this update.
+
+~~~powershell
+.\自验内核.ps1
+.\qmcc.exe 窗口 示例/借墨/主程序.qm Library.exe
+.\Library.exe trial.db
+~~~
+
+The check skips the bundled runtime snapshot, rebuilds it from source, compiles three generations of the compiler and regenerates the runtime with the third. All three compiler hashes matched. Median self-compilation time fell from 741 to 540 ms. Two small projects took about 1.5 ms longer each. [Method](docs/自铸.md) · [Raw timings](bench/铸基实测.json)
+
+The standalone compiler supports console programs, single-window apps, SQLite and synchronous TCP. It checked and built 20 of 29 example entry points. Async tasks and workbooks require the full kit, which uses Go for the full frontend, C# for QVM and the editor, and bflat and NativeAOT for the full native target. [Example results](bench/自主示例.json)
 
 [Build from source](BUILDING.md) · [Language specification](docs/规范.md) · [Standalone frontend](docs/自主前端.md) · [Application guide](docs/应用开发.md) · [Verification](docs/验证.md)
 

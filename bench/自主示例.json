@@ -1,0 +1,152 @@
+{
+  "compiler": "3e8d3b13beac466bad771b0342f35737d3366970789feeef80fef5e2c9aa2140",
+  "total": 29,
+  "built": 20,
+  "entries": [
+    {
+      "source": "中文处理.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 30「转拼音」 未支持的调用 转拼音"
+    },
+    {
+      "source": "中文规则.qm",
+      "compiled": true,
+      "bytes": 101376
+    },
+    {
+      "source": "主程序.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "书架.qm",
+      "compiled": true,
+      "bytes": 100864
+    },
+    {
+      "source": "任务组.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 0「使用」 没有绑定"
+    },
+    {
+      "source": "借墨/主程序.qm",
+      "compiled": true,
+      "bytes": 106496
+    },
+    {
+      "source": "分支证明.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "单位检查.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "原生核价.qm",
+      "compiled": true,
+      "bytes": 104448
+    },
+    {
+      "source": "反例.qm",
+      "compiled": true,
+      "bytes": 98304
+    },
+    {
+      "source": "回声.qm",
+      "compiled": true,
+      "bytes": 100352
+    },
+    {
+      "source": "回收压力.qm",
+      "compiled": true,
+      "bytes": 100352
+    },
+    {
+      "source": "寄单/主程序.qm",
+      "compiled": true,
+      "bytes": 106496
+    },
+    {
+      "source": "并行索引/主程序.qm",
+      "compiled": false,
+      "reason": "契墨  词 11754  示例\\并行索引\\主程序.qm:1 只接受项目内相对 .qm 路径 [E402]"
+    },
+    {
+      "source": "异步回声.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 27「使用」 没有绑定"
+    },
+    {
+      "source": "性质测试.qm",
+      "compiled": true,
+      "bytes": 98304
+    },
+    {
+      "source": "日常库.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 5「时间戳」 未支持的调用 时间戳"
+    },
+    {
+      "source": "日常数量.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 6「万元」 没有绑定"
+    },
+    {
+      "source": "权限清单.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "核价.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 0「反推」 没有绑定"
+    },
+    {
+      "source": "泛型.qm",
+      "compiled": true,
+      "bytes": 99328
+    },
+    {
+      "source": "流程入门.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "网页.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 19「网页读取」 未支持的调用 网页读取"
+    },
+    {
+      "source": "词频.qm",
+      "compiled": true,
+      "bytes": 98816
+    },
+    {
+      "source": "运费.qm",
+      "compiled": true,
+      "bytes": 101376
+    },
+    {
+      "source": "配送.qm",
+      "compiled": true,
+      "bytes": 100864
+    },
+    {
+      "source": "量纲.qm",
+      "compiled": true,
+      "bytes": 99328
+    },
+    {
+      "source": "销售汇总.qm",
+      "compiled": false,
+      "reason": "契墨  词 21334  词 26「合并工作簿」 未支持的调用 合并工作簿"
+    },
+    {
+      "source": "隔离.qm",
+      "compiled": true,
+      "bytes": 98304
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+# 仅从 Windows 系统目录加载固定组件。本机接口不会暴露给普通 .qm。
+# 192..239 模块缓存。256 处是句柄表，项为 (代号、种类、系统句柄)。
+函数 系统(类,名) {
+    令 b=全局()+192+类*8
+    若 非 取(b) {
+        令 文件="kernel32.dll"
+        若 类==1 { 文件="winsqlite3.dll" }
+        若 类==2 { 文件="ws2_32.dll" }
+        若 类==3 { 文件="user32.dll" }
+        若 类==4 { 文件="gdi32.dll" }
+        若 类==5 { 文件="comctl32.dll" }
+        存(b,LoadLibraryExW(宽(文(文件)),0,2048))
+        需(取(b),文件)
+    }
+    令 p=GetProcAddress(取(b),名)
+    需(p,名)
+    返回 p
+}
+函数 登(g类,h) {
+    令 g=全局()
+    若 非 取(g+256) { 存(g+256,分配(24576)) }
+    令 i=0
+    当 i<1024 {
+        令 p=取(g+256)+i*24
+        若 非 取(p) {
+            令 id=取(g+264)+1
+            存(g+264,id); 存(p,id); 存(p+8,g类); 存(p+16,h)
+            返回 数(id)
+        }
+        i=i+1
+    }
+    错("请先关闭未使用的库或连接")
+}
+函数 查柄(v,类,关) {
+    令 g=全局(); 令 id=还数(v)
+    若 id<1 或 非 取(g+256) { 返回 0 }
+    令 i=0
+    当 i<1024 {
+        令 p=取(g+256)+i*24
+        若 取(p)==id 且 取(p+8)==类 {
+            若 关 { 存(p,0) }
+            返回 取(p+16)
+        }
+        i=i+1
+    }
+    返回 0
+}
+函数 库错(db) { 返回 败(派(系统(1,"sqlite3_errmsg"),db)) }
+函数 打开(p) {
+    若 长(需文(p))==0 或 串长(数据(p))!=长(p) { 返回 败("库路径无效") }
+    令 db=0
+    令 rc=派(系统(1,"sqlite3_open_v2"),数据(p),址(db),6,0)
+    若 rc!=0 {
+        若 db { 令 msg=库错(db); 派(系统(1,"sqlite3_close"),db); 返回 msg }
+        返回 败("数据库打开失败")
+    }
+    派(系统(1,"sqlite3_busy_timeout"),db,3000)
+    若 派(系统(1,"sqlite3_exec"),db,"PRAGMA foreign_keys=ON",0,0,0) {
+        令 msg=库错(db); 派(系统(1,"sqlite3_close"),db); 返回 msg
+    }
+    返回 成(登(1,db))
+}
+函数 步进(db,stmt,args,查) {
+    若 种(args)!=4 或 派(系统(1,"sqlite3_bind_parameter_count"),stmt)!=长(args) { 返回 败("SQL 参数数目不符") }
+    令 i=0
+    当 i<长(args) {
+        令 v=需文(项(args,i))
+        若 派(系统(1,"sqlite3_bind_text"),stmt,i+1,数据(v),长(v),-1) { 返回 库错(db) }
+        i=i+1
+    }
+    令 n=派(系统(1,"sqlite3_column_count"),stmt)
+    若 查 且 n==0 或 非 查 且 n!=0 { 返回 败("请区分查询SQL和执行SQL") }
+    令 cols=列(); 令 见=对象(5,8)
+    i=0
+    当 i<n {
+        令 k=文(派(系统(1,"sqlite3_column_name"),stmt,i))
+        若 取(键(见,k)) { 返回 败("重复列名，请取别名") }
+        加(cols,k); 记(见,k,6); i=i+1
+    }
+    令 rows=列()
+    令 step=系统(1,"sqlite3_step")
+    令 txt=系统(1,"sqlite3_column_text")
+    令 size=系统(1,"sqlite3_column_bytes")
+    令 rc=派(step,stmt)
+    当 rc==100 {
+        令 row=对象(5,8)
+        i=0
+        当 i<n {
+            令 s=派(txt,stmt,i)
+            令 v=新文(s,派(size,stmt,i))
+            记(row,项(cols,i),v); i=i+1
+        }
+        加(rows,row)
+        rc=派(step,stmt)
+    }
+    若 rc!=101 { 返回 库错(db) }
+    若 查 { 返回 成(rows) }
+    返回 成(数(派(系统(1,"sqlite3_changes"),db)))
+}
+函数 库操作(op,a,b,c) {
+    若 op==32 { 返回 打开(a) }
+    令 db=查柄(a,1,0)
+    若 非 db { 返回 败("库已关闭") }
+    若 op==33 {
+        若 派(系统(1,"sqlite3_close"),db) { 返回 败("数据库忙") }
+        查柄(a,1,1); 返回 成(6)
+    }
+    若 op<37 {
+        令 sql="BEGIN"
+        若 op==35 { sql="COMMIT" }
+        若 op==36 { sql="ROLLBACK" }
+        若 派(系统(1,"sqlite3_exec"),db,sql,0,0,0) { 返回 库错(db) }
+        返回 成(6)
+    }
+    若 长(需文(b))!=串长(数据(b)) { 返回 败("SQL 含零字符") }
+    令 stmt=0; 令 tail=0
+    令 rc=派(系统(1,"sqlite3_prepare_v2"),db,数据(b),-1,址(stmt),址(tail))
+    若 rc { 返回 库错(db) }
+    若 非 stmt { 返回 败("SQL 为空") }
+    令 fin=系统(1,"sqlite3_finalize")
+    若 tail 且 长(去白(文(tail))) { 派(fin,stmt); 返回 败("每次只能执行一条 SQL") }
+    令 ret=步进(db,stmt,c,op==38)
+    派(fin,stmt)
+    返回 ret
+}
+函数 用户目录(p) {
+    需(长(需文(p))>0 且 寻(p,文(".."),0)<0 且 寻(p,文("\\"),0)<0 且 寻(p,文("/"),0)<0 且 寻(p,文(":"),0)<0,"目录名称无效")
+    令 buf=新文(0,65536)
+    令 n=GetEnvironmentVariableW(宽(文("LOCALAPPDATA")),数据(buf),32768)
+    需(n>0 且 n<32768,"无用户数据目录")
+    令 base=合(窄(数据(buf)),文("\\Qimo\\"))
+    令 dir=合(合(base,p),文("\\"))
+    令 建=系统(0,"CreateDirectoryW")
+    派(建,宽(base),0); 派(建,宽(dir),0)
+    返回 dir
+}

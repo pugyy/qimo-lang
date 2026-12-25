@@ -4,7 +4,7 @@ $before=$env:PYTHONUTF8
 $env:PYTHONUTF8='1'
 Push-Location $PSScriptRoot
 try{
-    foreach($test in 'check','extended','project','first','qvm','industrial','forge','metal','ink','front'){
+    foreach($test in 'check','extended','project','first','qvm','industrial','forge','metal','ink','front','solo','cast','coverage_qmcc','native_window'){
         python "qa/$test.py"
         if($LASTEXITCODE){throw "验证失败 $test"}
     }
