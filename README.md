@@ -6,9 +6,9 @@
 
 你可以用契墨处理表格、编写命令行工具，也可以做带窗口和数据库的桌面应用。遇到复杂的规则，还能反过来问「哪些条件会得到这个结果？」或「改动会影响谁？」
 
-**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　[下载 V1.0.0 预览版](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1)　·　[语言手册](docs/语言手册.md)　·　[示例](示例)　·　[English](README.en.md)
+**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)　·　[语言手册](docs/语言手册.md)　·　[示例](示例)　·　[English](README.en.md)
 
-**主分支更新**　契墨现在能从契墨源码重建运行库和编译器，也能直接编译带 SQLite 的「借墨」窗口程序。[查看构建步骤与实测](#契墨是怎样编译的)。
+**V1.0.0 新功能**　契墨现在能从契墨源码重建运行库和编译器，也能直接编译带 SQLite 的「借墨」窗口程序。[查看构建步骤与实测](#契墨是怎样编译的)。
 
 ## 书架上还剩几册？
 
@@ -47,11 +47,11 @@
 
 ## 运行契墨
 
-[在线研习台](https://pugyy.github.io/qimo-lang/#borrow)和[离线单文件](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Lab-Offline.html)都在浏览器本地运行，支持部分单文件程序。
+[在线研习台](https://pugyy.github.io/qimo-lang/#borrow)和[离线单文件](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Lab-Offline.html)都在浏览器本地运行，支持部分单文件程序。
 
-在 Windows x64 上，下载[独立编译器](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Standalone-Windows-x64.zip)就能编译借书示例。要运行「借墨」、使用工作台和调试器，请下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Windows-x64.zip)。
+在 Windows x64 上，下载[独立编译器](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip)就能编译借书示例。两个包都能编译「借墨」。要使用工作台和调试器，请下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip)。
 
-[核对校验值](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-SHA256.txt)后解压，在解压目录打开 PowerShell。两个包都带有[借书程序和测试](docs/借书.qm)。
+[核对校验值](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt)后解压，在解压目录打开 PowerShell。两个包都带有[借书程序和测试](docs/借书.qm)。
 
 ~~~powershell
 .\qmcc.exe 检查 docs/借书.qm
@@ -81,7 +81,7 @@
 
 **正着问**，老师借工具书，能借多久？运行这段代码，得到 `7天`。
 
-**反过来问**，哪些情况只能借 7 天？把 [借期.qm](docs/借期.qm) 和 [借期.qmc](docs/借期.qmc) 保存到解压目录的 `docs` 下，执行 `反推`。这两个文件随仓库提供，预览版压缩包里还没有。
+**反过来问**，哪些情况只能借 7 天？两个包都带有[借期规则](docs/借期.qm)和[约定](docs/借期.qmc)。在解压目录执行 `反推`。
 
 ~~~powershell
 .\qmcc.exe 反推 docs/借期.qm 借期 7天
@@ -141,7 +141,7 @@
 
 [编译器](内核/编译器.qm)读取源文件，检查类型和约定，直接写出 Windows x64 机器码。[铸基](内核/铸基.qm)把[契墨运行库源码](内核/本机/运行库.qm)编译进程序。使用已有的 `qmcc.exe` 种子就能重建这条编译链，编译项目时无需安装其他语言工具链。
 
-下面的命令适用于 **main 分支源码**。首次获取编译器请按[构建说明](BUILDING.md)生成种子。页面上方的下载链接指向较早的预览版。
+下载并解压上方的 Windows x64 独立编译器或完整开发包，在解压目录打开 PowerShell。使用仓库源码时，可按[构建说明](BUILDING.md)生成首份编译器。
 
 ~~~powershell
 .\自验内核.ps1

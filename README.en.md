@@ -6,9 +6,9 @@
 
 Use Qimo to process spreadsheets, build command-line tools, or write desktop apps with a database. You can also work backwards from a result to find every input that produces it, or compare two rules to see who a change affects.
 
-**[Try Qimo ↗](https://pugyy.github.io/qimo-lang/#borrow)** · [Download V1.0.0 preview](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1) · [Language manual](docs/语言手册.md) · [Examples](示例) · [中文](README.md)
+**[Try Qimo ↗](https://pugyy.github.io/qimo-lang/#borrow)** · [Download V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0) · [Language manual](docs/语言手册.md) · [Examples](示例) · [中文](README.md)
 
-**On main** · Qimo can rebuild its runtime and compiler from Qimo source and compile the SQLite lending app as a Windows desktop executable. [Build and verify it](#how-qimo-compiles-itself).
+**New in V1.0.0** · Qimo can rebuild its runtime and compiler from Qimo source and compile the SQLite lending app as a Windows desktop executable. [Build and verify it](#how-qimo-compiles-itself).
 
 ## How many books are left?
 
@@ -47,11 +47,11 @@ This prints `7册`. The unit `册` counts copies and is a distinct type. Passing
 
 ## Run Qimo
 
-The [browser lab](https://pugyy.github.io/qimo-lang/#borrow) and [offline HTML file](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Lab-Offline.html) run a subset of single-file programs locally.
+The [browser lab](https://pugyy.github.io/qimo-lang/#borrow) and [offline HTML file](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Lab-Offline.html) run a subset of single-file programs locally.
 
-On Windows x64, the [standalone compiler](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Standalone-Windows-x64.zip) is enough for both examples below. Choose the [full development kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-Windows-x64.zip) for desktop apps, the editor and the debugger.
+On Windows x64, the [standalone compiler](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip) is enough for both examples below. Choose the [full development kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip) for the editor and debugger. Both packages can compile the lending app.
 
-[Check the download](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0-preview.1/Qimo-SHA256.txt), extract it and open PowerShell in the extracted directory. Both packages contain [the lending example and its test](docs/借书.qm).
+[Check the download](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt), extract it and open PowerShell in the extracted directory. Both packages contain [the lending example and its test](docs/借书.qm).
 
 ~~~powershell
 .\qmcc.exe 检查 docs/借书.qm
@@ -81,7 +81,7 @@ Loan periods depend on the reader and the kind of book. Qimo checks the table fo
 
 **Forward.** A teacher borrows a reference book. The program prints `7天` (seven days).
 
-**In reverse.** Which loans last seven days? Save [借期.qm](docs/借期.qm) and [借期.qmc](docs/借期.qmc) in the extracted `docs` folder. These new files are in the repository and have yet to ship in the preview archives. Run the reverse query (`反推`).
+**In reverse.** Which loans last seven days? Both packages include [the rules](docs/借期.qm) and [their expectations](docs/借期.qmc). Run the reverse query (`反推`).
 
 ~~~powershell
 .\qmcc.exe 反推 docs/借期.qm 借期 7天
@@ -137,7 +137,7 @@ More examples include [word counts](示例/词频.qm), [dates and money](示例/
 
 The [compiler](内核/编译器.qm) checks Qimo source and writes Windows x64 machine code directly. The [native emitter](内核/铸基.qm) builds the [runtime](内核/本机/运行库.qm) from Qimo source. With a current qmcc.exe seed, you can rebuild both using only Qimo and Windows.
 
-These commands target **main**. Follow the [build guide](BUILDING.md) to create your first seed. The preview downloads above predate this update.
+Extract either Windows x64 package above and open PowerShell in that folder. For a source checkout, follow the [build guide](BUILDING.md) to create the first compiler.
 
 ~~~powershell
 .\自验内核.ps1

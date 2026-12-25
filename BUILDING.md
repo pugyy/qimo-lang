@@ -2,7 +2,7 @@
 
 请先查阅[版权与许可](LICENSE)。个人可按许可进行非商业学习和验证，参与开发需事先获得书面许可。
 
-直接体验请用 [研习台](https://pugyy.github.io/qimo-lang/#borrow) 或 [Windows 预览包](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0-preview.1)。本页适用于 Git 克隆的源码目录。
+直接体验请用 [研习台](https://pugyy.github.io/qimo-lang/#borrow) 或 [Windows 开发包](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)。本页适用于 Git 克隆的源码目录。
 
 ## 单独重建 qmcc.exe
 
