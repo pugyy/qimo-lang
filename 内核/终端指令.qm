@@ -1,0 +1,717 @@
+# 编号 0..255 对应内部栈指令。256 为进程入口，257..265 为宿主与内存操作，266..279 为帧和分支片段。
+# 以小端十六进制存储。每段上方是等价汇编，工具/端码验证.py 在 CI 独立汇编并逐字节核对。
+# 编译器只连接自己产生的中间指令，不接收外部二进制指令或汇编文本。
+# 入口后 64 字节是编译常量。上下文中依次为取址栈、堆首、当前字节数、argc、argv 和函数数。
+# 线性内存从上下文后 16 KiB 开始，所有访存和间接调用均需边界检查。
+# Linux 使用 r14、r15、r12，macOS 使用 x26、x27、x25 分别指向上下文、线性内存和只读函数表。
+函数 终端X64指令（） → 列表[文本] {
+    令 可变 指令：列表[文本] = []
+    遍历 i 在 范围（0，280） { 追加（指令，“”） }
+# <x64>
+    # lea rbx, [rip-71]
+    # mov eax, [rbx+8]
+    # lea r14, [rbx+rax]
+    # lea r15, [r14+16384]
+    # mov qword ptr [r14], 1048576
+    # mov eax, [rbx+32]
+    # mov [r14+8], rax
+    # mov eax, [rbx+28]
+    # shl rax, 16
+    # mov [r14+16], rax
+    # mov rax, [rsp]
+    # mov [r14+24], rax
+    # lea rax, [rsp+8]
+    # mov [r14+32], rax
+    # mov eax, [rbx+12]
+    # mov [r14+40], rax
+    # mov eax, [rbx+4]
+    # lea r12, [rbx+rax]
+    # lea rdi, [r15+1048576]
+    # mov esi, [rbx+20]
+    # add rsi, rbx
+    # mov ecx, [rbx+24]
+    # cld
+    # rep movsb
+    # mov eax, [rbx+16]
+    # add rax, rbx
+    # call rax
+    # xor edi, edi
+    # mov eax, 60
+    # syscall
+    # ud2
+    指令[256] = “488D1DB9FFFFFF8B43084C8D34034D8DBE0040000049C706000010008B4320498946088B431C48C1E01049894610488B042449894618488D442408498946208B430C498946288B43044C8D2403498DBF000010008B73144801DE8B4B18FCF3A48B43104801D8FFD031FFB83C0000000F050F0B”
+    # cmp dword ptr [rsp+16], 1
+    # jne 3f
+    # mov edi, [rsp+32]
+    # lea eax, [rdi-1]
+    # cmp eax, 1
+    # ja 3f
+    # mov r8d, [rsp+8]
+    # lea rax, [r8+4]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # mov eax, [rsp+24]
+    # lea rdx, [rax+8]
+    # cmp rdx, [r14+16]
+    # ja 3f
+    # mov esi, [r15+rax]
+    # mov edx, [r15+rax+4]
+    # lea rax, [rdx+rsi]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # add rsi, r15
+    # 1:
+    # mov eax, 1
+    # syscall
+    # cmp rax, -4
+    # je 1b
+    # test rax, rax
+    # js 3f
+    # mov [r15+r8], eax
+    # xor eax, eax
+    # ret 32
+    # 3:
+    # mov eax, 1
+    # ret 32
+    指令[257] = “837C241001755A8B7C24208D47FF83F801774E448B442408498D4004493B4610773F8B442418488D5008493B56107731418B3407418B540704488D0432493B4610771E4C01FEB8010000000F054883F8FC74F34885C078094389040731C0C22000B801000000C22000”
+    # cmp dword ptr [rsp+16], 1
+    # jne 3f
+    # mov edi, [rsp+32]
+    # test edi, edi
+    # jne 3f
+    # mov r8d, [rsp+8]
+    # lea rax, [r8+4]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # mov eax, [rsp+24]
+    # lea rdx, [rax+8]
+    # cmp rdx, [r14+16]
+    # ja 3f
+    # mov esi, [r15+rax]
+    # mov edx, [r15+rax+4]
+    # lea rax, [rdx+rsi]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # add rsi, r15
+    # 1:
+    # mov eax, 0
+    # syscall
+    # cmp rax, -4
+    # je 1b
+    # test rax, rax
+    # js 3f
+    # mov [r15+r8], eax
+    # xor eax, eax
+    # ret 32
+    # 3:
+    # mov eax, 1
+    # ret 32
+    指令[258] = “837C24100175568B7C242085FF754E448B442408498D4004493B4610773F8B442418488D5008493B56107731418B3407418B540704488D0432493B4610771E4C01FEB8000000000F054883F8FC74F34885C078094389040731C0C22000B801000000C22000”
+    # mov edi, [rsp+8]
+    # mov eax, 60
+    # syscall
+    # ud2
+    指令[259] = “8B7C2408B83C0000000F050F0B”
+    # mov r8d, [rsp+16]
+    # mov r9d, [rsp+8]
+    # lea rax, [r8+4]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # lea rax, [r9+4]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # mov rdi, [r14+24]
+    # mov [r15+r8], edi
+    # mov rsi, [r14+32]
+    # xor eax, eax
+    # test rdi, rdi
+    # jz 4f
+    # 1:
+    # mov rdx, [rsi]
+    # 2:
+    # inc rax
+    # cmp rax, 16777216
+    # ja 3f
+    # cmp byte ptr [rdx], 0
+    # lea rdx, [rdx+1]
+    # jne 2b
+    # add rsi, 8
+    # dec rdi
+    # jnz 1b
+    # 4:
+    # mov [r15+r9], eax
+    # xor eax, eax
+    # ret 16
+    # 3:
+    # mov eax, 1
+    # ret 16
+    指令[260] = “448B442410448B4C2408498D4004493B46107746498D4104493B4610773C498B7E1843893C07498B762031C04885FF7420488B1648FFC0483D00000001771B803A00488D520175EC4883C60848FFCF75E04389040F31C0C21000B801000000C21000”
+    # mov r8d, [rsp+16]
+    # mov r9d, [rsp+8]
+    # mov rdi, [r14+24]
+    # lea rax, [r8+rdi*4]
+    # cmp rax, [r14+16]
+    # ja 3f
+    # mov rsi, [r14+32]
+    # test rdi, rdi
+    # jz 4f
+    # 1:
+    # mov [r15+r8], r9d
+    # mov rdx, [rsi]
+    # 2:
+    # cmp r9, [r14+16]
+    # jae 3f
+    # mov al, [rdx]
+    # mov [r15+r9], al
+    # inc r9
+    # inc rdx
+    # test al, al
+    # jnz 2b
+    # add r8, 4
+    # add rsi, 8
+    # dec rdi
+    # jnz 1b
+    # 4:
+    # xor eax, eax
+    # ret 16
+    # 3:
+    # mov eax, 1
+    # ret 16
+    指令[261] = “448B442410448B4C2408498B7E18498D04B8493B46107738498B76204885FF742A47890C07488B164D3B4E1073228A024388040F49FFC148FFC284C075EA4983C0044883C60848FFCF75D631C0C21000B801000000C21000”
+    # mov ecx, [rsp+8]
+    # mov eax, [rsp+16]
+    # mov edi, [rsp+24]
+    # lea rdx, [rdi+rcx]
+    # cmp rdx, [r14+16]
+    # ja 1f
+    # add rdi, r15
+    # rep stosb
+    # ret 24
+    # 1:
+    # ud2
+    指令[262] = “8B4C24088B4424108B7C2418488D140F493B561077084C01FFF3AAC218000F0B”
+    # mov ecx, [rsp+8]
+    # mov esi, [rsp+16]
+    # mov edi, [rsp+24]
+    # lea rax, [rsi+rcx]
+    # cmp rax, [r14+16]
+    # ja 2f
+    # lea rax, [rdi+rcx]
+    # cmp rax, [r14+16]
+    # ja 2f
+    # add rdi, r15
+    # add rsi, r15
+    # cmp rdi, rsi
+    # jbe 1f
+    # lea rdi, [rdi+rcx-1]
+    # lea rsi, [rsi+rcx-1]
+    # std
+    # 1:
+    # rep movsb
+    # cld
+    # ret 24
+    # 2:
+    # ud2
+    指令[263] = “8B4C24088B7424108B7C2418488D040E493B46107726488D040F493B4610771C4C01FF4C01FE4839F7760B488D7C0FFF488D740EFFFDF3A4FCC218000F0B”
+    # mov ecx, [rsp+8]
+    # mov rax, [r14+16]
+    # shr rax, 16
+    # add rcx, rax
+    # cmp rcx, 4096
+    # ja 1f
+    # shl rcx, 16
+    # mov [r14+16], rcx
+    # ret 8
+    # 1:
+    # mov rax, -1
+    # ret 8
+    指令[264] = “8B4C2408498B461048C1E8104801C14881F900100000770B48C1E11049894E10C2080048C7C0FFFFFFFFC20800”
+    # movq xmm0, [rsp+8]
+    # cvttsd2si rax, xmm0
+    # mov rdx, 0x8000000000000000
+    # cmp rax, rdx
+    # jne 1f
+    # xorpd xmm1, xmm1
+    # ucomisd xmm0, xmm1
+    # jp 2f
+    # jb 1f
+    # dec rax
+    # 1:
+    # ret 8
+    # 2:
+    # xor eax, eax
+    # ret 8
+    指令[265] = “F30F7E442408F2480F2CC048BA00000000000000804839D0750F660F57C9660F2EC17A08720348FFC8C2080031C0C20800”
+    # ud2
+    指令[0] = “0F0B”
+    # add rsp, 8
+    指令[26] = “4883C408”
+    # mov rax, [r14+16]; shr rax, 16; push rax
+    指令[63] = “498B461048C1E81050”
+    # pop rax; test eax, eax; sete al; movzx eax, al; push rax
+    指令[69] = “5885C00F94C00FB6C050”
+    # pop rax; test rax, rax; sete al; movzx eax, al; push rax
+    指令[80] = “584885C00F94C00FB6C050”
+    # mov eax, [rsp]; mov [rsp], rax
+    指令[167] = “8B042448890424”
+    # movsxd rax, dword ptr [rsp]; mov [rsp], rax
+    指令[172] = “4863042448890424”
+    # cvtsi2sd xmm0, qword ptr [rsp]; movq [rsp], xmm0
+    指令[185] = “F2480F2A0424660FD60424”
+    # push rbp; mov rbp, rsp
+    指令[266] = “554889E5”
+    # xor eax, eax; mov rdi, rsp; rep stosq
+    指令[267] = “31C04889E7F348AB”
+    # pop rax; leave
+    指令[268] = “58C9”
+    # push rax
+    指令[269] = “50”
+    # pop rax; test eax, eax; jnz 1f; .byte 0xe9,0,0,0,0; 1:
+    指令[270] = “5885C07505E900000000”
+    # pop rax; test eax, eax; jz 1f; .byte 0xe9,0,0,0,0; 1:
+    指令[271] = “5885C07405E900000000”
+    # pop rax; cmp rax, [r14+40]; jae 1f; cmp [r12+rax*8+4], ecx; jne 1f; movsxd rax, dword ptr [r12+rax*8]; add rax, r12; call rax; push rax; jmp 2f; 1: ud2; 2: nop
+    指令[272] = “58493B4628731341394CC404750C496304C44C01E0FFD050EB020F0B90”
+    # pop rax; cmp eax, ecx; cmovae eax, ecx; lea rdx, [rip+9]; movsxd rax, dword ptr [rdx+rax*4]; add rax, rdx; jmp rax
+    指令[273] = “5839C80F43C1488D1509000000486304824801D0FFE0”
+    # pop rax; mov [r14], rax
+    指令[274] = “58498906”
+    # pop rax; mov [r14+8], rax
+    指令[275] = “5849894608”
+    # push qword ptr [r14]
+    指令[276] = “41FF36”
+    # push qword ptr [r14+8]
+    指令[277] = “41FF7608”
+    # pop rax; lea rdx, [rax+4]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov eax, dword ptr [r15+rax+0]; push rax
+    指令[40] = “58488D5004493B561076020F0B418B040750”
+    # pop rax; lea rdx, [rax+8]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov rax, qword ptr [r15+rax+0]; push rax
+    指令[41] = “58488D5008493B561076020F0B498B040750”
+    # pop rax; lea rdx, [rax+1]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: movzx eax, byte ptr [r15+rax+0]; push rax
+    指令[49] = “58488D5001493B561076020F0B410FB6040750”
+    # pop rax; lea rdx, [rax+2]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: movzx eax, word ptr [r15+rax+0]; push rax
+    指令[51] = “58488D5002493B561076020F0B410FB7040750”
+    # pop rax; lea rdx, [rax+4]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov eax, dword ptr [r15+rax+0]; push rax
+    指令[53] = “58488D5004493B561076020F0B418B040750”
+    # pop rax; lea rdx, [rax+40]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov rax, qword ptr [r15+rax+32]; push rax
+    指令[278] = “58488D5028493B561076020F0B498B44072050”
+    # pop rax; lea rdx, [rax+72]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov rax, qword ptr [r15+rax+64]; push rax
+    指令[279] = “58488D5048493B561076020F0B498B44074050”
+    # pop rax; pop rcx; lea rdx, [rcx+8]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov [r15+rcx], rax
+    指令[55] = “5859488D5108493B561076020F0B4989040F”
+    # pop rax; pop rcx; lea rdx, [rcx+1]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov [r15+rcx], al
+    指令[60] = “5859488D5101493B561076020F0B4188040F”
+    # pop rax; pop rcx; lea rdx, [rcx+2]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov [r15+rcx], ax
+    指令[61] = “5859488D5102493B561076020F0B664189040F”
+    # pop rax; pop rcx; lea rdx, [rcx+4]; cmp rdx, [r14+16]; jbe 1f; ud2; 1: mov [r15+rcx], eax
+    指令[62] = “5859488D5104493B561076020F0B4189040F”
+    # pop rcx; pop rax; cmp rax, rcx; sete al; movzx eax, al; push rax
+    指令[81] = “59584839C80F94C00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setne al; movzx eax, al; push rax
+    指令[82] = “59584839C80F95C00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setl al; movzx eax, al; push rax
+    指令[83] = “59584839C80F9CC00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setb al; movzx eax, al; push rax
+    指令[84] = “59584839C80F92C00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setg al; movzx eax, al; push rax
+    指令[85] = “59584839C80F9FC00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setle al; movzx eax, al; push rax
+    指令[87] = “59584839C80F9EC00FB6C050”
+    # pop rcx; pop rax; cmp rax, rcx; setge al; movzx eax, al; push rax
+    指令[89] = “59584839C80F9DC00FB6C050”
+    # pop rcx; pop rax; add rax, rcx; push rax
+    指令[124] = “59584801C850”
+    # pop rcx; pop rax; sub rax, rcx; push rax
+    指令[125] = “59584829C850”
+    # pop rcx; pop rax; imul rax, rcx; push rax
+    指令[126] = “5958480FAFC150”
+    # pop rcx; pop rax; and rax, rcx; push rax
+    指令[131] = “59584821C850”
+    # pop rcx; pop rax; or rax, rcx; push rax
+    指令[132] = “59584809C850”
+    # pop rcx; pop rax; xor rax, rcx; push rax
+    指令[133] = “59584831C850”
+    # pop rcx; pop rax; shl rax, cl; push rax
+    指令[134] = “595848D3E050”
+    # pop rcx; pop rax; sar rax, cl; push rax
+    指令[135] = “595848D3F850”
+    # pop rcx; pop rax; cqo; idiv rcx; push rax
+    指令[127] = “5958489948F7F950”
+    # pop rcx; pop rax; xor edx, edx; cmp rcx, -1; je 1f; cqo; idiv rcx; 1: push rdx
+    指令[129] = “595831D24883F9FF7405489948F7F952”
+    # pop rcx; pop rax; xor edx, edx; div rcx; push rdx
+    指令[130] = “595831D248F7F152”
+    # movq xmm0, [rsp+8]; addsd xmm0, qword ptr [rsp]; add rsp, 8; movq [rsp], xmm0
+    指令[160] = “F30F7E442408F20F5804244883C408660FD60424”
+    # movq xmm0, [rsp+8]; subsd xmm0, qword ptr [rsp]; add rsp, 8; movq [rsp], xmm0
+    指令[161] = “F30F7E442408F20F5C04244883C408660FD60424”
+    # movq xmm0, [rsp+8]; mulsd xmm0, qword ptr [rsp]; add rsp, 8; movq [rsp], xmm0
+    指令[162] = “F30F7E442408F20F5904244883C408660FD60424”
+    # movq xmm0, [rsp+8]; divsd xmm0, qword ptr [rsp]; add rsp, 8; movq [rsp], xmm0
+    指令[163] = “F30F7E442408F20F5E04244883C408660FD60424”
+    # movq xmm0, [rsp+8]; ucomisd xmm0, [rsp]; sete al; setnp cl; and al, cl; movzx eax, al; add rsp, 16; push rax
+    指令[97] = “F30F7E442408660F2E04240F94C00F9BC120C80FB6C04883C41050”
+    # movq xmm0, [rsp]; ucomisd xmm0, [rsp+8]; seta al; movzx eax, al; add rsp, 16; push rax
+    指令[99] = “F30F7E0424660F2E4424080F97C00FB6C04883C41050”
+# </x64>
+    返回 指令
+}
+
+函数 终端ARM64指令（） → 列表[文本] {
+    令 可变 指令：列表[文本] = []
+    遍历 i 在 范围（0，280） { 追加（指令，“”） }
+# <arm64>
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # adr x24, #-72
+    # ldr w8, [x24,#8]
+    # add x26, x24, x8
+    # add x27, x26, #4, lsl #12
+    # mov x8, #1048576
+    # ldr w9, [x24,#32]
+    # stp x8, x9, [x26]
+    # ldr w8, [x24,#28]
+    # lsl x8, x8, #16
+    # str x8, [x26,#16]
+    # mov w0, w0
+    # stp x0, x1, [x26,#24]
+    # ldr w8, [x24,#12]
+    # str x8, [x26,#40]
+    # ldr w8, [x24,#4]
+    # add x25, x24, x8
+    # add x0, x27, #256, lsl #12
+    # ldr w1, [x24,#20]
+    # add x1, x24, x1
+    # ldr w2, [x24,#24]
+    # ldr x8, [x26,#88]
+    # blr x8
+    # ldr w8, [x24,#16]
+    # add x8, x24, x8
+    # blr x8
+    # mov x0, #0
+    # ldr x8, [x26,#80]
+    # blr x8
+    # brk #0
+    指令[256] = “FD7BBFA9FD030091D8FDFF10080B40B91A03088B5B1340910802A0D2092340B9482700A9081F40B908BD70D3480B00F9E003002A408701A9080F40B9481700F9080740B91903088B60034491011740B90103018B021B40B9482F40F900013FD6081340B90803088B00013FD6000080D2482B40F900013FD6000020D4”
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # 1:
+    # ldr w0, [sp,#64]
+    # sub w8, w0, #1
+    # cmp w8, #1
+    # b.hi 3f
+    # ldr w8, [sp,#32]
+    # cmp w8, #1
+    # b.ne 3f
+    # ldr x10, [x26,#16]
+    # ldr w8, [sp,#16]
+    # add x8, x8, #4
+    # cmp x8, x10
+    # b.hi 3f
+    # ldr w8, [sp,#48]
+    # add x9, x8, #8
+    # cmp x9, x10
+    # b.hi 3f
+    # add x8, x8, x27
+    # ldp w1, w2, [x8]
+    # add x8, x1, x2
+    # cmp x8, x10
+    # b.hi 3f
+    # add x1, x1, x27
+    # ldr x8, [x26,#72]
+    # blr x8
+    # tbz x0, #63, 2f
+    # ldr x8, [x26,#104]
+    # blr x8
+    # ldr w8, [x0]
+    # cmp w8, #4
+    # b.eq 1b
+    # b 3f
+    # 2:
+    # ldr w8, [sp,#16]
+    # str w0, [x27,x8]
+    # mov x0, #0
+    # ldp x29, x30, [sp],#80
+    # ret
+    # 3:
+    # mov x0, #1
+    # ldp x29, x30, [sp],#80
+    # ret
+    指令[257] = “FD7BBFA9FD030091E04340B9080400511F05007128040054E82340B91F050071C10300544A0B40F9E81340B9081100911F010AEB28030054E83340B9092100913F010AEBA802005408011B8B010940292800028B1F010AEB0802005421001B8B482740F900013FD6E000F8B6483740F900013FD6080040B91F11007160FCFF5406000014E81340B9606B28B8000080D2FD7BC5A8C0035FD6200080D2FD7BC5A8C0035FD6”
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # 1:
+    # ldr w0, [sp,#64]
+    # cbnz w0, 3f
+    # ldr w8, [sp,#32]
+    # cmp w8, #1
+    # b.ne 3f
+    # ldr x10, [x26,#16]
+    # ldr w8, [sp,#16]
+    # add x8, x8, #4
+    # cmp x8, x10
+    # b.hi 3f
+    # ldr w8, [sp,#48]
+    # add x9, x8, #8
+    # cmp x9, x10
+    # b.hi 3f
+    # add x8, x8, x27
+    # ldp w1, w2, [x8]
+    # add x8, x1, x2
+    # cmp x8, x10
+    # b.hi 3f
+    # add x1, x1, x27
+    # ldr x8, [x26,#64]
+    # blr x8
+    # tbz x0, #63, 2f
+    # ldr x8, [x26,#104]
+    # blr x8
+    # ldr w8, [x0]
+    # cmp w8, #4
+    # b.eq 1b
+    # b 3f
+    # 2:
+    # ldr w8, [sp,#16]
+    # str w0, [x27,x8]
+    # mov x0, #0
+    # ldp x29, x30, [sp],#80
+    # ret
+    # 3:
+    # mov x0, #1
+    # ldp x29, x30, [sp],#80
+    # ret
+    指令[258] = “FD7BBFA9FD030091E04340B920040035E82340B91F050071C10300544A0B40F9E81340B9081100911F010AEB28030054E83340B9092100913F010AEBA802005408011B8B010940292800028B1F010AEB0802005421001B8B482340F900013FD6E000F8B6483740F900013FD6080040B91F110071A0FCFF5406000014E81340B9606B28B8000080D2FD7BC5A8C0035FD6200080D2FD7BC5A8C0035FD6”
+    # ldr w0, [sp]
+    # ldr x8, [x26,#80]
+    # blr x8
+    # brk #0
+    指令[259] = “E00340B9482B40F900013FD6000020D4”
+    # ldr w8, [sp,#16]
+    # ldr w9, [sp]
+    # ldr x10, [x26,#16]
+    # add x11, x8, #4
+    # cmp x11, x10
+    # b.hi 3f
+    # add x11, x9, #4
+    # cmp x11, x10
+    # b.hi 3f
+    # ldp x11, x12, [x26,#24]
+    # str w11, [x27,x8]
+    # mov x13, #0
+    # cbz x11, 4f
+    # mov x14, #16777216
+    # 1:
+    # ldr x15, [x12],#8
+    # 2:
+    # ldrb w16, [x15],#1
+    # add x13, x13, #1
+    # cmp x13, x14
+    # b.hi 3f
+    # cbnz w16, 2b
+    # subs x11, x11, #1
+    # b.ne 1b
+    # 4:
+    # str w13, [x27,x9]
+    # mov x0, #0
+    # add sp, sp, #32
+    # ret
+    # 3:
+    # mov x0, #1
+    # add sp, sp, #32
+    # ret
+    指令[260] = “E81340B9E90340B94A0B40F90B1100917F010AEBA80200542B1100917F010AEB480200544BB341A96B6B28B80D0080D24B0100B40E20A0D28F8540F8F0154038AD050091BF010EEB0801005490FFFF356B0500F121FFFF546D6B29B8000080D2FF830091C0035FD6200080D2FF830091C0035FD6”
+    # ldr w8, [sp,#16]
+    # ldr w9, [sp]
+    # ldr x10, [x26,#16]
+    # ldp x11, x12, [x26,#24]
+    # add x13, x8, x11, lsl #2
+    # cmp x13, x10
+    # b.hi 3f
+    # cbz x11, 4f
+    # 1:
+    # str w9, [x27,x8]
+    # ldr x15, [x12],#8
+    # 2:
+    # cmp x9, x10
+    # b.hs 3f
+    # ldrb w16, [x15],#1
+    # strb w16, [x27,x9]
+    # add x9, x9, #1
+    # cbnz w16, 2b
+    # add x8, x8, #4
+    # subs x11, x11, #1
+    # b.ne 1b
+    # 4:
+    # mov x0, #0
+    # add sp, sp, #32
+    # ret
+    # 3:
+    # mov x0, #1
+    # add sp, sp, #32
+    # ret
+    指令[261] = “E81340B9E90340B94A0B40F94BB341A90D090B8BBF010AEB080200548B0100B4696B28B88F8540F83F010AEB62010054F0154038706B29382905009170FFFF35081100916B0500F1C1FEFF54000080D2FF830091C0035FD6200080D2FF830091C0035FD6”
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # ldr w2, [sp,#16]
+    # ldr w1, [sp,#32]
+    # ldr w0, [sp,#48]
+    # ldr x8, [x26,#16]
+    # add x9, x0, x2
+    # cmp x9, x8
+    # b.hi 1f
+    # add x0, x0, x27
+    # ldr x8, [x26,#96]
+    # blr x8
+    # ldp x29, x30, [sp],#64
+    # ret
+    # 1:
+    # brk #0
+    指令[262] = “FD7BBFA9FD030091E21340B9E12340B9E03340B9480B40F90900028B3F0108EBC800005400001B8B483340F900013FD6FD7BC4A8C0035FD6000020D4”
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # ldr w2, [sp,#16]
+    # ldr w1, [sp,#32]
+    # ldr w0, [sp,#48]
+    # ldr x8, [x26,#16]
+    # add x9, x0, x2
+    # cmp x9, x8
+    # b.hi 1f
+    # add x0, x0, x27
+    # add x9, x1, x2
+    # cmp x9, x8
+    # b.hi 1f
+    # add x1, x1, x27
+    # ldr x8, [x26,#88]
+    # blr x8
+    # ldp x29, x30, [sp],#64
+    # ret
+    # 1:
+    # brk #0
+    指令[263] = “FD7BBFA9FD030091E21340B9E12340B9E03340B9480B40F90900028B3F0108EB4801005400001B8B2900028B3F0108EBC800005421001B8B482F40F900013FD6FD7BC4A8C0035FD6000020D4”
+    # ldr w1, [sp],#16
+    # ldr x0, [x26,#16]
+    # lsr x0, x0, #16
+    # add x1, x0, x1
+    # cmp x1, #4096
+    # b.hi 1f
+    # lsl x1, x1, #16
+    # str x1, [x26,#16]
+    # ret
+    # 1:
+    # mov x0, #-1
+    # ret
+    指令[264] = “E10741B8400B40F900FC50D30100018B3F0440F18800005421BC70D3410B00F9C0035FD600008092C0035FD6”
+    # ldr d0, [sp], #16; fcvtzs x0, d0; ret
+    指令[265] = “E00741FC0000789EC0035FD6”
+    # brk #0
+    指令[0] = “000020D4”
+    # add sp, sp, #16
+    指令[26] = “FF430091”
+    # ldr x0, [x26,#16]; lsr x0, x0, #16; str x0, [sp,#-16]!
+    指令[63] = “400B40F900FC50D3E00F1FF8”
+    # ldr w0, [sp]; cmp w0, #0; cset w0, eq; str x0, [sp]
+    指令[69] = “E00340B91F000071E0179F1AE00300F9”
+    # ldr x0, [sp]; cmp x0, #0; cset w0, eq; str x0, [sp]
+    指令[80] = “E00340F91F0000F1E0179F1AE00300F9”
+    # ldr w0, [sp]; str x0, [sp]
+    指令[167] = “E00340B9E00300F9”
+    # ldrsw x0, [sp]; str x0, [sp]
+    指令[172] = “E00380B9E00300F9”
+    # ldr x0, [sp]; scvtf d0, x0; str d0, [sp]
+    指令[185] = “E00340F90000629EE00300FD”
+    # stp x29, x30, [sp,#-16]!; mov x29, sp
+    指令[266] = “FD7BBFA9FD030091”
+    # 1: stp xzr, xzr, [sp,#-16]!; subs w0, w0, #1; b.ne 1b
+    指令[267] = “FF7FBFA900040071C1FFFF54”
+    # ldr x0, [sp],#16; mov sp, x29; ldp x29, x30, [sp],#16
+    指令[268] = “E00741F8BF030091FD7BC1A8”
+    # str x0, [sp,#-16]!
+    指令[269] = “E00F1FF8”
+    # ldr x0, [sp],#16; cbnz w0, 1f; b 1f; 1:
+    指令[270] = “E00741F84000003501000014”
+    # ldr x0, [sp],#16; cbz w0, 1f; b 1f; 1:
+    指令[271] = “E00741F84000003401000014”
+    # ldr x0, [sp],#16; ldr x2, [x26,#40]; cmp x0, x2; b.hs 1f; add x2, x25, x0, lsl #3; ldr w3, [x2,#4]; cmp w1, w3; b.ne 1f; ldrsw x2, [x2]; add x2, x2, x25; blr x2; str x0, [sp,#-16]!; b 2f; 1: brk #0; 2: nop
+    指令[272] = “E00741F8421740F91F0002EB42010054220F008B430440B93F00036BC1000054420080B94200198B40003FD6E00F1FF802000014000020D41F2003D5”
+    # ldr x0, [sp],#16; cmp w0, w1; csel w0, w0, w1, lo; adr x1, #16; ldrsw x0, [x1,x0,lsl #2]; add x0, x0, x1; br x0
+    指令[273] = “E00741F81F00016B0030811A810000102078A0B80000018B00001FD6”
+    # ldr x0, [sp],#16; str x0, [x26]
+    指令[274] = “E00741F8400300F9”
+    # ldr x0, [sp],#16; str x0, [x26,#8]
+    指令[275] = “E00741F8400700F9”
+    # ldr x0, [x26]; str x0, [sp,#-16]!
+    指令[276] = “400340F9E00F1FF8”
+    # ldr x0, [x26,#8]; str x0, [sp,#-16]!
+    指令[277] = “400740F9E00F1FF8”
+    # ldr w0, [sp]; add x1, x0, #4; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldr w0, [x0,#0]; str x0, [sp]
+    指令[40] = “E00340B901100091420B40F93F0002EB49000054000020D400001B8B000040B9E00300F9”
+    # ldr w0, [sp]; add x1, x0, #8; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldr x0, [x0,#0]; str x0, [sp]
+    指令[41] = “E00340B901200091420B40F93F0002EB49000054000020D400001B8B000040F9E00300F9”
+    # ldr w0, [sp]; add x1, x0, #1; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldrb w0, [x0,#0]; str x0, [sp]
+    指令[49] = “E00340B901040091420B40F93F0002EB49000054000020D400001B8B00004039E00300F9”
+    # ldr w0, [sp]; add x1, x0, #2; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldrh w0, [x0,#0]; str x0, [sp]
+    指令[51] = “E00340B901080091420B40F93F0002EB49000054000020D400001B8B00004079E00300F9”
+    # ldr w0, [sp]; add x1, x0, #4; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldr w0, [x0,#0]; str x0, [sp]
+    指令[53] = “E00340B901100091420B40F93F0002EB49000054000020D400001B8B000040B9E00300F9”
+    # ldr w0, [sp]; add x1, x0, #40; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldr x0, [x0,#32]; str x0, [sp]
+    指令[278] = “E00340B901A00091420B40F93F0002EB49000054000020D400001B8B001040F9E00300F9”
+    # ldr w0, [sp]; add x1, x0, #72; ldr x2, [x26,#16]; cmp x1, x2; b.ls 1f; brk #0; 1: add x0, x0, x27; ldr x0, [x0,#64]; str x0, [sp]
+    指令[279] = “E00340B901200191420B40F93F0002EB49000054000020D400001B8B002040F9E00300F9”
+    # ldr x0, [sp],#16; ldr w1, [sp],#16; add x2, x1, #8; ldr x3, [x26,#16]; cmp x2, x3; b.ls 1f; brk #0; 1: str x0, [x27,x1]
+    指令[55] = “E00741F8E10741B822200091430B40F95F0003EB49000054000020D4606B21F8”
+    # ldr x0, [sp],#16; ldr w1, [sp],#16; add x2, x1, #1; ldr x3, [x26,#16]; cmp x2, x3; b.ls 1f; brk #0; 1: strb w0, [x27,x1]
+    指令[60] = “E00741F8E10741B822040091430B40F95F0003EB49000054000020D4606B2138”
+    # ldr x0, [sp],#16; ldr w1, [sp],#16; add x2, x1, #2; ldr x3, [x26,#16]; cmp x2, x3; b.ls 1f; brk #0; 1: strh w0, [x27,x1]
+    指令[61] = “E00741F8E10741B822080091430B40F95F0003EB49000054000020D4606B2178”
+    # ldr x0, [sp],#16; ldr w1, [sp],#16; add x2, x1, #4; ldr x3, [x26,#16]; cmp x2, x3; b.ls 1f; brk #0; 1: str w0, [x27,x1]
+    指令[62] = “E00741F8E10741B822100091430B40F95F0003EB49000054000020D4606B21B8”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, eq; str x0, [sp]
+    指令[81] = “E10741F8E00340F91F0001EBE0179F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, ne; str x0, [sp]
+    指令[82] = “E10741F8E00340F91F0001EBE0079F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, lt; str x0, [sp]
+    指令[83] = “E10741F8E00340F91F0001EBE0A79F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, lo; str x0, [sp]
+    指令[84] = “E10741F8E00340F91F0001EBE0279F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, gt; str x0, [sp]
+    指令[85] = “E10741F8E00340F91F0001EBE0D79F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, le; str x0, [sp]
+    指令[87] = “E10741F8E00340F91F0001EBE0C79F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cmp x0, x1; cset w0, ge; str x0, [sp]
+    指令[89] = “E10741F8E00340F91F0001EBE0B79F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; add x0, x0, x1; str x0, [sp]
+    指令[124] = “E10741F8E00340F90000018BE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; sub x0, x0, x1; str x0, [sp]
+    指令[125] = “E10741F8E00340F9000001CBE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; mul x0, x0, x1; str x0, [sp]
+    指令[126] = “E10741F8E00340F9007C019BE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; and x0, x0, x1; str x0, [sp]
+    指令[131] = “E10741F8E00340F90000018AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; orr x0, x0, x1; str x0, [sp]
+    指令[132] = “E10741F8E00340F9000001AAE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; eor x0, x0, x1; str x0, [sp]
+    指令[133] = “E10741F8E00340F9000001CAE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; lsl x0, x0, x1; str x0, [sp]
+    指令[134] = “E10741F8E00340F90020C19AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; asr x0, x0, x1; str x0, [sp]
+    指令[135] = “E10741F8E00340F90028C19AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cbz x1, 1f; cmn x1, #1; b.ne 2f; mov x2, #0x8000000000000000; cmp x0, x2; b.ne 2f; 1: brk #0; 2: sdiv x0, x0, x1; str x0, [sp]
+    指令[127] = “E10741F8E00340F9C10000B43F0400B1A10000540200F0D21F0002EB41000054000020D4000CC19AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cbnz x1, 1f; brk #0; 1: sdiv x2, x0, x1; msub x0, x2, x1, x0; str x0, [sp]
+    指令[129] = “E10741F8E00340F9410000B5000020D4020CC19A4080019BE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; cbnz x1, 1f; brk #0; 1: udiv x2, x0, x1; msub x0, x2, x1, x0; str x0, [sp]
+    指令[130] = “E10741F8E00340F9410000B5000020D40208C19A4080019BE00300F9”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fadd d0, d0, d1; str d0, [sp]
+    指令[160] = “E10741FCE00340FD0028611EE00300FD”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fsub d0, d0, d1; str d0, [sp]
+    指令[161] = “E10741FCE00340FD0038611EE00300FD”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fmul d0, d0, d1; str d0, [sp]
+    指令[162] = “E10741FCE00340FD0008611EE00300FD”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fdiv d0, d0, d1; str d0, [sp]
+    指令[163] = “E10741FCE00340FD0018611EE00300FD”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fcmp d0, d1; cset w0, eq; str x0, [sp]
+    指令[97] = “E10741FCE00340FD0020611EE0179F1AE00300F9”
+    # ldr d1, [sp],#16; ldr d0, [sp]; fcmp d0, d1; cset w0, mi; str x0, [sp]
+    指令[99] = “E10741FCE00340FD0020611EE0579F1AE00300F9”
+# </arm64>
+    返回 指令
+}

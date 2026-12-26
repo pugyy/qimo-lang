@@ -46,6 +46,7 @@ jobs:
         shell: pwsh
         run: |
           node 工具/跨平台验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json"
+          node 工具/原编验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json" "$env:RUNNER_TEMP/native/terminal.json"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -140,6 +141,12 @@ jobs:
           "./out/$BINARY" 版本 --json
           node 工具/异源自举.cjs --seed-only --report out/ddc.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
+      - name: 核对两个后端的汇编指令模板
+        if: runner.os == 'Linux'
+        run: python3 工具/端码验证.py
+      - name: 本机直接装载 ELF 或 Mach-O，核对标准流与失败语义
+        shell: bash
+        run: node 工具/原编验收.cjs "./out/$BINARY" out/catalog.json out/terminal.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qimo-portable-${{ matrix.target }}
@@ -148,7 +155,7 @@ jobs:
           retention-days: 14
 
   consensus:
-    name: 逐入口比较四份 WebAssembly、标准流与反例
+    name: 逐入口比较四份 WebAssembly、ELF、Mach-O 与反例
     needs: [native, portable]
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -176,5 +183,20 @@ jobs:
           }
           const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+          const native=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/terminal.json')))
+          for (const target of ['linux-x64','macos-arm64']) {
+            const reports=native.filter(x=>x.targets.includes(target))
+            assert.equal(reports.length,3)
+            assert.equal(reports.filter(x=>x.ran===all[0].built).length,1)
+            const imgs=x=>x.rows.map(r=>[r.source,r.entry,r[target]])
+            for(const x of reports){
+              assert.equal(x.schema,'qimo/native/1')
+              assert.deepEqual(imgs(x),imgs(reports[0]))
+              assert.deepEqual(x.samples[target],reports[0].samples[target])
+              assert.equal(x.rows.length,all[0].rows.length)
+              assert.equal(x.rows.filter(r=>/^[a-f0-9]{64}$/.test(r[target])).length,all[0].built)
+            }
+            console.log(target,'三份原生映像逐项一致，系统直接执行',all[0].built,'项')
+          }
           console.log('四份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
           JS
