@@ -54,6 +54,9 @@ jobs:
           node 工具/跨平台验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json"
           if ($LASTEXITCODE -ne 0) {throw 'WASI 运行验收失败'}
           node 工具/原编验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json" "$env:RUNNER_TEMP/native/terminal.json"
+      - name: 校验签名仓库、锁定与复装
+        shell: pwsh
+        run: node 工具/仓库验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/registry.json"
       - name: 铸造自主终端编译器，WASI 从源码重建三份编译器
         timeout-minutes: 7
         shell: pwsh
@@ -151,6 +154,7 @@ jobs:
           set -euo pipefail
           "./out/$BINARY" 版本 --json
           node 工具/异源自举.cjs --seed-only --report out/ddc.json
+          node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
       - name: 核对两个后端的汇编指令模板
         if: runner.os == 'Linux'
@@ -219,6 +223,9 @@ jobs:
           }
           const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+          const registries=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/registry.json')))
+          for(const r of registries)assert.deepEqual(r,registries[0])
+          console.log('四路签名仓库、锁文件和复装逐项一致', registries[0].chosen.lockSHA256)
           const native=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/terminal.json')))
           for (const target of ['linux-x64','macos-arm64']) {
             const reports=native.filter(x=>x.targets.includes(target))

@@ -1,5 +1,5 @@
 // Package main hosts the identical self-hosted compiler that powers the Qimo lab.
-// Only the input transport and the five WASI calls are platform glue.
+// It handles filesystem, repository transport, signature checks and isolated execution.
 package main
 
 import (
@@ -73,6 +73,10 @@ type compiler struct {
 }
 
 func (frontEnd compiler) project(arg string, flags ...string) ([]byte, error) {
+	return frontEnd.readProject(arg, "", false, flags...)
+}
+
+func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...string) ([]byte, error) {
 	abs, e := filepath.Abs(arg)
 	if e != nil {
 		return nil, e
@@ -168,42 +172,16 @@ func (frontEnd compiler) project(arg string, flags ...string) ([]byte, error) {
 			}
 		}
 	}
-	if needLocks {
-		if _, e := root.Lstat("契墨.lock"); e == nil {
-			b, e := regular(root, "契墨.lock", 1<<20)
-			if e != nil {
-				return nil, e
-			}
-			if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &src.Locks) != nil || src.Locks == nil {
-				return nil, fmt.Errorf("无效的包锁 [E401]")
-			}
-		} else if !errors.Is(e, fs.ErrNotExist) {
-			return nil, e
+	if !needLocks && mode == "" {
+		if _, err := root.Lstat(filepath.FromSlash(graphFile)); err == nil {
+			needLocks = true
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
-		_, graphErr := root.Lstat(filepath.FromSlash("包/依赖.lock"))
-		if _, ok := src.Locks[":依赖"]; ok || graphErr == nil {
-			b, e := regular(root, "包/依赖.lock", 1<<20)
-			if e != nil || fmt.Sprintf("%x", sha256.Sum256(b)) != src.Locks[":依赖"] {
-				return nil, fmt.Errorf("包图摘要不一致 [E401]")
-			}
-			type item struct{ SourceSHA string }
-			var graph struct {
-				Format   int
-				Packages map[string]item
-			}
-			if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &graph) != nil || graph.Format != 2 || graph.Packages == nil {
-				return nil, fmt.Errorf("包图无效 [E401]")
-			}
-			if len(graph.Packages)+1 != len(src.Locks) {
-				return nil, fmt.Errorf("包锁条目不完整 [E401]")
-			}
-			for n, sum := range src.Locks {
-				if n != ":依赖" && graph.Packages[n].SourceSHA != sum {
-					return nil, fmt.Errorf("包锁与图不一致 [E401]")
-				}
-			}
-		} else if graphErr != nil && !errors.Is(graphErr, fs.ErrNotExist) {
-			return nil, graphErr
+	}
+	if needLocks || mode != "" {
+		if err := frontEnd.projectLocks(root, &src, mode, machine); err != nil {
+			return nil, err
 		}
 	}
 	return json.Marshal(src)
@@ -478,7 +456,7 @@ func (frontEnd compiler) check(argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
 	if len(argv) > 1 && argv[0] == "--en" && (argv[1] == "检查" || argv[1] == "说明") {
@@ -510,6 +488,12 @@ func command(argv []string) error {
 	frontEnd := compiler{ctx, rt, compiled}
 	if cmd == "原编" || cmd == "构建" && len(argv) >= 3 && !strings.HasSuffix(argv[2], ".wasm") {
 		return frontEnd.buildNative(argv)
+	}
+	if cmd == "取包" || cmd == "逛包" || cmd == "复装" || cmd == "验库" {
+		return frontEnd.registry(argv)
+	}
+	if cmd == "锁定" || cmd == "核包" {
+		return frontEnd.locks(argv)
 	}
 	if cmd == "检查" {
 		return frontEnd.check(argv[1:])
