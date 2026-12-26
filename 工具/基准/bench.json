@@ -1,0 +1,10 @@
+{
+  "schema": "qimo/bench-suite/1",
+  "source": "同轮.qm",
+  "reference": "reference.go",
+  "cases": [
+    {"name":"取余求和", "args":["mod","12000000","-"], "expected":"575998944"},
+    {"name":"中文词频", "args":["words","10000","燕子 江南 花落 燕子 江南 燕子"], "expected":"30000"},
+    {"name":"递归数列", "args":["fib","30","-"], "expected":"832040"}
+  ]
+}
