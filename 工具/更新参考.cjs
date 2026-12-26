@@ -174,6 +174,39 @@ try{
     }
 }finally{fs.rmSync(temp,{recursive:true,force:true})}
 doc('扩展.md',extensions)
+const nativeCommands=JSON.parse(exec('帮助','--json'))
+const travelCommands=JSON.parse(exec('帮助','--随行','--json'))
+const travel=new Map(travelCommands.map(item=>[item.name,item]))
+for(const list of [nativeCommands,travelCommands]){
+    assert.equal(new Set(list.map(r=>r.name)).size,list.length)
+    for(const r of list)assert.ok(r.name&&r.description&&r.category&&r.usage.startsWith('qimo '+r.name))
+}
+assert.ok(travelCommands.every(({name})=>nativeCommands.some(item=>item.name===name)))
+const sections=[...new Set(nativeCommands.map(item=>item.category))]
+const manual=[
+    '# 命令参考','',tag,'',
+    'Windows 原生版提供 '+nativeCommands.length+' 个命令。三平台随行版提供 '+travel.size+' 个命令。'+code('qimo 帮助 --json')+' 返回当前工具的清单，'+code('qimo 帮助 变更')+' 单查一项。Windows 原生版还可用 '+code('qimo 帮助 --随行 --json')+' 查看另一份清单。独立终端编译器 '+code('qimoc')+' 从标准输入读取源码，详见[独立编译](独立编译.md)。','',
+    '下表第一列给出原生版的用法。随行版参数有区别时在下方另列。项目可以是入口 '+code('.qm')+' 文件或含 '+code('契墨.json')+' 的目录。方括号表示可选，竖线表示任选一项，省略号表示可以重复。标为「新」的目标须使用尚不存在的路径。','',
+    '~~~powershell','.\\qimo.exe 检查 示例/小书房 --json','.\\qimo.exe 试判 示例/小书房 借期 教师 普通书','.\\qimo.exe 变更 示例/小书房/原案.qm 示例/小书房 借期 --限改 示例/小书房/只改教师.qmc','.\\qimo.exe 沙箱 示例/寄单 --带入 示例/寄单/订单.csv --取回 明细.csv 新明细.csv -- 订单.csv 明细.csv','~~~','',
+    '静态命令如 '+code('检查')+'、'+code('目标')+'、'+code('判表')+' 和 '+code('变更')+' 不运行项目。执行入口、测试、调试及重放会运行代码。Windows 原生版的 '+code('运行 --受信 项目')+' 与 '+code('测试 --受信 项目')+' 允许直接使用本机权限。'+code('运行 项目 --受信')+' 会把该词当成应用参数。直接打开已生成的程序也按当前用户权限执行。','',
+    '[语言手册](语言手册.md) · [编辑器与调试](自主前端.md) · [隔离文件](隔离文件.md) · [包仓库](../packages) · [核对交付](原生与工程.md)','',
+    sections.map(name=>'['+name+'](#'+name.replace(/[，、]/g,'')+')').join(' · '),''
+]
+for(const group of sections){
+    manual.push('## '+group,'','| Windows 原生版命令 | 随行版 | 用途 |','|---|---|---|')
+    const local=nativeCommands.filter(item=>item.category===group)
+    const overrides=[]
+    for(const item of local){
+        const alt=travel.get(item.name)
+        const changed=alt&&(alt.usage!==item.usage||alt.description!==item.description)
+        manual.push(line([code(item.usage),changed?'见下表':alt?'相同':'—',esc(item.description)]))
+        if(changed)overrides.push(line([code(alt.usage),esc(alt.description)]))
+    }
+    if(overrides.length)manual.push('','| 随行版命令 | 差异 |','|---|---|',...overrides)
+    manual.push('')
+}
+doc('命令参考.md',manual)
+
 const conflicts=[]
 for(const [file,body] of documents){
     const filename=resolve(file)
@@ -185,4 +218,4 @@ for(const [file,body] of documents){
     else fs.writeFileSync(filename,body,{encoding:'utf8'})
 }
 if(conflicts.length)throw Error('以下文档与当前工具链不符，请以 --write 更新并检查差异 '+conflicts.join('、'))
-console.log('通过  词目 '+items.size+'，公开标准签名 '+publicCalls.length+'，双语诊断 '+zh.length+'，扩展 '+sources.length+' 包 '+count+' 项声明')
+console.log('通过  原生/随行命令 '+nativeCommands.length+'/'+travelCommands.length+'，词目 '+items.size+'，公开标准签名 '+publicCalls.length+'，双语诊断 '+zh.length+'，扩展 '+sources.length+' 包 '+count+' 项声明')

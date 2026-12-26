@@ -1,0 +1,9 @@
+{
+  "name": "契墨约定",
+  "scopeName": "source.qimo.agreement",
+  "patterns": [
+    {
+      "include": "source.qimo"
+    }
+  ]
+}

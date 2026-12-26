@@ -563,9 +563,13 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 }
 
 func command(argv []string) error {
-	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 语言服务 [--en]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定|--禁止改值|--禁止变化] [--报告 新文件] [--json|--样本]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
-		return nil
+	if len(argv) == 0 {
+		argv = []string{"帮助"}
+	}
+	if argv[0] == "--help" || argv[0] == "-h" {
+		argv = append([]string{"帮助"}, argv[1:]...)
+	} else if len(argv) == 2 && argv[0] != "帮助" && (argv[1] == "--help" || argv[1] == "-h") {
+		argv = []string{"帮助", argv[0]}
 	}
 	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明" || argv[1] == "语言服务") {
 		argv = append(append([]string(nil), argv[1:]...), "--en")
@@ -598,6 +602,9 @@ func command(argv []string) error {
 	}
 	defer compiled.Close(ctx)
 	frontEnd := compiler{ctx, rt, compiled}
+	if cmd == "帮助" {
+		return run(ctx, rt, compiled, append([]string{"随行帮助"}, argv[1:]...), bytes.NewReader(nil), os.Stdout, os.Stderr, 1<<20)
+	}
 	if cmd == "语言服务" {
 		if len(argv) > 2 || len(argv) == 2 && argv[1] != "--en" {
 			return fmt.Errorf("用法 qimo 语言服务 [--en] [E001]")

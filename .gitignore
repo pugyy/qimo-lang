@@ -37,3 +37,7 @@ rebuild/
 /portable/qimo
 /portable/qimo-*
 /portable/portable
+
+# 编辑器本地开发与封装
+node_modules/
+*.vsix

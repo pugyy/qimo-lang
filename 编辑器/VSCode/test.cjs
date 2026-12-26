@@ -1,0 +1,101 @@
+'use strict'
+// Run only against a newly generated test workspace via 工具/编辑器验收.cjs.
+const vscode = require('vscode')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const wait = n=>new Promise(r=>setTimeout(r,n))
+async function until(fn,label,timeout=15000) {
+    const start=Date.now()
+    while(Date.now()-start<timeout) {
+        const value=await fn()
+        if (value) return value
+        await wait(150)
+    }
+    throw new Error('等待超时 '+label)
+}
+async function run(){
+    const home=process.env.QIMO_VSCODE_TEST
+    assert.ok(home&&path.isAbsolute(home))
+    const dir=path.join(home,'demo')
+    assert.equal(path.relative(fs.realpathSync(vscode.workspace.workspaceFolders[0].uri.fsPath),fs.realpathSync(dir)),'')
+    assert.ok(vscode.workspace.isTrusted)
+    const record = text=>fs.appendFileSync(path.join(home,'result.log'),text+'\n')
+    const file = name=>vscode.Uri.file(path.join(dir,name))
+    const cmd=(...args)=>vscode.commands.executeCommand(...args)
+    try {
+        const uri=file('借期.qm')
+        const doc=await vscode.workspace.openTextDocument(uri)
+        await vscode.window.showTextDocument(doc)
+        assert.equal(doc.languageId,'qimo')
+        const extension=vscode.extensions.getExtension('pugyy.qimo')
+        assert.ok(extension)
+        await extension.activate()
+        record('activate')
+        const list=await until(async()=>{
+            const items=await cmd('vscode.executeDocumentSymbolProvider',uri)
+            if(items?.some(i=>i.name==='借期'))return items
+        },'大纲')
+        record('outline '+list.map(i=>i.name).join(' '))
+        const position = new vscode.Position(4,3)
+        const hover=await cmd('vscode.executeHoverProvider',uri,position)
+        assert.match(hover.flatMap(h=>h.contents).map(md=>md.value??md).join(' '),/借期/)
+        const lenses=await cmd('vscode.executeCodeLensProvider',uri)
+        assert.ok(lenses.some(l=>l.command?.command==='qimo.compare'))
+        const found=await cmd('vscode.executeWorkspaceSymbolProvider','借期')
+        assert.ok(found.some(x=>x.name==='借期'))
+        const use=await cmd('vscode.executeReferenceProvider',uri,position)
+        assert.ok(use.length>=3,JSON.stringify(use))
+        const rename=await cmd('vscode.executeDocumentRenameProvider',uri,position,'还书期限')
+        assert.ok(rename.get(uri)?.length>=3)
+        record('hover codelens workspace references rename')
+        assert.match(await cmd('qimo.review',uri),/源码契单/)
+        assert.match(await cmd('qimo.targets',uri),/WASI/)
+        assert.match(await cmd('qimo.check',uri),/通过/)
+        assert.match(await cmd('qimo.test',uri),/通过/)
+        record('review targets check test')
+        const end=doc.lineAt(doc.lineCount-1).range.end
+        const changes=new vscode.WorkspaceEdit()
+        changes.insert(uri,end,'\n输出（“🙂”，未知量）\n')
+        await vscode.workspace.applyEdit(changes)
+        const diagnostic=await until(()=>vscode.languages.getDiagnostics(uri).find(d=>d.code==='E107'),'实时诊断')
+        assert.equal(diagnostic.range.start.character,'输出（“🙂”，'.length)
+        const repair=new vscode.WorkspaceEdit()
+        repair.delete(uri,new vscode.Range(end,doc.lineAt(doc.lineCount-1).range.end))
+        await vscode.workspace.applyEdit(repair)
+        await until(()=>vscode.languages.getDiagnostics(uri).length===0,'消除诊断')
+        record('utf16 invalid repaired')
+        if (process.env.QIMO_VSCODE_DEBUG==='1') {
+            const target=file('断点.qm')
+            const bp=new vscode.SourceBreakpoint(new vscode.Location(target,new vscode.Position(1,4)))
+            vscode.debug.addBreakpoints([bp])
+            let stopped=false, finished=false
+            const trace=vscode.debug.registerDebugAdapterTrackerFactory('qimo',{createDebugAdapterTracker:()=>({
+                onDidSendMessage(m) {
+                    if(m.event==='stopped')stopped=true
+                    if(m.event==='terminated')finished=true
+                    if(m.type==='response'&&!m.success)record('adapter '+JSON.stringify(m))
+                }
+            })})
+            try {
+                const ok=await vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0],{type:'qimo',request:'launch',name:'契墨隔离调试',program:target.fsPath,args:[]})
+                assert.ok(ok)
+                await until(()=>stopped,'断点')
+                const session=vscode.debug.activeDebugSession
+                const stack=await session.customRequest('stackTrace',{threadId:1})
+                assert.equal(stack.stackFrames[0].line,2)
+                const scopes=await session.customRequest('scopes',{frameId:stack.stackFrames[0].id})
+                const vars=await session.customRequest('variables',{variablesReference:scopes.scopes[0].variablesReference})
+                assert.ok(vars.variables.some(v=>v.name==='数'&&v.value==='7'),JSON.stringify(vars))
+                await session.customRequest('continue',{threadId:1})
+                await until(()=>finished,'完成')
+                record('debug-break stack variables continue')
+            } finally {
+                trace.dispose()
+                vscode.debug.removeBreakpoints([bp])
+            }
+        }
+        record('PASS')
+    } catch(e){record(e.stack||String(e));throw e}
+}
+module.exports={run}

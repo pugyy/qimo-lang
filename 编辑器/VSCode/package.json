@@ -1,0 +1,241 @@
+{
+  "name": "qimo",
+  "publisher": "pugyy",
+  "displayName": "契墨 · Qimo",
+  "description": "中文契约、判表和权限的编辑、检查与隔离调试。Language services and sandboxed debugging for Qimo.",
+  "version": "1.0.0",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pugyy/qimo-lang.git",
+    "directory": "编辑器/VSCode"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Snippets"
+  ],
+  "keywords": [
+    "契墨",
+    "qimo",
+    "中文编程",
+    "判表",
+    "contracts"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:qimo",
+    "onDebugResolve:qimo"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "qimo",
+        "aliases": [
+          "契墨",
+          "Qimo",
+          "qimo"
+        ],
+        "extensions": [
+          ".qm"
+        ],
+        "configuration": "./language.json"
+      },
+      {
+        "id": "qimo-agreement",
+        "aliases": [
+          "契墨约定",
+          "Qimo Agreement"
+        ],
+        "extensions": [
+          ".qmc"
+        ],
+        "configuration": "./language.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "qimo",
+        "scopeName": "source.qimo",
+        "path": "./qimo.tmLanguage.json"
+      },
+      {
+        "language": "qimo-agreement",
+        "scopeName": "source.qimo.agreement",
+        "path": "./agreement.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "qimo",
+        "path": "./snippets.json"
+      }
+    ],
+    "configuration": {
+      "title": "契墨",
+      "properties": {
+        "qimo.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "契墨 qimo 或 qimo.exe 的绝对路径。留空时在 PATH 的绝对目录查找。"
+        },
+        "qimo.englishDiagnostics": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "诊断先给出英文建议，再显示原文。"
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "qimo.selectTool",
+        "title": "选择编译器",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.restart",
+        "title": "重启语言服务",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.review",
+        "title": "查看契单",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.targets",
+        "title": "查看运行目标",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.rules",
+        "title": "分析判表",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.compare",
+        "title": "与旧稿比较规则",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.check",
+        "title": "检查当前文件",
+        "category": "契墨"
+      },
+      {
+        "command": "qimo.test",
+        "title": "隔离测试当前文件",
+        "category": "契墨"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "qimo.review",
+          "when": "resourceLangId == qimo && resourceScheme == file",
+          "group": "qimo@1"
+        },
+        {
+          "command": "qimo.compare",
+          "when": "resourceLangId == qimo && resourceScheme == file",
+          "group": "qimo@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "qimo.review",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        },
+        {
+          "command": "qimo.targets",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        },
+        {
+          "command": "qimo.rules",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        },
+        {
+          "command": "qimo.compare",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        },
+        {
+          "command": "qimo.check",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        },
+        {
+          "command": "qimo.test",
+          "when": "editorLangId == qimo && resourceScheme == file"
+        }
+      ]
+    },
+    "breakpoints": [
+      {
+        "language": "qimo"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "qimo",
+        "label": "契墨 · Windows 原生沙箱",
+        "languages": [
+          "qimo"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "本机 .qm 文件的绝对路径",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "test": {
+                "type": "boolean",
+                "description": "调试测试入口",
+                "default": false
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "name": "契墨 · 调试当前文件",
+            "type": "qimo",
+            "request": "launch",
+            "program": "${file}",
+            "args": []
+          }
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  }
+}

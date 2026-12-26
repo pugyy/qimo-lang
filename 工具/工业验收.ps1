@@ -150,6 +150,8 @@ try {
         if ($Stress) { $options += '--stress' }
         & node --no-warnings "$PSScriptRoot/集成回归.cjs" @options
         if ($LASTEXITCODE -ne 0) { throw '集成回归失败' }
+        & node "$PSScriptRoot/编辑器片段.cjs" $Tool
+        if ($LASTEXITCODE -ne 0) {throw '编辑器片段验收失败'}
         & node "$PSScriptRoot/竞争验收.cjs" $Tool
         if ($LASTEXITCODE -ne 0) { throw '文件竞争检查验收失败' }
         & node --no-warnings "$PSScriptRoot/语言验收.cjs" $Tool

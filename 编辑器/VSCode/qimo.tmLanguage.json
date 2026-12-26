@@ -1,0 +1,101 @@
+{
+  "name": "契墨",
+  "scopeName": "source.qimo",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.qimo",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.qimo",
+      "begin": "“",
+      "end": "”|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qimo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.double.qimo",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qimo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.qimo",
+      "begin": "'",
+      "end": "'|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qimo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.qimo",
+      "begin": "‘",
+      "end": "’|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qimo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "(?<![\\p{L}\\p{N}_])(函数|操作|规则|判表|结构|联合|枚举|流程|单位|约定)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.qimo"
+        },
+        "2": {
+          "name": "entity.name.function.qimo"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:当|否则|若|接|返回|分辨|跳出|继续|遍历|在|测试|穷举|穷举分区|断言|发起|任务组|事务|使用|则|至)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "storage.modifier.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:令|可变|私有|常量|函数|操作|函|规则|判表|结构|联合|枚举|单位|流程|引入|为|铭牌)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "keyword.other.contract.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:需要|要求|保证|失败时|成功时|失败原因|失败还原|原值|结果|因|据|权限|测试权限|约定|任意)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "constant.language.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:真|假|空)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "storage.type.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:整数|实数|小数|金额|文本|布尔|字节串|回执|可选|字典|列表|函数值)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "keyword.operator.logical.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])(?:且|非|或)(?![\\p{L}\\p{N}_])"
+    },
+    {
+      "name": "constant.numeric.qimo",
+      "match": "(?<![\\p{L}\\p{N}_])[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?:[\\p{L}_][\\p{L}\\p{N}_]*)?"
+    },
+    {
+      "name": "keyword.operator.qimo",
+      "match": "→|▷|≤|≥|≠|->|==|!=|[-+*/%><=]"
+    },
+    {
+      "name": "support.function.qimo",
+      "match": "[\\p{L}_][\\p{L}\\p{N}_]*(?=\\s*[（(])"
+    }
+  ]
+}
