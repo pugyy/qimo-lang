@@ -4,7 +4,22 @@
 
 契 means an agreement. 墨 means ink. In Qimo, you can write the agreement next to the implementation. A failed requirement points to the input the function could not accept. A failed guarantee points to the promise the result broke.
 
-**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0) · [简体中文](README.md)
+## What makes it different
+
+Qimo treats business constraints as executable facts. The language keeps contracts, units, explainable rule changes and capability boundaries in the program itself.
+
+| Feature | Project behavior |
+|---|---|
+| Executable contracts | `要求`, `保证`, `失败时` and `原值` have a specified evaluation order and numbered diagnostics. |
+| Domain units | Units such as `册`, `元` and `天` are part of static types, while money uses exact fixed-point values. |
+| Explainable rules | `试判`, `反推` and `变更` report evidence, source locations and affected regions. `限改` can restrict which records may change. |
+| One source, several targets | The same source is checked across Windows native, Linux x64, macOS ARM64 and WASI terminal targets. |
+| Tight defaults | Ordinary programs have no host file, network, window or process capability. Sandboxed file exchange uses memory copies and an explicit return list. |
+
+These choices target inventory, billing, lending, approval and data-cleaning systems where rules matter as much as control flow. Lists, maps, generics, tasks, SQLite, HTTP, compression, encryption, LSP and DAP are included for complete projects.
+
+
+**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227) · [简体中文](README.md)
 
 ## A small library
 
@@ -35,7 +50,7 @@ The [sample project](示例/小书房) changes the loan period for teachers borr
 
 ## Run it locally
 
-Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip) or the [compact kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip). Verify the [checksums](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt) and extract into a fresh directory. Both kits include the same native compiler, development CLI and desktop editor. Run these commands in PowerShell from the directory containing `qimo.exe`.
+Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip) or the [compact kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip). Verify the [checksums](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt) and extract into a fresh directory. Both kits include the same native compiler, development CLI and desktop editor. Run these commands in PowerShell from the directory containing `qimo.exe`.
 
 ~~~powershell
 .\qimo.exe 自检
@@ -49,7 +64,7 @@ Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/
 
 Open `changes.html` locally. The report compares the two rule definitions without running the application. Only execute trusted programs and tests.
 
-The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Lab-Offline.html) includes 14 exercises and a scratch editor. It compiles single-file programs locally to WebAssembly. Native windows, SQLite, host files and networking require the desktop target.
+The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Lab-Offline.html) includes 14 exercises and a scratch editor. It compiles single-file programs locally to WebAssembly. Native windows, SQLite, host files and networking require the desktop target.
 
 ## How the tools are built
 
@@ -57,7 +72,7 @@ The compiler, development CLI, desktop editor and runtime sources are written in
 
 From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and compare consecutive generations of the compiler and tools. Rebuilding from a source archive starts with a trusted `qimo.exe` seed. See the [build instructions](BUILDING.md) and [verification notes](docs/验证.md) in Chinese.
 
-**Already have V1.0.0?** This release reuses the original tag and asset names. Check `.\qimo.exe 版本 --json` against the [published tool digest](docs/验证.md). The [earlier source](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898) remains available in the Git history.
+**Already have V1.0.0?** This build uses the unique tag `v1.0.0+build.20261227` and leaves the historical `v1.0.0` tag unchanged. Extract it into a new directory and compare `.\qimo.exe 版本 --json` with the [verification record](docs/验证.md). The [earlier source](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898) remains available in Git history.
 
 ## License
 

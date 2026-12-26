@@ -4,8 +4,8 @@
 
 ## 取得同一套输入
 
-- 最简单的方式是下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip)。先核对[发布摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt)，再解压到新目录。
-- 也可取[对应标签的源码](https://github.com/pugyy/qimo-lang/tree/v1.0.0)，把本次[精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip)中的 `qimo.exe` 放在源码根目录。GitHub 自动生成的源码压缩包不带可执行种子。
+- 最简单的方式是下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip)。先核对[发布摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt)，再解压到新目录。
+- 也可取[对应标签的源码](https://github.com/pugyy/qimo-lang/tree/v1.0.0)，把本次[精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip)中的 `qimo.exe` 放在源码根目录。GitHub 自动生成的源码压缩包不带可执行种子。
 - 早先使用相同版本名的工具与本次不同。请将 `.\qimo.exe 版本 --json` 的 `toolSHA256` 与[验证记录](docs/验证.md)对照。不要把不同版的内核、网页素材和种子混放。
 
 ## 从三行命令开始

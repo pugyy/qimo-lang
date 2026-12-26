@@ -8,7 +8,22 @@
 
 契墨把这种写法带进了日常编程。你可以用它处理表格、编写命令行工具，也可以做带窗口和数据库的桌面应用。当程序涉及多条规则时，还能反过来问它「哪些条件会得到这个结果」「改动会影响谁」。
 
-**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
+## 它解决的具体问题
+
+契墨的重点是把业务约束变成可运行的程序事实。它与以界面拖拽和过程式控件为中心的中文工具不同，也不要求团队把规则另放在注释、测试和数据库脚本里。
+
+| 特点 | 在项目里的落点 |
+|---|---|
+| 约定可执行 | `要求`、`保证`、`失败时` 和 `原值` 有固定求值顺序，失败时先还原可变参数，再给出带编号的回执。 |
+| 业务量纲 | `册`、`元`、`天` 等单位进入静态类型，金额使用定点表示，单位错误在编译时拒绝。 |
+| 规则可解释 | `试判`、`反推`、`变更` 会返回命中依据、源码位置和受影响区域，`限改` 可以只允许指定记录变化。 |
+| 一份代码多目标 | 同一份源码可编译为 Windows 原生、Linux x64、macOS ARM64 和 WASI 终端程序，回归按标准流和失败结果逐入口比较。 |
+| 默认收紧边界 | 普通运行没有文件、网络、窗口或进程权限，文件区沙箱使用内存副本和取回清单，桌面能力需要显式授权。 |
+
+这使它适合库存、计费、借阅、审批和数据清洗等规则密集型应用。它仍然提供列表、字典、泛型、任务、SQLite、HTTP、压缩、加密、LSP 和 DAP，代码可以从业务模型继续长成完整工程。
+
+
+**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
 
 ## 借出之后，还剩几册？
 
@@ -66,11 +81,11 @@
 
 | 入口 | 适合做什么 |
 |---|---|
-| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Lab-Offline.html) | 14 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
-| [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
-| [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
+| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Lab-Offline.html) | 14 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
+| [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
+| [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
 
-核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt)，解压到一个新目录。双击 `契墨工作台.exe`，或在 `qimo.exe` 所在目录打开 PowerShell。两个 Windows 包都可以执行下面的命令。
+核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt)，解压到一个新目录。双击 `契墨工作台.exe`，或在 `qimo.exe` 所在目录打开 PowerShell。两个 Windows 包都可以执行下面的命令。
 
 ~~~powershell
 .\qimo.exe 自检
@@ -90,7 +105,7 @@
 教师借普通书 60天 教学备课
 ~~~
 
-> **已有 V1.0.0？** 本次更新沿用了 `v1.0.0` 标签和附件名。请重新下载，在新目录解压，用 `.\qimo.exe 版本 --json` 对照[本次工具摘要](docs/验证.md)。[旧源码仍在 Git 历史中](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898)。
+> **已经安装旧版？** 本构建使用 `v1.0.0+build.20261227`，不会覆盖历史 `v1.0.0`。请在新目录解压，用 `.\qimo.exe 版本 --json` 对照[验证记录](docs/验证.md)。旧源码仍在 [Git 历史](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898)。
 
 ## 也可以练习算法题
 
