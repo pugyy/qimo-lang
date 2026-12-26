@@ -67,6 +67,64 @@ function packages() {
     console.log('通过  传递依赖、复装、锁定项变更、源码变更、撤回')
 }
 
+function packageChecks() {
+    const registry='packages'
+    const pub=path.join(registry,'qimo.qpub')
+    assert.equal(digest(pub),'35f310d41bc94b47099aec750a6bcc98b640b0effa19d2112426b63cd34f12e8')
+    const catalog=JSON.parse(fs.readFileSync(path.join(registry,'index.json'),'utf8'))
+    const items=catalog.Packages
+    assert.ok(items.length>=8)
+    for(const p of items) {
+        assert.match(p.BlobSHA,/^[0-9a-f]{64}$/)
+        assert.match(p.Name,/^[\p{L}\p{N}_]+$/u)
+        assert.equal(digest(path.join(registry,p.BlobSHA+'.qmp')),p.BlobSHA)
+        if(p.Version===items.filter(x=>x.Name===p.Name).at(-1).Version)
+            assert.equal(digest(path.join('扩展',p.Name+'.qm')),p.SourceSHA)
+    }
+    assert.match(q('验库',registry,'--公钥',pub),/可用版本验测通过/)
+    const changed=temp('修改索引')
+    save('修改索引/index.json',fs.readFileSync(registry+'/index.json','utf8')+' ')
+    fs.copyFileSync(registry+'/index.qsig',path.join(changed,'index.qsig'))
+    fail('E401','逛包',changed,'--公钥',pub)
+    const testRepo=temp('入库验测')
+    q('入库','扩展/取整.qm','1.0.0',testRepo,'本地测试','--验测')
+    const ref=path.join(testRepo,'index.json')
+    const original=digest(ref)
+    const missing=save('无本包测试.qm','引入 “@取整”\n函数 计算（） → 整数 { 返回 限额（9，1，8） }\n')
+    const failing=save('用例失败.qm','测试 “不应通过” { 断言 1 == 2 }\n')
+    const ok=save('依赖测试.qm','引入 “@取整”\n测试 “核对依赖” { 断言 限额（9，1，8） == 8 }\n')
+    fail('E401','入库',missing,'1.0.0',testRepo,'本地测试','取整@^1.0.0','--验测')
+    fail('E401','入库',failing,'1.0.0',testRepo,'本地测试','--验测')
+    assert.equal(digest(ref),original)
+    assert.equal(fs.readdirSync(testRepo).length,2)
+    q('入库',ok,'1.0.0',testRepo,'本地测试','取整@^1.0.0','--验测')
+    assert.match(q('验库',testRepo),/验测通过 2/)
+    console.log('通过  官方目录验签、归档与源码、包测试门、依赖沙箱和拒绝变更')
+}
+
+function defaultIsolation(){
+    const target=temp('默认隔离.txt')
+    const isolated=save('默认隔离.qm','接 成 = 试建（“默认隔离.txt”，“只留在盒内”） 否则 错 { 终止（错） }\n输出（读取（“默认隔离.txt”））\n')
+    const result=spawnSync(tool,['运行',isolated,'--','--受信'],{cwd:work,encoding:'utf8',timeout:30000,windowsHide:true})
+    assert.equal(result.status,0,result.stderr)
+    assert.equal(result.stdout.trim(),'只留在盒内')
+    assert.ok(!fs.existsSync(target))
+    fail('E305','运行','示例/借墨')
+    fail('E305','测试','示例/回声.qm')
+    fail('E305','巡检','示例/回声.qm','--测试')
+    fail('E305','剖析','示例/回声.qm','--测试')
+    fail('E305','覆盖','示例/回声.qm')
+    fail('E305','验收','示例/回声.qm',temp('隔离拒绝.exe'))
+    assert.ok(!fs.existsSync(temp('隔离拒绝.exe')))
+    assert.match(q('测试','--受信','示例/回声.qm'),/测试完成/)
+    const stderr=save('错误流.qm','接 完 = 写诊断（“说明”） 否则 错 { 终止（错） }\n输出（“数据”）\n')
+    const io=spawnSync(tool,['运行',stderr],{encoding:'utf8',timeout:30000,windowsHide:true})
+    assert.equal(io.status,0,io.stderr)
+    assert.equal(io.stdout.trim(),'数据')
+    assert.equal(io.stderr,'说明')
+    console.log('通过  默认沙箱、显式受信、程序参数隔离、拒绝越权与独立诊断流')
+}
+
 function debug() {
     for (const dir of ['甲', '乙']) {
         save('调试/' + dir + '/同名.qm', '函数 计算（数：整数） → 整数 {\n    返回 数 + 1\n}\n')
@@ -135,6 +193,149 @@ function languageServer() {
     assert.deepEqual(replies.get(6),[])
     assert.equal(replies.get(7),null)
     console.log('通过  语言服务、UTF-16、CRLF、折叠、符号与错误恢复')
+}
+
+function workspaceService() {
+    const frames = []
+    const send = (method, params, id) => {
+        const raw = JSON.stringify({jsonrpc:'2.0', method, params, id})
+        frames.push('Content-Length: ' + Buffer.byteLength(raw) + '\r\n\r\n' + raw)
+    }
+    const asURI = f => pathToFileURL(temp(f)).href
+    const src = '函数 扣除（数：整数） → 整数 { 返回 数-1 }\r\n函数 已有（） → 整数 { 返回 扣除（1） }\r\n'
+    const client = '引入 “运算.qm” 为 甲\r\n输出（“🙂扣除” + 文本（甲.扣除（10））） # 扣除\r\n'
+    save('甲项目/运算.qm',src.replaceAll('扣除','之前'))
+    save('甲项目/调用.qm',client)
+    save('乙项目/运算.qm',src+'函数 乙项目独有（） → 整数 { 返回 0 }\n')
+    const a = {name:'甲项目',uri:asURI('甲项目')}, b = {name:'乙项目',uri:asURI('乙项目')}
+    const uri = asURI('甲项目/运算.qm')
+    const caller = asURI('甲项目/调用.qm')
+    const at = {textDocument:{uri}, position:{line:0,character:3}}
+    send('initialize', {capabilities:{},workspaceFolders:[a]},1)
+    send('initialized',{})
+    send('textDocument/didOpen',{textDocument:{uri,languageId:'qimo',version:1,text:src}})
+    send('workspace/symbol',{query:'之前'},2)
+    send('workspace/didChangeWorkspaceFolders',{event:{added:[b],removed:[]}})
+    send('workspace/symbol',{query:'扣除'},3)
+    send('workspace/symbol',{query:'乙项目独有'},4)
+    send('textDocument/prepareRename',at,5)
+    send('textDocument/rename',{...at,newName:'减少'},6)
+    send('textDocument/rename',{...at,newName:'已有'},7)
+    send('textDocument/rename',{...at,newName:'新名 ）'},8)
+    send('workspace/didChangeWorkspaceFolders',{event:{added:[],removed:[b]}})
+    send('workspace/symbol',{query:'乙项目独有'},9)
+    const change = (version, contentChanges) => send('textDocument/didChange', {textDocument:{uri,version},contentChanges})
+    change(2,[{range:{start:{line:8,character:1},end:{line:8,character:2}},text:' '}])
+    change(3,[{range:{start:{line:0,character:0},end:{line:0,character:0}},text:' '}])
+    send('textDocument/rename',{...at,newName:'减少'},10)
+    change(4,[{text:src}])
+    send('textDocument/prepareRename',at,11)
+    send('shutdown',{},12)
+    send('exit',{})
+    const r = spawnSync(tool, ['语言服务'], {input:frames.join(''), timeout:30000, windowsHide:true})
+    assert.equal(r.status,0,String(r.stderr))
+    let data = r.stdout
+    const replies = new Map()
+    while (data.length) {
+        const end = data.indexOf('\r\n\r\n')
+        assert.ok(end > 0)
+        const n = Number(data.subarray(0,end).toString().match(/Content-Length:\s*(\d+)/i)[1])
+        const msg = JSON.parse(data.subarray(end+4,end+4+n))
+        data = data.subarray(end+4+n)
+        if ('id' in msg) replies.set(msg.id,msg.error || msg.result)
+    }
+    assert.equal(replies.get(1).capabilities.textDocumentSync.change,2)
+    assert.deepEqual(replies.get(2),[])
+    assert.equal(replies.get(3).length,2)
+    assert.equal(replies.get(4)[0].location.uri,asURI('乙项目/运算.qm'))
+    const decl = {start:{line:0,character:3},end:{line:0,character:5}}
+    assert.deepEqual(replies.get(5),decl)
+    const edits = replies.get(6).changes
+    assert.deepEqual(Object.keys(edits).sort(),[uri,caller].sort())
+    assert.equal(edits[uri].length,2)
+    const i = client.split('\r\n')[1].lastIndexOf('扣除（')
+    assert.deepEqual(edits[caller],[{range:{start:{line:1,character:i},end:{line:1,character:i+2}},newText:'减少'}])
+    for (const id of [7,8]) assert.equal(replies.get(id).code,-32602)
+    assert.deepEqual(replies.get(9),[])
+    assert.equal(replies.get(10).code,-32801)
+    assert.deepEqual(replies.get(11),decl)
+    assert.equal(fs.readFileSync(temp('甲项目/调用.qm'),'utf8'),client)
+    console.log('通过  增量同步、多根工作区、跨模块重命名、冲突拒绝与失步恢复')
+}
+
+async function adapter(trusted = false) {
+    const program = path.resolve('docs/借书.qm')
+    const child = spawn(tool, ['调试协议',...(trusted ? ['--受信'] : [])],{windowsHide:true})
+    const exited = new Promise(resolve=>child.on('exit', resolve))
+    const timeout = setTimeout(()=>child.kill(), 30000)
+    let data = Buffer.alloc(0), seq = 0, last = 0, errors = '', output = ''
+    const packets = []
+    let wake = null
+    child.stderr.on('data', x=>errors += x)
+    child.stdout.on('data',chunk => {
+        data = Buffer.concat([data,chunk])
+        while (data.includes('\r\n\r\n')) {
+            const end = data.indexOf('\r\n\r\n')
+            const n = Number(data.subarray(0,end).toString().match(/Content-Length:\s*(\d+)/i)[1])
+            if (data.length < end+4+n) break
+            const p = JSON.parse(data.subarray(end+4,end+4+n))
+            data = data.subarray(end+4+n)
+            assert.equal(p.seq,++last)
+            if (p.event === 'output') output += p.body.output
+            packets.push(p)
+            if (wake) wake()
+        }
+    })
+    child.once('close',()=> { if (wake) wake() })
+    async function take(is) {
+        while (true) {
+            const i = packets.findIndex(is)
+            if (i >= 0) return packets.splice(i,1)[0]
+            if (child.exitCode !== null || child.signalCode) throw new Error('调试器提前退出 '+errors+output)
+            await new Promise(resolve => wake = resolve)
+            wake = null
+        }
+    }
+    const event = name => take(p=>p.event===name).then(p=>p.body)
+    const ask = async (command, args = {}, reject = false) => {
+        const raw = JSON.stringify({seq:++seq,type:'request',command,arguments:args})
+        child.stdin.write('Content-Length: '+Buffer.byteLength(raw)+'\r\n\r\n'+raw)
+        const r = await take(p=>p.request_seq===seq)
+        assert.equal(r.success,!reject,JSON.stringify(r))
+        return r.body
+    }
+    try {
+        await ask('initialize',{adapterID:'qimo'})
+        await ask('launch',{program})
+        await event('initialized')
+        await ask('setBreakpoints',{source:{path:program},breakpoints:[{line:7}]})
+        await ask('configurationDone')
+        assert.equal((await event('stopped')).reason,'breakpoint')
+        assert.equal((await event('breakpoint')).breakpoint.verified,true)
+        assert.equal((await ask('threads')).threads[0].id,1)
+        const frames = (await ask('stackTrace',{threadId:1})).stackFrames
+        assert.deepEqual(frames.map(f=>f.line),[7,10])
+        assert.equal(frames[0].name,'借出')
+        const locals = async frameId => {
+            const scopes = await ask('scopes',{frameId})
+            const variablesReference = scopes.scopes[0].variablesReference
+            return (await ask('variables',{variablesReference})).variables
+        }
+        await locals(frames[1].id)
+        const values = await locals(frames[0].id)
+        assert.equal(values.find(v=>v.name==='借阅').value,'3册')
+        assert.equal(values.find(v=>v.name==='库存').value,'10册')
+        await ask('continue',{threadId:1})
+        assert.equal((await event('exited')).exitCode,0)
+        await event('terminated')
+        assert.equal(await exited,0)
+        assert.ok(output.includes('7册'),output)
+        console.log('通过  DAP 断点、栈帧切换、变量与继续'+(trusted?'（受信模式）':'（AppContainer）'))
+    } finally {
+        clearTimeout(timeout)
+        if (child.exitCode===null) child.kill()
+        await exited
+    }
 }
 
 function targets() {
@@ -213,7 +414,9 @@ function samples() {
         q('构建',src,exe)
         assert.ok(fs.statSync(exe).size > 0)
         if (src.includes('规则审稿') || src.endsWith('反例.qm')) continue
-        assert.match(q('测试',src),/测试完成/)
+        // 仅四个已审阅的示例测试需要网络权限或清理自建文件，其余默认隔离。
+        const local = ['回声.qm','异步回声.qm','日常库.qm','网页.qm'].includes(path.basename(src))
+        assert.match(q('测试',...(local?['--受信']:[]),src),/测试完成/)
         tested++
     }
     console.log('通过  文档、示例和扩展构建',entries.length,'正常测试',tested)
@@ -281,8 +484,12 @@ async function incremental(count,inline = false) {
 
 async function main() {
     packages()
+    packageChecks()
+    defaultIsolation()
     debug()
     languageServer()
+    workspaceService()
+    await adapter()
     targets()
     differential()
     delivery()

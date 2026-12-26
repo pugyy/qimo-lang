@@ -5,6 +5,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSHA256,
     [switch]$Full,
     [switch]$Stress,
+    [string]$ExportTools,
     [switch]$RequireSameTool
 )
 $ErrorActionPreference = 'Stop'
@@ -30,6 +31,31 @@ function Test-LocalTool {
     }
     Write-Host "契墨 $($version.version) 自检 $($report.checks.Count) 项通过 $($version.toolSHA256)"
 }
+# 仅用于已公布摘要的旧种子。旧版的网端操作表没有第 294 项，先让它铸造
+# 一次过渡工具。两组运行库均从 .qm 生成，绝不把仓库里的生成文件当作信任根。
+function New-QimoBridge([string]$Folder) {
+    $source = Join-Path $Folder '内核'
+    $native = Join-Path $source '本机'
+    New-Item -ItemType Directory -Path $native -ErrorAction Stop | Out-Null
+    foreach ($sub in @('','本机')) {
+        $from = Join-Path "$root/内核" $sub
+        $to = Join-Path $source $sub
+        foreach ($f in Get-ChildItem -LiteralPath $from -File) {
+            if ($f.Name -in '基座.qm','网基.qm') {continue}
+            if ($f.Extension -ne '.qm' -and $f.Name -ne '契墨印.ico') {continue}
+            if ($f.LinkType) {throw "引导源码不能经过链接 $($f.Name)"}
+            Copy-Item -LiteralPath $f.FullName -Destination $to
+        }
+    }
+    Invoke-QimoCheck @('铸基',"$native/运行库.qm","$source/基座.qm") | Write-Host
+    Invoke-QimoCheck @('铸网',$native,"$source/网基.qm") | Write-Host
+    $compiler = Join-Path $Folder 'qmcc.exe'
+    $developer = Join-Path $Folder 'qimo.exe'
+    Invoke-QimoCheck @('构建',"$source/编译器.qm",$compiler) | Write-Host
+    & $compiler 铸具 "$source/开发器.qm" $developer
+    if ($LASTEXITCODE -ne 0) {throw '过渡开发器构建失败'}
+    return $developer
+}
 if ($ExpectedSHA256 -and (Get-Digest $Tool) -ne $ExpectedSHA256) {
     throw '种子摘要与指定值不符，已停止'
 }
@@ -42,11 +68,18 @@ try {
     New-Item -ItemType Directory -Path $work | Out-Null
     Test-LocalTool
     if ($Full -or $Stress -or $RequireSameTool) {
+        if ((Get-Digest $seed) -eq '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e') {
+            $Tool = New-QimoBridge (Join-Path $work '过渡')
+            Test-LocalTool
+        }
         $build = Join-Path $work '自举'
         $log = Invoke-QimoCheck @('自举',$build,'--内核',"$root/内核")
         if ($log -notmatch '自举通过') { throw $log }
         $Tool = Join-Path $build 'qimo.exe'
         Test-LocalTool
+        foreach ($name in '基座.qm','网基.qm') {
+            if ((Get-Digest "$build/内核/$name") -ne (Get-Digest "$root/内核/$name")) {throw "生成运行库不符 $name"}
+        }
         if ($RequireSameTool) {
             foreach ($name in 'qimo.exe','qmcc.exe','契墨工作台.exe') {
                 if ((Get-Digest "$build/$name") -ne (Get-Digest (Join-Path (Split-Path $seed) $name))) {
@@ -74,6 +107,14 @@ try {
         if ($Stress) { $options += '--stress' }
         & node --no-warnings "$PSScriptRoot/集成回归.cjs" @options
         if ($LASTEXITCODE -ne 0) { throw '集成回归失败' }
+    }
+    if ($ExportTools) {
+        if (!$Full -and !$Stress) {throw '仅完整验收可导出工具'}
+        if (Test-Path -LiteralPath $ExportTools) {throw '导出目录必须是新目录'}
+        New-Item -ItemType Directory -Path $ExportTools | Out-Null
+        foreach ($name in 'qimo.exe','qmcc.exe','契墨工作台.exe') {
+            Copy-Item -LiteralPath "$build/$name" -Destination $ExportTools
+        }
     }
     Write-Host '本轮验收通过'
 } finally {

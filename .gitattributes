@@ -10,3 +10,7 @@ LICENSE -text
 内核/网字界.qm linguist-generated=true
 内核/字音表.qm linguist-generated=true
 契墨研习台.html linguist-generated=true
+packages/*.qmp -text
+packages/index.json -text
+packages/index.qsig -text
+packages/qimo.qpub -text

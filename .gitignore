@@ -31,3 +31,9 @@ rebuild/
 /书房/
 /借期.html
 /销售汇总.xlsx
+# 官方签名目录仅跟踪可分发的公钥与源码归档
+!/packages/qimo.qpub
+!/packages/*.qmp
+/portable/qimo
+/portable/qimo-*
+/portable/portable

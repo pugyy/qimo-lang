@@ -1,56 +1,137 @@
 name: 契墨 V1.0.0 构建与集成验收
 
 on:
+  push:
+    branches: [main, 'candidate/**']
+    tags: ['v1.0.0+build.*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: qimo-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows-release-gate:
-    runs-on: windows-latest
-    timeout-minutes: 25
+  native:
+    name: Windows 自举、沙箱、协议与压力验收
+    runs-on: windows-2025
+    timeout-minutes: 45
     steps:
-      - name: 取待验证的源码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 校验种子，从当前源码自举并运行压力测试
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - name: 校验历史种子，重新生成两个运行库并验收新工具
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $uri = 'https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip'
           $archive = Join-Path $env:RUNNER_TEMP 'seed.zip'
           $target = Join-Path $env:RUNNER_TEMP 'seed'
-          Invoke-WebRequest -Uri $uri -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '1b968aea0814623ca2f1c9b23d5c3716492120d28864b635ecde5e17a36e957f') {
+          Invoke-WebRequest -Uri $uri -OutFile $archive -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '1b968aea0814623ca2f1c9b23d5c3716492120d28864b635ecde5e17a36e957f') {
             throw '精简包与受信的种子包摘要不符'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $target
           $seed = Join-Path $target 'Qimo-1.0.0-Standalone/qimo.exe'
-          .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress
-      - name: 同一发布标签下逐文件核对两个压缩包与检出内容
-        if: github.ref == 'refs/tags/v1.0.0'
+          .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress -ExportTools "$env:RUNNER_TEMP/native"
+      - name: 验证每个入口的产物、权限和应当失败的反例
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'full.zip'
-          $target = Join-Path $env:RUNNER_TEMP 'full'
-          Invoke-WebRequest -Uri 'https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip' -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne '9f133f50849e0387a3f58135193c96d323cc923302225f84cf96a9b83a74f0d6') {
-            throw '完整包摘要不符'
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $target
-          $full = Join-Path $target 'Qimo-1.0.0'
-          $lite = Join-Path $env:RUNNER_TEMP 'seed/Qimo-1.0.0-Standalone'
-          foreach ($dir in @($full,$lite)) {
-            foreach ($file in Get-ChildItem -LiteralPath $dir -File -Recurse) {
-              $relative = [IO.Path]::GetRelativePath($dir,$file.FullName)
-              $ref = if ($relative -in 'qimo.exe','qmcc.exe','契墨工作台.exe') { $lite } else { $env:GITHUB_WORKSPACE }
-              $original = Join-Path $ref $relative
-              if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
-                throw "压缩包内文件与源码或种子不一致 $relative"
-              }
-            }
-          }
-          & "$full/工具/工业验收.ps1" -Full -RequireSameTool
+          node 工具/跨平台验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json"
+      - name: 随机语义差分
+        shell: pwsh
+        run: |
+          $n = if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {100000} else {4096}
+          node --no-warnings 工具/语义差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --batch 256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qimo-native-windows-x64
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 14
+
+  portable:
+    name: 随行版 ${{ matrix.target }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, target: windows-amd64, suffix: .exe}
+          - {runner: ubuntu-24.04, target: linux-amd64, suffix: ''}
+          - {runner: macos-15, target: darwin-arm64, suffix: ''}
+    runs-on: ${{ matrix.runner }}
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      TARGET: ${{ matrix.target }}
+      BINARY: qimo${{ matrix.suffix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: portable/go.sum
+      - name: 核对运行器架构、嵌入编译器和依赖，独立构建两次
+        working-directory: portable
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOOS | tr -d '\r')-$(go env GOARCH | tr -d '\r')" = "$TARGET"
+          mkdir -p ../out
+          go mod download
+          go mod verify
+          go generate
+          go vet ./...
+          go test -count=1 ./...
+          git diff --exit-code -- go.mod go.sum
+          go build -mod=readonly -buildvcs=false -trimpath -o "../out/$BINARY" .
+          go build -mod=readonly -buildvcs=false -trimpath -o "../repeat-$BINARY" .
+          cmp "../out/$BINARY" "../repeat-$BINARY"
+      - name: 三平台同源验收
+        shell: bash
+        run: |
+          set -euo pipefail
+          "./out/$BINARY" 版本 --json
+          node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qimo-portable-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  consensus:
+    name: 逐入口比较四份 WebAssembly 产物
+    needs: [native, portable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qimo-*
+          path: artifacts
+      - shell: bash
+        run: |
+          node <<'JS'
+          const fs=require('node:fs'), assert=require('node:assert/strict')
+          const dirs=fs.readdirSync('artifacts').sort()
+          assert.equal(dirs.length,4)
+          const all=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/catalog.json')))
+          const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305'])
+          for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+          console.log('四份编译结果一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
+          JS

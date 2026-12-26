@@ -15,3 +15,7 @@
 [协议第七条](LICENSE)同时涵盖早期版本曾使用的第三方材料。这份 V1.0.0 的 Windows 开发包和离线研习台已移除 Go 运行时、wasm_exec.js 和 bflat 工具包。早期制品仍需查阅其随附声明。原生程序使用 Windows 提供的系统组件。
 
 欢迎分享[官方发布页](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)。请保留作者署名和项目出处，未经书面许可请勿重新上传安装包、镜像或修改版。
+
+## 随行终端宿主
+
+Windows、Linux 和 macOS 随行版使用 Go、wazero 和 golang.org/x/sys 承载与研习台相同的契墨编译器，见[许可与声明](portable/THIRD_PARTY.md)。Windows 自举工具、工作台和独立 WASI 产物无需安装该宿主。

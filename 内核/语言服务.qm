@@ -1,4 +1,5 @@
 # 契墨语言服务。输入输出均为 UTF-8，协议的位置用从零开始的 UTF-16 偏移。
+引入 “工作区.qm”
 结构 坐标（line：整数，character：整数）
 结构 区域（start：坐标，end：坐标）
 结构 标注（range：区域，severity：整数，code：文本，source：文本，message：文本）
@@ -606,9 +607,11 @@
     返回 文
 }
 函数 服务能力（） → 文本 {
-    返回 "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":true}},\"workspaceSymbolProvider\":true,\"foldingRangeProvider\":true,\"hoverProvider\":true,\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\"（\",\",\",\"，\",\":\",\"：\"]},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"documentSymbolProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"契墨\",\"version\":\"1.0.0\"}}"
+    返回 "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2,\"save\":{\"includeText\":true}},\"renameProvider\":{\"prepareProvider\":true},\"workspace\":{\"workspaceFolders\":{\"supported\":true,\"changeNotifications\":true}},\"workspaceSymbolProvider\":true,\"foldingRangeProvider\":true,\"hoverProvider\":true,\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\"（\",\",\",\"，\",\":\",\"：\"]},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"documentSymbolProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"契墨\",\"version\":\"1.0.0\"}}"
 }
 操作 语言服务（） {
+    令 可变 根：字典[文本] = 字典（）
+    令 可变 失步：字典[整数] = 字典（）
     令 可变 集：字典[文稿] = 字典（）
     令 可变 状态 = 0
     当 真 {
@@ -635,6 +638,7 @@
             若 状态 != 0 { 驳回（号，-32600，“不能重复初始化”）
                 继续 }
             状态 = 1
+            根 = 设目录（取项（原，“params”，“{}”））
             应答（号，服务能力（））
             继续
         }
@@ -643,9 +647,15 @@
         若 法 == “shutdown” { 状态 = 2
             应答（号，“null”）
             继续 }
+        若 法 == “workspace/didChangeWorkspaceFolders” {
+            令 事件 = 取项（取项（原，“params”，“{}”），“event”，“{}”）
+            根 = 加目录（根，取项（事件，“removed”，“[]”），真）
+            根 = 加目录（根，取项（事件，“added”，“[]”），假）
+            继续
+        }
         若 法 == “workspace/symbol” {
             令 查询 = 取字（取项（原，“params”，“{}”），“query”）
-            应答（号，JSON（搜文稿（集，查询）））
+            应答（号，JSON（工作区符号（根，集，查询）））
             继续
         }
         若 非 开头（法，“textDocument/”） { 驳回（号，-32601，“未知方法”）
@@ -662,6 +672,7 @@
             令 可变 余：字典[文稿] = 字典（）
             遍历 键 在 键集（集） { 若 键 != uri { 记入（余，键，取值（集，键，空文稿（））） } }
             集 = 余
+            移除（失步，uri）
             继续
         }
         若 序（“textDocument/didOpen textDocument/didChange textDocument/didSave”，法） >= 0 {
@@ -670,21 +681,39 @@
             令 版 = 整数（版文）
             令 可变 正 = 取字（录，“text”）
             若 法 == “textDocument/didChange” {
-                若 版 <= 档.版 { 继续 }
-                令 后 = 变更文（档.文，取项（参，“contentChanges”，“[]”））
-                若 后.错误 != “” { 通告诊断（uri，版，[错标（后.错误）]）
+                令 旧版 = 取值（失步，uri，档.版）
+                若 版 <= 旧版 { 继续 }
+                令 批 = 取项（参，“contentChanges”，“[]”）
+                若 旧版 != 档.版 且 取项（取项（批，“0”，“{}”），“range”，“null”） != “null” {
+                    记入（失步，uri，版）
+                    通告诊断（uri，版，[错标（“编辑位置已失步，请重新打开文稿或发送全文”）]）
+                    继续
+                }
+                令 后 = 变更文（档.文，批）
+                若 后.错误 != “” { 记入（失步，uri，版）
+                    通告诊断（uri，版，[错标（后.错误）]）
                     继续 }
                 正 = 后.正文
             }
             若 法 == “textDocument/didSave” {
+                若 取值（失步，uri，-1） >= 0 且 取项（参，“text”，“”） == “” { 继续 }
                 正 = 档.文
                 若 取项（参，“text”，“”） != “” { 正 = 取字（参，“text”） }
             }
             若 字节长度（正） > 4194304 或 长度（集） >= 128 且 档.路 == “” { 通告诊断（uri，版，[错标（“文稿超过 4 MiB 或已打开 128 份”）]）
                 继续 }
+            移除（失步，uri）
             令 初 = 空文稿（）.索
             令 新 = 文稿（读路径（uri），正，版，初）
             记入（集，uri，校阅（uri，新，集））
+            继续
+        }
+        若 取值（失步，uri，-1） >= 0 { 驳回（号，-32801，“文稿失步，请发送全文”）
+            继续 }
+        若 法 == “textDocument/prepareRename” 或 法 == “textDocument/rename” {
+            若 档.路 == “” { 驳回（号，-32602，“请先打开文档”） }
+            否则 若 长度（失步） != 0 { 驳回（号，-32801，“有文稿失步，请发送全文”） }
+            否则 { 工作区改名请求（号，法，参，档，集，根） }
             继续
         }
         若 序（“textDocument/hover textDocument/documentHighlight textDocument/references textDocument/signatureHelp textDocument/completion textDocument/definition textDocument/documentSymbol textDocument/foldingRange textDocument/formatting”，法） >= 0 {

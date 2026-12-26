@@ -68,7 +68,7 @@
     存(left,取(left)-len)
     返回 写(拼路径(work,file),raw)
 }
-函数 箱运行(caps,raw,args,files,allow,ms,live) {
+函数 箱运行(caps,raw,args,files,allow,ms,live,pipe) {
     令 home=箱位置(取(caps))
     若 非 home { 返回 败("无法取得 AppContainer 目录 [E305]") }
     令 work=拼路径(home,文("Work"))
@@ -86,7 +86,12 @@
     存(s+32,宽(work)); 存(s+40,ms); 存(s+56,caps)
     存(s+208,箱环境(work,allow))
     若 非 取(s+208) { 返回 败("无法生成隔离环境 [E305]") }
+    # 仅命令行运行可继承管道标准输入。只读复制，不给子进程传入宿主的磁盘或控制台句柄。
+    若 pipe 且 派(系统(0,"GetFileType"),GetStdHandle(-10))==3 {
+        若 非 派(系统(0,"DuplicateHandle"),-1,GetStdHandle(-10),-1,s,1048577,0,0) { 返回 败("无法复制只读输入管道 [E305]") }
+    }
     令 ok=起子(s,exe,line,1+live)
+    关柄(s)
     清启动(s)
     令 r=0
     若 ok { r=等子(s,4*(1-live)) }
@@ -108,7 +113,9 @@
         }
         live=1
     }
-    若 长(opts)!=3+live 或 长(项(opts,2))!=2 或 ms<100 或 ms>120000+live*480000 或 长(项(opts,1))>64 { 返回 败("隔离选项不正确 [E305]") }
+    令 pipe=0
+    若 长(opts)==4 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"管道") { pipe=1 }
+    若 长(opts)!=3+live+pipe 或 长(项(opts,2))!=2 或 ms<100 或 ms>120000+live*480000 或 长(项(opts,1))>64 { 返回 败("隔离选项不正确 [E305]") }
     令 mask=还数(解析(项(项(opts,2),0)))
     若 mask<0 或 (mask & 43)!=mask { 返回 败("沙箱只支持文件、终端、时钟和数据库 [E305]") }
     权限闸(mask)
@@ -120,7 +127,7 @@
     令 caps=数据(新文(0,24))
     令 hr=派(系统(11,"CreateAppContainerProfile"),name,name,name,0,0,caps)
     若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
-    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live)
+    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe)
     派(系统(12,"FreeSid"),取(caps))
     令 tries=0
     当 tries<8 {

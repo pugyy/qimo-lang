@@ -306,7 +306,7 @@
       if (mode==="助写") source=doc.request;
       if (["对照","影响","变更单"].includes(mode)) {
         if(mode==="变更单"&&doc.withSpec&&!doc.agreement.trim())throw Error("请先在「守约」填写人工约定。");
-        source=JSON.stringify({旧:doc.base,新:before,明细:doc.csv,约:doc.withSpec?doc.agreement:""});
+        source=JSON.stringify({旧:doc.base,新:before,明细:doc.csv,约:doc.withSpec?doc.agreement:"",限改:doc.approval.trim()?doc.approval:undefined});
       }
       if (["守约","严守","审稿"].includes(mode)) source=JSON.stringify({新:before,约:doc.agreement});
       if (["试判","反推","求变","趋势","生成测试","对照","影响","变更单"].includes(mode)) {
@@ -351,7 +351,7 @@
       const rows=data.regions.slice(0,8).map(r=>"#"+r.index+" "+r.condition+"\n"+r.before+" → "+r.after+(r.kind==="reason"?"（仅依据变化）":""));
       if(data.regions.length>rows.length)rows.push("完整区域见变更单。");
       chooseTab("结果");
-      setLog("变更单已生成",[summary,...rows].join("\n\n"),"ok");
+      setLog(data.ok?"变更单已生成":"限改未通过",[summary,...rows].join("\n\n"),data.ok?"ok":"fail");
       const extra=$("extra");
       click(extra,"保存变更单",()=>download("变更单.html",html,"text/html;charset=utf-8"),"primary");
       click(extra,"保存 JSON",()=>download("变更单.json",JSON.stringify(data,null,2)+"\n","application/json"));
@@ -427,6 +427,7 @@
       click(r,"读原稿",()=>openFile(".qm,.txt",s=>{doc.base=s;inputChanged();chooseTab(tab)}));
       click(r,"读明细",()=>openFile(".csv,.txt",s=>{doc.csv=s;inputChanged();chooseTab(tab)}));
       click(r,"设为原稿",()=>{if(confirm("把编辑器内的源码设为新的对照原稿？")){doc.base=code.value;inputChanged();chooseTab(tab)}});
+      control(tools,"限改 · 只允许这些输入改成约定的新值（可选）","approval","约定 借期（教师，普通书） == 60天 因 “教学备课”",2);
       const controls=row(tools);
       const label=create("label","","withSpec"), checkbox=create("input");
       checkbox.type="checkbox";checkbox.checked=!!doc.withSpec;
@@ -483,6 +484,11 @@
         [/0元 至 (49|50)元 则/,"0元 至 50元 则"],[/会员，满 (50|51)元 则/,"会员，满 51元 则"],[/会员满 (50|51) 元免邮/,"会员满 51 元免邮"]
       ],"影响","对照"));
       op("核对约定","严守","守约");
+    }else if(ex.id==="approval"){
+      op("核对只改教师","变更单","对照");
+      act("再改学生借期",()=>tryPatch([[/学生，普通书 则 30天/,"学生，普通书 则 31天"]],"变更单","对照"));
+    }else if(ex.id==="rollback"){
+      op("运行两张单","运行");op("验证库存","测试");
     }else if(ex.id==="price"){
       op("查看趋势","趋势","判表");op("核对约定","严守","守约");
     }else if(ex.id==="input"){
@@ -503,7 +509,7 @@
   }
   const drafts={id:"draft",name:"自由试写",file:"草稿.qm",title:"自由试写",desc:"在这里打开或编辑一份独立的契墨程序。",task:"按 Ctrl + Enter 运行，按 F7 执行测试。请及时将源码保存到本地。",code:"",blank:true};
   function blankDocument(item){
-    return {version:0,code:item.code,saved:item.code,file:item.file,input:item.input||"",argv:"",base:item.code,request:item.request||"",agreement:item.agreement||"",csv:item.csv||"",table:item.table||"",values:item.args?.join(" ")||"",goal:item.goal||"",fixed:""};
+    return {version:0,code:item.code,saved:item.code,file:item.file,input:item.input||"",argv:"",base:item.base||item.code,approval:item.approval||"",request:item.request||"",agreement:item.agreement||"",csv:item.csv||"",table:item.table||"",values:item.args?.join(" ")||"",goal:item.goal||"",fixed:""};
   }
   function select(id,auto=true){
     const current=samples.find(it=>it.id===id)|| (id==="draft"?drafts:samples[0]);
