@@ -83,4 +83,4 @@ From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and
 
 Try the [algorithm examples](示例/算法) or the [binary search library](扩展/有序查找.qm). The editor service searches symbols across open documents and supports code folding. For a reproducible build, run `qimo 核包 project --json` to compare imported packages with the project lock. Missing or obsolete entries fail verification.
 
-The [validation record](docs/验证.md) separates this build from earlier releases using the same version number. The [build guide](BUILDING.md) covers native bootstrap, Windows and WASI output comparisons, and the 1,000-module incremental build check.
+The [validation record](docs/验证.md) separates this build from earlier releases using the same version number. Security reports belong in [SECURITY.md](SECURITY.md), and the release gates are documented in [docs/发布.md](docs/发布.md). The [build guide](BUILDING.md) covers native bootstrap, Windows and WASI output comparisons, and the 1,000-module incremental build check.
