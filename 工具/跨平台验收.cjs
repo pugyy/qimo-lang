@@ -56,7 +56,7 @@ function entryResult(p,isTest) {
     }
     return {stdoutSHA256:digest(out),stderrSHA256:digest(err)}
 }
-function verifyCatalog() {
+function verifyCatalog(ruleProof) {
     const rows = []
     let built=0, excluded=0, tested=0
     for (const [n,p] of catalog().entries()) {
@@ -91,7 +91,7 @@ function verifyCatalog() {
             rows.push(item)
         }
     }
-    const result={schema:'qimo/platform/2',built,excluded,tested,rows}
+    const result={schema:'qimo/platform/2',built,excluded,tested,ruleProof,rows}
     if(process.argv[3])fs.writeFileSync(process.argv[3],JSON.stringify(result,null,2)+'\n',{flag:'wx'})
     assert.ok(built>=100&&tested>=53,'可用入口明显减少')
     console.log('目标核对',built,'个 WASI 入口已编译并执行，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
@@ -256,6 +256,34 @@ function pureTasks(){
     assert.match(run(['测试','示例/销售汇总.qm']),/不把未付款算入合计/)
     console.log('通过  纯任务的值快照、闭包、嵌套、回收、重复等待、失败回执与副作用拒绝')
 }
+function countDomain(){
+    const table=(n,rows)=>'规则 边界（'+Array.from({length:n},(_,i)=>'列'+i+'：整数').join('，')+'） → 整数 {\n'
+        +rows.map(([a,v,r])=>'    当 '+a+'，任意'.repeat(n-1)+' 则 '+v+' 因 “'+r+'”\n').join('')+'}\n'
+    // 单轴同号相减、跨零、最大 / 最小值和只改依据。十进制字符串不得经浮点数中转。
+    for(const n of [1,2,8,64]){
+        const old=material('宽旧'+n+'.qm',table(n,[['任意',0,'旧']]))
+        const fresh=material('宽新'+n+'.qm',table(n,[['-9223372036854775808',3,'旧'],['-9223372036854775807 至 -3',0,'旧'],['-2 至 999999999',0,'新'],['1000000000 至 1000000001',1,'新'],['超过 1000000001',0,'旧']]))
+        const args=['变更',old,fresh,'边界']
+        const result=JSON.parse(run([...args,'--json']))
+        const factor=1n<<BigInt(64*(n-1)), total=factor<<64n
+        assert.deepEqual(result.cardinality,{total:String(total),resultChanged:String(3n*factor),reasonOnly:String(1000000002n*factor),unchanged:String(total-1000000005n*factor)})
+        assert.deepEqual(result.regions.map(r=>[r.oldRow,r.newRow,r.points]),[[1,1,String(factor)],[1,3,String(1000000002n*factor)],[1,4,String(2n*factor)]])
+        if(n===2){
+            const denied=JSON.parse(run([...args,'--禁止改值','--json'],'禁止改值'))
+            assert.equal(denied.ok,false)
+            assert.equal(run([...args,'--样本']),result.tests.trim())
+            const same=JSON.parse(run(['变更',old,old,'边界','--禁止变化','--json']))
+            assert.ok(same.ok&&same.cardinality.unchanged===String(total))
+            const reason=material('仅据.qm',table(n,[['任意',0,'新']]))
+            const changed=['变更',old,reason,'边界']
+            assert.equal(JSON.parse(run([...changed,'--禁止改值','--json'])).cardinality.reasonOnly,String(total))
+            assert.equal(JSON.parse(run([...changed,'--禁止变化','--json'],'禁止变化')).ok,false)
+            for(const bad of [['--禁止变化','--禁止改值'],['--禁止变化','--限改',old],['--限改',old,'--禁止改值'],['--样本','--json'],['--报告']])run([...args,...bad],'E001')
+        }
+    }
+    console.log('通过  最大 2^4096 输入组合计数、零点与整数边界、结果和理由分开计数、限制选项互斥')
+}
+
 function dictUpdate(){
     const f=material('同键写回.qm',`权限（终端）
 操作 改（可变 表：字典[整数]，键：文本） → 整数 {
@@ -442,6 +470,7 @@ function staticTools(){
 }
 function main(){
     staticTools()
+    countDomain()
     dictUpdate()
     splitIteration()
     stableSort()
@@ -467,7 +496,13 @@ function main(){
     assert.equal(run(['运行','示例/整单出借.qm']),'库存不足 整单未借出 1册 0\n借出 2 山海经、诗经')
     assert.match(run(['测试','示例/整单出借.qm']),/失败回执仍然写回/)
     const base=['变更','示例/小书房/原案.qm','示例/小书房','借期','--限改','示例/小书房/只改教师.qmc']
-    const change=JSON.parse(run([...base,'--明细','示例/小书房/借阅.csv','--严约','示例/小书房/借期.qmc','--json']))
+    const pathReport=file('借期变更.html')
+    const change=JSON.parse(run([...base,'--明细','示例/小书房/借阅.csv','--严约','示例/小书房/借期.qmc','--报告',pathReport,'--json']))
+    assert.deepEqual(change.cardinality,{total:'4',resultChanged:'1',reasonOnly:'0',unchanged:'3'})
+    const page=fs.readFileSync(pathReport,'utf8')
+    assert.ok(page.includes('全部 4 种输入组合') && page.includes('J002') && !page.includes('J001'))
+    run([...base,'--报告',pathReport],'E001')
+    assert.equal(fs.readFileSync(pathReport,'utf8'),page)
     assert.ok(change.ok&&change.gate.includes('SHA-256'))
     assert.deepEqual(change.changes,[{record:2,id:'J002',region:1}])
     assert.deepEqual(change.regions.map(r=>[r.before,r.after]),[['45天','60天']])
@@ -495,6 +530,9 @@ function main(){
     material('锁/包/计词.qm','# 改动后不应被接受\n')
     run(['检查',file('锁')],'E401')
     console.log('通过  借书、整单还原、限改、反推、输入、契约、权限、锁与负例')
-    if(process.argv[3])verifyCatalog()
+    const harness={file,run,material,portable}
+    require('./核规/验收.cjs')(harness)
+    const ruleProof=require('./核规/差分.cjs')(harness)
+    if(process.argv[3])verifyCatalog(ruleProof)
 }
 try{main()}finally{fs.rmSync(temp,{recursive:true,force:true})}

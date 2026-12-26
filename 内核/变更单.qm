@@ -1,10 +1,11 @@
 # 变更单只读取两版规则和用户指定的材料。交区按旧行、新行的源顺序编号，从 1 起。
 # 在两表都完整且无冲突的前提下，任意一条记录恰好属于一个旧行和一个新行。
-结构 变更区域（index：整数，kind：文本，condition：文本，witness：文本，before：文本，after：文本，oldReason：文本，newReason：文本，oldAt：文本，newAt：文本）
+引入 “组合计数.qm”
+结构 变更区域（index：整数，kind：文本，condition：文本，witness：文本，before：文本，after：文本，oldReason：文本，newReason：文本，oldAt：文本，newAt：文本，oldRow：整数，newRow：整数，points：文本）
 结构 变更明细（record：整数，id：文本，region：整数）
 结构 变更来源（scope：文本，oldSHA256：文本，newSHA256：文本，specSHA256：文本，csvSHA256：文本）
 结构 变更计数（resultRegions：整数，reasonRegions：整数，records：整数，resultRecords：整数，reasonRecords：整数）
-结构 变更单（schema：文本，ok：布尔，gate：文本，name：文本，parameters：列表[文本]，source：变更来源，counts：变更计数，regions：列表[变更区域]，changes：列表[变更明细]，tests：文本）
+结构 变更单（schema：文本，ok：布尔，gate：文本，name：文本，parameters：列表[文本]，source：变更来源，counts：变更计数，regions：列表[变更区域]，changes：列表[变更明细]，tests：文本，cardinality：组合计数）
 函数 变更处（位置：文本） → 文本 {
     令 分段 = 分割（斜线（位置），"/"）
     返回 分段[长度（分段）-1]
@@ -27,7 +28,11 @@
     令 可变 量 = 0
     令 可变 样：列表[文本] = []
     令 可变 列名：列表[文本] = []
-    遍历 轴 在 新.轴 { 追加（列名，轴.名） }
+    令 可变 全域：列表[数段] = []
+    遍历 轴 在 新.轴 { 追加（列名，轴.名）；追加（全域，轴.域） }
+    令 全数 = 区内点数（全域）
+    令 可变 改值数 = [0]
+    令 可变 改据数 = [0]
     遍历 i 在 范围（0，长度（旧.行）） {
         令 甲 = 旧.行[i]
         遍历 j 在 范围（0，长度（新.行）） {
@@ -39,10 +44,15 @@
             令 范 = 举例（新，交，真）
             令 式 = 代表调用（新，交）
             令 可变 类 = “reason”
-            若 甲.值 != 乙.值 { 类 = “result”
-                改 = 改+1 }
+            # 每张表都完整且无冲突，各非空交区互斥，可以直接累加刻度数。
+            令 点数 = 区内点数（交）
+            若 甲.值 != 乙.值 {
+                类 = “result”
+                改 = 改+1
+                改值数 = 计数合（改值数，点数，假）
+            } 否则 { 改据数 = 计数合（改据数，点数，假） }
             令 区号 = 长度（区）+1
-            令 项 = 变更区域（区号，类，范，式，显值（甲.值），显值（乙.值），甲.据文，乙.据文，变更处（甲.位置），变更处（乙.位置））
+            令 项 = 变更区域（区号，类，范，式，显值（甲.值），显值（乙.值），甲.据文，乙.据文，变更处（甲.位置），变更处（乙.位置），i+1，j+1，计数写（点数））
             令 样本 = “    断言 ” + 式 + “ == ” + 快照值（新.输出型，乙.值） + "\n    断言 依据（" + 式 + “） == ” + 快照字（乙.据文）
             量 = 量 + 字节长度（JSON（项）） + 字节长度（样本）
             若 量 > 4194304 { 终止（“E203”，“区域与样本超过 4 MiB，请拆分规则”） }
@@ -67,11 +77,15 @@
     }
     令 计数 = 变更计数（改，长度（区）-改，表.总数，表.改值，表.改据）
     令 通过 = 门槛 == “” 或 门槛 == “禁止改值” 且 改 == 0 或 门槛 == “禁止变化” 且 长度（区） == 0
-    返回 变更单（“qimo/change/1”，通过，门槛，新.名，列名，来源，计数，区，行列，代码）
+    令 未改数 = 计数合（全数，计数合（改值数，改据数，假），真）
+    令 组合 = 组合计数（计数写（全数），计数写（改值数），计数写（改据数），计数写（未改数））
+    返回 变更单（“qimo/change/1”，通过，门槛，新.名，列名，来源，计数，区，行列，代码，组合）
 }
 函数 变更小结（单：变更单） → 文本 {
     令 数 = 单.counts
     令 可变 文 = “结果变化区域 ” + 文本（数.resultRegions） + “  仅依据变化区域 ” + 文本（数.reasonRegions）
+    令 组 = 单.cardinality
+    文 = 文 + "\n输入组合共 " + 组.total + “ 种　结果变化 ” + 组.resultChanged + “　仅依据变化 ” + 组.reasonOnly + “　不变 ” + 组.unchanged
     若 单.source.csvSHA256 != “” { 文 = 文 + "\n" + 明细小结（数.records，数.resultRecords，数.reasonRecords） }
     若 单.source.specSHA256 != “” { 文 = 文 + "\n新稿已通过外部约定全域核对" }
     若 单.gate != “” {
@@ -98,7 +112,7 @@
     若 项.kind == "result" { 旗 = "<span class='tag old'>结果变化</span>" }
     令 号 = 文本（项.index）
     令 两列 = 页对列（"old"，“原稿”，项.before，项.oldReason，项.oldAt） + 页对列（"new"，“新稿”，项.after，项.newReason，项.newAt）
-    返回 "<article id=r" + 号 + "><div class=row><small>#" + 号 + "</small>" + 旗 + "<h3>" + 页文（项.condition） + "</h3></div><div class=compare>" + 两列 + "</div><div class=sample>复测输入　<code>" + 页文（项.witness） + "</code></div></article>"
+    返回 "<article id=r" + 号 + "><div class=row><small>#" + 号 + "</small>" + 旗 + "<h3>" + 页文（项.condition） + "</h3><small>" + 项.points + " 种输入组合</small></div><div class=compare>" + 两列 + "</div><div class=sample>复测输入　<code>" + 页文（项.witness） + "</code></div></article>"
 }
 函数 写变更页（单：变更单） → 文本 {
     令 数 = 单.counts
@@ -112,7 +126,10 @@
     若 源.csvSHA256 != “” {
         追加（页，页指标（“核对记录”，数.records） + 页指标（“结果变化记录”，数.resultRecords） + 页指标（“仅依据变化记录”，数.reasonRecords））
     }
+    令 组 = 单.cardinality
     追加（页，"</div><h2 id=regions>哪些输入会受影响</h2>"）
+    追加（页，"<p class=summary>全部 " + 组.total + " 种输入组合中，<b>" + 组.resultChanged + "</b> 种结果变化，<b>" + 组.reasonOnly + "</b> 种仅依据变化，<b>" + 组.unchanged + "</b> 种不变。</p>"）
+    追加（页，"<p class=muted>按声明的类型计算，整数计到两个端点，定点数按最小刻度计。实际业务记录单独列在下方。</p>"）
     若 长度（单.regions） == 0 { 追加（页，"<p class=summary>在这张表的全部输入范围内，两版结果与依据均相同。</p>"） }
     否则 {
         追加（页，"<p class=muted>每个区域来自原稿和新稿中相交的两条规则。区域内任一输入都会遇到所列变化。结果和依据同时改变时，只计入结果变化。</p>"）

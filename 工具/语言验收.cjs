@@ -182,6 +182,7 @@ async function browser(){
                 const ok=await diff(x.code)
                 assert.equal(ok.code,0,ok.err)
                 assert.equal(JSON.parse(ok.out).data.ok,true)
+                assert.deepEqual(JSON.parse(ok.out).data.cardinality,{total:'4',resultChanged:'1',reasonOnly:'0',unchanged:'3'})
                 assert.deepEqual(JSON.parse(ok.out).data.changes,[{record:2,id:'J002',region:1}])
                 const bad=await diff(x.code.replace('30天','31天'))
                 assert.equal(bad.code,0,bad.err)

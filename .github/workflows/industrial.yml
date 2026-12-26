@@ -257,6 +257,9 @@ jobs:
           console.log('四路种子和双重编译一致',proofs[0].seed)
           for(const x of all){
             assert.equal(x.schema,'qimo/platform/2')
+            assert.equal(x.ruleProof.seed,20261227)
+            assert.equal(x.ruleProof.count,103788)
+            assert.deepEqual(x.ruleProof,all[0].ruleProof)
             assert.equal(x.rows.filter(r=>r.stdoutSHA256&&r.stderrSHA256||r.failure==='E301').length,x.built)
           }
           const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.memoryBoxPermissionsOK,r.appContainerPermissionsOK,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])

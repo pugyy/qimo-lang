@@ -349,9 +349,10 @@ func (s deadlineInput) Read(p []byte) (int, error) {
 // same Qimo implementation as the desktop CLI, before any user program is run.
 func (frontEnd compiler) change(argv []string) error {
 	if len(argv) < 4 {
-		return fmt.Errorf("用法 qimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json] [E001]")
+		return fmt.Errorf("用法 qimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定|--禁止改值|--禁止变化] [--报告 新文件] [--json|--样本] [E001]")
 	}
 	input := map[string]string{"明细": "", "约": ""}
+	var dest, ruleGate string
 	has := map[string]bool{}
 	for i := 4; i < len(argv); i++ {
 		flag := argv[i]
@@ -359,8 +360,29 @@ func (frontEnd compiler) change(argv []string) error {
 			return fmt.Errorf("重复选项 [E001]")
 		}
 		has[flag] = true
-		if flag == "--json" {
+		if flag == "--json" || flag == "--样本" {
+			if has["--json"] && has["--样本"] {
+				return fmt.Errorf("--json 和 --样本 不能同时使用 [E001]")
+			}
 			continue
+		}
+		if flag == "--禁止改值" || flag == "--禁止变化" {
+			if ruleGate != "" || has["--限改"] {
+				return fmt.Errorf("变更只接受一种限制 [E001]")
+			}
+			ruleGate = flag
+			continue
+		}
+		if flag == "--报告" {
+			if i+1 == len(argv) || argv[i+1] == "" || strings.HasPrefix(argv[i+1], "--") {
+				return fmt.Errorf("请指定新的报告文件 [E001]")
+			}
+			i++
+			dest = argv[i]
+			continue
+		}
+		if flag == "--限改" && ruleGate != "" {
+			return fmt.Errorf("变更只接受一种限制 [E001]")
 		}
 		key, ok := map[string]string{"--明细": "明细", "--严约": "约", "--限改": "限改"}[flag]
 		if !ok || i+1 == len(argv) || strings.HasPrefix(argv[i+1], "--") {
@@ -399,23 +421,39 @@ func (frontEnd compiler) change(argv []string) error {
 	if len(b) > 16<<20 {
 		return fmt.Errorf("变更材料超过 16 MiB [E402]")
 	}
-	resp, err := frontEnd.compile("工程/变更单", b, []string{argv[3]})
+	extra := []string{argv[3]}
+	if ruleGate != "" {
+		extra = append(extra, ruleGate)
+	}
+	resp, err := frontEnd.compile("工程/变更单", b, extra)
 	if err != nil {
 		return err
 	}
 	var report struct {
 		Summary string
+		HTML    string
 		Data    json.RawMessage
 	}
 	var gate struct {
 		OK     bool
 		Schema string
+		Tests  string
 	}
-	if json.Unmarshal(resp, &report) != nil || json.Unmarshal(report.Data, &gate) != nil || gate.Schema == "" {
+	if json.Unmarshal(resp, &report) != nil || json.Unmarshal(report.Data, &gate) != nil || gate.Schema != "qimo/change/1" || report.HTML == "" {
 		return fmt.Errorf("变更单格式错误 [E313]")
+	}
+	if dest != "" {
+		if err = publishBox(dest, []byte(report.HTML)); err != nil {
+			return fmt.Errorf("无法新建变更报告 [E001] %w", err)
+		}
 	}
 	if has["--json"] {
 		_, err = fmt.Println(string(report.Data))
+	} else if has["--样本"] {
+		if gate.Tests == "" {
+			gate.Tests = "# 没有发生变化的区域。"
+		}
+		_, err = fmt.Println(gate.Tests)
 	} else {
 		_, err = fmt.Println(report.Summary)
 	}
@@ -506,7 +544,7 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定|--禁止改值|--禁止变化] [--报告 新文件] [--json|--样本]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
 	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明") {

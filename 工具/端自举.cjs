@@ -95,6 +95,19 @@ try{
     assert.equal(proof.已证,1)
     assert.match(execute(['布局'],fs.readFileSync('示例/小书房/借期.qm')).toString(),/借期 3 行 4 格/)
     assert.match(execute(['格式'],'若 真 {\n输出（7）\n}\n').toString(),/\n    输出/)
+    const read=name=>fs.readFileSync('示例/小书房/'+name,'utf8')
+    const materials={旧:read('原案.qm'),新:read('借期.qm'),约:read('借期.qmc'),明细:read('借阅.csv'),限改:read('只改教师.qmc')}
+    const diff=JSON.parse(execute(['变更','借期'],JSON.stringify(materials)))
+    assert.ok(diff.ok && diff.name==='借期')
+    const {compare}=require('./核规/核验.cjs')
+    const {csv,verify}=require('./独立核规.cjs')
+    const opts={spec:materials.约,permit:materials.限改,records:csv(materials.明细)}
+    const source=text=>({hash:sha(Buffer.from(text))})
+    verify(diff,source(materials.旧),source(materials.新),compare(materials.旧,materials.新,'借期',opts),opts,
+        {permit:source(materials.限改),records:source(materials.明细),spec:source(materials.约)})
+    assert.deepEqual(diff.cardinality,{total:'4',resultChanged:'1',reasonOnly:'0',unchanged:'3'})
+    assert.deepEqual(diff.changes,[{record:2,id:'J002',region:1}])
+    execute(['变更','借期','--禁止变化'],JSON.stringify(materials),/E001/)
     const app=execute(['编译','--目标','wasi','--工程'],item)
     assert.ok(WebAssembly.validate(app))
     execute(['编译','--目标','wasi'],'单位 天\n单位 册\n输出（1天+2册）\n',/E107/)

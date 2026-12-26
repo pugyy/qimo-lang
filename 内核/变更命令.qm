@@ -80,7 +80,7 @@
         输出（“契墨 · 变更单”，单.name）
         输出（变更小结（单））
         遍历 区 在 单.regions {
-            输出（“#” + 文本（区.index），区.condition，区.before + “ → ” + 区.after）
+            输出（“#” + 文本（区.index），区.condition，区.before + “ → ” + 区.after，区.points + “ 种输入组合”）
             输出（“  依据”，JSON（区.oldReason） + “ → ” + JSON（区.newReason），“  样本”，区.witness）
         }
         遍历 行 在 单.changes { 输出（JSON（行.id），“  区域 #” + 文本（行.region）） }
