@@ -104,6 +104,7 @@ try {
         Write-Host "通过 $(Split-Path $file -Leaf)"
     }
     Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单接口.json') | Write-Host
+    Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单行为.json','--行为') | Write-Host
     if ($Full -or $Stress) {
         $options = @($Tool,$work)
         if ($Stress) { $options += '--stress' }

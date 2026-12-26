@@ -102,6 +102,41 @@ function packageChecks() {
     console.log('通过  官方目录验签、归档与源码、包测试门、依赖沙箱和拒绝变更')
 }
 
+function behavior(){
+    const original=save('行为/合同.qm','函数 复述（原：文本） → 文本 { 返回 原 }\n输出（复述（参数（）[0]））\n测试 “不改变内容” { 断言 复述（“a”） == “a” }\n')
+    const cases=save('行为/样本.json',JSON.stringify([{name:'带空格',args:['书名 🙂']},{name:'原样传参',args:['--受信']}]))
+    const snap=temp('行为/冻结.json')
+    q('接口快照',original,snap,'--行为',cases)
+    const doc=JSON.parse(fs.readFileSync(snap,'utf8'))
+    assert.equal(doc.Format,3)
+    assert.deepEqual(doc.Examples.map(x=>x.stdout),['书名 🙂\n','--受信\n'])
+    assert.match(q('兼容',original,snap,'--行为'),/2 组终端样本/)
+    fail('E403','兼容',original,snap)
+    fail('E403','巡检',original,'--基线',snap)
+    assert.equal(JSON.parse(q('巡检',original,'--基线',snap,'--测试','--json')).ok,true)
+    const drift=save('行为/改后.qm',fs.readFileSync(original,'utf8').replace('返回 原','返回 原 + “!”'))
+    fail('E403','兼容',drift,snap,'--行为')
+    fail('E305','接口快照','示例/借墨',temp('行为/禁止.json'),'--行为',cases)
+    assert.ok(!fs.existsSync(temp('行为/禁止.json')))
+    const first=save('行为/原.qm',fs.readFileSync('示例/小书房/原案.qm'))
+    const file=temp('行为/表.json')
+    q('接口快照',first,file,'--行为')
+    const content=fs.readFileSync(file,'utf8')
+    assert.ok(!content.includes(work)&&!content.includes('原.qm'))
+    const copy=save('行为/同表.qm',fs.readFileSync(first))
+    fs.unlinkSync(first)
+    assert.match(q('兼容',copy,file,'--行为'),/1 张表/)
+    fail('E403','兼容','示例/小书房/借期.qm',file,'--行为')
+    const rule=JSON.parse(content)
+    fail('E403','兼容',copy,save('行为/降级.json',JSON.stringify({...rule,Format:2})))
+    fail('E403','兼容',copy,save('行为/漏表.json',JSON.stringify({...rule,Rules:[],Examples:doc.Examples})),'--行为')
+    rule.Rules[0].规则行[0].区.pop()
+    const broken=save('行为/坏表.json',JSON.stringify(rule))
+    fail('E403','兼容',copy,broken,'--行为')
+    console.log('通过  自含规则基线、声明不变的输出变化、沙箱重放、快照缺损与拒绝降级')
+}
+
+
 function defaultIsolation(){
     const target=temp('默认隔离.txt')
     const isolated=save('默认隔离.qm','接 成 = 试建（“默认隔离.txt”，“只留在盒内”） 否则 错 { 终止（错） }\n输出（读取（“默认隔离.txt”））\n')
@@ -485,6 +520,7 @@ async function incremental(count,inline = false) {
 async function main() {
     packages()
     packageChecks()
+    behavior()
     defaultIsolation()
     debug()
     languageServer()
