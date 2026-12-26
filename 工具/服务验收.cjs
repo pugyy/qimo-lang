@@ -3,7 +3,9 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { pathToFileURL, fileURLToPath } = require('node:url')
+// 文件系统生成的 URI 可以把 ~ 写成 %7E。打开的编辑缓冲仍须沿用客户端给出的原 URI。
+const canonical = uri=>pathToFileURL(fileURLToPath(uri)).href
 const { spawnSync } = require('node:child_process')
 let tool, work
 const temp = file => path.join(work, file)
@@ -129,14 +131,15 @@ function workspaceService() {
     assert.equal(replies.get(1).capabilities.textDocumentSync.change,2)
     assert.deepEqual(replies.get(2),[])
     assert.equal(replies.get(3).length,2)
-    assert.equal(replies.get(4)[0].location.uri,asURI('乙项目/运算.qm'))
+    assert.equal(canonical(replies.get(4)[0].location.uri),asURI('乙项目/运算.qm'))
     const decl = {start:{line:0,character:3},end:{line:0,character:5}}
     assert.deepEqual(replies.get(5),decl)
     const edits = replies.get(6).changes
-    assert.deepEqual(Object.keys(edits).sort(),[uri,caller].sort())
+    assert.deepEqual(Object.keys(edits).map(canonical).sort(),[uri,caller].sort())
+    const onDisk=Object.keys(edits).find(key=>canonical(key)===caller)
     assert.equal(edits[uri].length,2)
     const i = client.split('\r\n')[1].lastIndexOf('扣除（')
-    assert.deepEqual(edits[caller],[{range:{start:{line:1,character:i},end:{line:1,character:i+2}},newText:'减少'}])
+    assert.deepEqual(edits[onDisk],[{range:{start:{line:1,character:i},end:{line:1,character:i+2}},newText:'减少'}])
     for (const id of [7,8]) assert.equal(replies.get(id).code,-32602)
     assert.deepEqual(replies.get(9),[])
     assert.equal(replies.get(10).code,-32801)
@@ -209,7 +212,7 @@ function changedDependency() {
     assert.deepEqual(results.get('大纲').map(s=>s.name),['降序'])
     const edit = ({range})=>({range,newText:'高价优先'})
     assert.deepEqual(results.get('改名').changes,{[dep]:[edit(def)],[uri]:uses.map(edit)})
-    assert.deepEqual(ordered(results.get('磁盘')),ordered(uses))
+    assert.deepEqual(ordered(results.get('磁盘').map(u=>({...u,uri:canonical(u.uri)}))),ordered(uses))
     assert.equal(results.get('结束'),null)
     assert.equal(fs.readFileSync(libFile,'utf8'),lib)
     assert.equal(fs.readFileSync(mainFile,'utf8'),user)
@@ -218,7 +221,7 @@ function changedDependency() {
 
 function runService(exe) {
     tool = path.resolve(exe)
-    work = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'qimo-language-'))
+    work = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'qimo-language-~!% '))
     try {
         languageServer()
         workspaceService()
