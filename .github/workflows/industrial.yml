@@ -1,0 +1,31 @@
+name: 契墨 V1.0.0 构建与集成验收
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-release-gate:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: 取待验证的源码
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 校验种子，从当前源码自举并运行压力测试
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $uri = 'https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'seed.zip'
+          $target = Join-Path $env:RUNNER_TEMP 'seed'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '175f244f64314a46802d9316e2040f464a53891fe430b8350ebe89a6610675c0') {
+            throw '精简包与受信的种子包摘要不符'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $target
+          $seed = Join-Path $target 'Qimo-1.0.0-Standalone/qimo.exe'
+          .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress

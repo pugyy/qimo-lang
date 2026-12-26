@@ -183,32 +183,42 @@
     通告诊断（uri，档.版，批）
     返回 档
 }
+# UTF-16 位置转码点下标。拒绝切开代理对、越过文末行和倒序编辑。
 函数 字符位（文：文本，点：坐标） → 整数 {
     若 点.line < 0 或 点.character < 0 { 返回 -1 }
     令 可变 号 = 0
     令 可变 宽 = 0
     令 可变 i = 0
+    令 可变 回车 = 假
     遍历 字 在 文 {
-        若 号 == 点.line 且 （宽 >= 点.character 或 字 == "\n" 或 字 == "\r"） { 返回 i }
-        若 字 == "\n" { 号 = 号+1
-            宽 = 0 }
-        否则 {
+        若 回车 且 字 == "\n" {
+            回车 = 假
+            i = i+1
+            继续
+        }
+        回车 = 字 == "\r"
+        若 号 == 点.line {
+            若 宽 > 点.character { 返回 -1 }
+            若 宽 == 点.character 或 回车 或 字 == "\n" { 返回 i }
             宽 = 宽+1
             若 码点（字） > 65535 { 宽 = 宽+1 }
         }
+        若 回车 或 字 == "\n" { 号 = 号+1 }
         i = i+1
     }
+    若 号 != 点.line 或 宽 > 点.character { 返回 -1 }
     返回 i
 }
 函数 变更文（原：文本，批：文本） → 排印 {
     令 可变 新 = 原
     令 可变 i = 0
-    当 i < 128 {
+    当 i <= 128 {
         令 操 = 取项（批，文本（i），“”）
         若 操 == “” {
             若 i == 0 { 返回 排印（“”，“没有有效的文档变更”） }
             返回 排印（新，“”）
         }
+        若 i == 128 { 跳出 }
         令 改 = 取项（操，“range”，“”）
         接 补 = 取JSON文本（操，“text”） 否则 错 { 返回 排印（“”，错） }
         若 改 == “” 或 改 == “null” { 新 = 补 }
@@ -216,7 +226,7 @@
             接 段 = 解码（改，区域） 否则 错 { 返回 排印（“”，错） }
             令 起 = 字符位（新，段.start）
             令 终 = 字符位（新，段.end）
-            若 起 < 0 或 终 < 起 { 返回 排印（“”，“无效编辑范围”） }
+            若 起 < 0 或 终 < 起 或 段.start.line > 段.end.line 或 段.start.line == 段.end.line 且 段.start.character > 段.end.character { 返回 排印（“”，“无效编辑范围”） }
             新 = 截取（新，0，起） + 补 + 子（新，终）
         }
         若 字节长度（新） > 4194304 { 返回 排印（“”，“单份文档上限 4 MiB”） }
@@ -498,7 +508,44 @@
     若 亮 { 返回 JSON（亮表） }
     返回 JSON（引表）
 }
+结构 折叠段（startLine：整数，endLine：整数）
+结构 工作符（name：文本，kind：整数，location：定义处，containerName：文本）
+函数 搜文稿（集：字典[文稿]，查询：文本） → 列表[工作符] {
+    令 可变 表：列表[工作符] = []
+    令 词 = 小写（去空白（查询））
+    遍历 uri，档 在 集 {
+        遍历 项 在 文档大纲（档） {
+            若 词 == “” 或 包含（小写（项.name），词） {
+                追加（表，工作符（项.name，项.kind，定义处（uri，项.selectionRange），短址（档.路）））
+                若 长度（表） >= 2048 { 返回 表 }
+            }
+        }
+    }
+    返回 表
+}
+# 与编译器共用词法，忽略注释和文本常量里的大括号。
+函数 折叠表（文：文本） → 列表[折叠段] {
+    令 可变 表：列表[折叠段] = []
+    令 可变 栈：列表[整数] = []
+    令 可变 深 = 0
+    遍历 行号，行 在 分行（文） {
+        接 批 = 词元行（行，“折叠”） 否则 错 { 继续 }
+        遍历 词 在 批[0] {
+            若 词 == “{” {
+                若 深 == 长度（栈） { 追加（栈，行号） }
+                否则 { 栈[深] = 行号 }
+                深 = 深+1
+            } 否则 若 词 == “}” 且 深 > 0 {
+                深 = 深-1
+                若 行号 > 栈[深] + 1 { 追加（表，折叠段（栈[深]，行号-1）） }
+                若 长度（表） >= 10000 { 返回 表 }
+            }
+        }
+    }
+    返回 表
+}
 操作 文稿查询（法：文本，参：文本，uri：文本，档：文稿，集：字典[文稿]） → 文本 {
+    若 法 == “textDocument/foldingRange” { 返回 JSON（折叠表（档.文）） }
     若 法 == “textDocument/completion” { 返回 JSON（提示表（档，参）） }
     若 法 == “textDocument/documentSymbol” { 返回 JSON（文档大纲（档）） }
     若 法 == “textDocument/formatting” {
@@ -559,7 +606,7 @@
     返回 文
 }
 函数 服务能力（） → 文本 {
-    返回 "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":true}},\"hoverProvider\":true,\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\"（\",\",\",\"，\",\":\",\"：\"]},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"documentSymbolProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"契墨\",\"version\":\"1.0.0\"}}"
+    返回 "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":true}},\"workspaceSymbolProvider\":true,\"foldingRangeProvider\":true,\"hoverProvider\":true,\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\"（\",\",\",\"，\",\":\",\"：\"]},\"referencesProvider\":true,\"documentHighlightProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"documentSymbolProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"契墨\",\"version\":\"1.0.0\"}}"
 }
 操作 语言服务（） {
     令 可变 集：字典[文稿] = 字典（）
@@ -596,6 +643,11 @@
         若 法 == “shutdown” { 状态 = 2
             应答（号，“null”）
             继续 }
+        若 法 == “workspace/symbol” {
+            令 查询 = 取字（取项（原，“params”，“{}”），“query”）
+            应答（号，JSON（搜文稿（集，查询）））
+            继续
+        }
         若 非 开头（法，“textDocument/”） { 驳回（号，-32601，“未知方法”）
             继续 }
         令 参 = 取项（原，“params”，“{}”）
@@ -630,13 +682,12 @@
             }
             若 字节长度（正） > 4194304 或 长度（集） >= 128 且 档.路 == “” { 通告诊断（uri，版，[错标（“文稿超过 4 MiB 或已打开 128 份”）]）
                 继续 }
-            令 可变 初 = 空文稿（）.索
-            若 法 != “textDocument/didOpen” { 初 = 改写（档.索，引用，初.引用） }
+            令 初 = 空文稿（）.索
             令 新 = 文稿（读路径（uri），正，版，初）
             记入（集，uri，校阅（uri，新，集））
             继续
         }
-        若 序（“textDocument/hover textDocument/documentHighlight textDocument/references textDocument/signatureHelp textDocument/completion textDocument/definition textDocument/documentSymbol textDocument/formatting”，法） >= 0 {
+        若 序（“textDocument/hover textDocument/documentHighlight textDocument/references textDocument/signatureHelp textDocument/completion textDocument/definition textDocument/documentSymbol textDocument/foldingRange textDocument/formatting”，法） >= 0 {
             若 档.路 == “” { 驳回（号，-32602，“请先打开文档”） }
             否则 { 应答（号，文稿查询（法，参，uri，档，集）） }
         } 否则 { 驳回（号，-32601，“未知文稿方法”） }

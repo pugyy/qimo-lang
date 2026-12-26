@@ -57,8 +57,15 @@ The compiler, development CLI, desktop editor and runtime sources are written in
 
 From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and compare consecutive generations of the compiler and tools. Rebuilding from a source archive starts with a trusted `qimo.exe` seed. See the [build instructions](BUILDING.md) and [verification notes](docs/验证.md) in Chinese.
 
-**Already have V1.0.0?** This release reuses the original tag and asset names. Check `.\qimo.exe 版本 --json` against the [published tool digest](docs/验证.md). The [earlier source](https://github.com/pugyy/qimo-lang/tree/c851ca76155a92497d0a9570a23e9145caf863c3) remains available in the Git history.
+**Already have V1.0.0?** This release reuses the original tag and asset names. Check `.\qimo.exe 版本 --json` against the [published tool digest](docs/验证.md). The [earlier source](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898) remains available in the Git history.
 
 ## License
 
 © 2026 DXK ([pugyy](https://github.com/pugyy)). All rights reserved. Qimo is source-available under a [custom license](LICENSE). Personal non-commercial learning, teaching, research and evaluation are permitted under its terms. Read the [participation guidelines](CONTRIBUTING.md) and [third-party notices](NOTICE.md) before contributing or redistributing any material.
+
+
+## Working on a project
+
+Try the [algorithm examples](示例/算法) or the [binary search library](扩展/有序查找.qm). The editor service searches symbols across open documents and supports code folding. For a reproducible build, run `qimo 核包 project --json` to compare imported packages with the project lock. Missing or obsolete entries fail verification.
+
+The [validation record](docs/验证.md) separates this build from earlier releases using the same version number. The [build guide](BUILDING.md) covers native bootstrap, Windows and WASI output comparisons, and the 1,000-module incremental build check.
