@@ -28,25 +28,36 @@ jobs:
         with:
           node-version: 24.14.1
           package-manager-cache: false
-      - name: 校验历史种子，重新生成两个运行库并验收新工具
+      - name: 下载固定历史种子并逐字节核验摘要
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $uri = 'https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip'
           $archive = Join-Path $env:RUNNER_TEMP 'seed.zip'
           $target = Join-Path $env:RUNNER_TEMP 'seed'
-          Invoke-WebRequest -Uri $uri -OutFile $archive -MaximumRetryCount 2
+          curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 18 --max-time 90 --retry 2 --retry-delay 4 --retry-all-errors --output $archive $uri
+          if ($LASTEXITCODE -ne 0) {throw '历史种子下载失败'}
           if ((Get-FileHash -LiteralPath $archive).Hash -ne '1b968aea0814623ca2f1c9b23d5c3716492120d28864b635ecde5e17a36e957f') {
             throw '精简包与受信的种子包摘要不符'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $target
-          $seed = Join-Path $target 'Qimo-1.0.0-Standalone/qimo.exe'
+      - name: 两组运行库、自举、异源双重编译及压力验收
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $seed = Join-Path $env:RUNNER_TEMP 'seed/Qimo-1.0.0-Standalone/qimo.exe'
           .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress -ExportTools "$env:RUNNER_TEMP/native"
       - name: 验证每个入口的产物、权限和应当失败的反例
         shell: pwsh
         run: |
           node 工具/跨平台验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json"
+          if ($LASTEXITCODE -ne 0) {throw 'WASI 运行验收失败'}
           node 工具/原编验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json" "$env:RUNNER_TEMP/native/terminal.json"
+      - name: 铸造自主终端编译器，WASI 从源码重建三份编译器
+        timeout-minutes: 7
+        shell: pwsh
+        run: node --no-warnings 工具/端自举.cjs 铸端 "$env:RUNNER_TEMP/native/core" "$env:RUNNER_TEMP/native/qimo.exe"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -153,6 +164,31 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 14
+
+  compilers:
+    name: 源卷三向重建 ${{ matrix.target }}
+    needs: native
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: linux-x64}
+          - {runner: macos-15, target: macos-arm64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qimo-native-windows-x64
+          path: out
+      - run: node 工具/端自举.cjs ${{ matrix.target }} out/core
 
   consensus:
     name: 逐入口比较四份 WebAssembly、ELF、Mach-O 与反例
