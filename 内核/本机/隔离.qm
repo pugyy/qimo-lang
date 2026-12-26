@@ -79,7 +79,38 @@
     存(left,取(left)-len)
     返回 写(拼路径(work,file),raw)
 }
-函数 箱运行(caps,raw,args,files,allow,ms,live,pipe) {
+# 只读取用户选定的一个叶文件。工作目录在整个子进程期间保持打开，禁止重命名。
+# 在同一个只读句柄验证普通文件、链接数、最终路径和容量。交付在销毁隔离配置后进行。
+函数 箱终径(h) {
+    令 p=数据(新文(0,65536))
+    令 n=派(系统(0,"GetFinalPathNameByHandleW"),h,p,32768,0)
+    若 非 n 或 n>=32768 { 返回 0 }
+    返回 窄(p)
+}
+函数 箱读单件(d,work,name) {
+    若 非 平名(name) 或 长(name)>228 { 返回 0 }
+    令 info=数据(新文(0,64))
+    令 get=系统(0,"GetFileInformationByHandle")
+    若 非 派(get,d,info) 或 (低字(info) & 1040)!=16 { 返回 0 }
+    令 dir=箱终径(d)
+    若 非 dir { 返回 0 }
+    令 h=CreateFileW(宽(拼路径(work,name)),2147483648,1,0,3,2097152,0)
+    若 h== -1 { 返回 0 }
+    令 ok=派(系统(0,"GetFileType"),h)==1 且 派(get,h,info) 且 非 (低字(info) & 1040) 且 低字(info+40)==1
+    令 n=0; 令 got=0; 令 raw=0
+    若 ok {
+        令 actual=箱终径(h)
+        ok=actual 且 文同(actual,拼路径(dir,name)) 且 派(系统(0,"GetFileSizeEx"),h,址(n)) 且 n>=0 且 n<=16777216
+    }
+    若 ok {
+        raw=新文(0,n)
+        ok=ReadFile(h,数据(raw),n,址(got),0) 且 got==n
+    }
+    CloseHandle(h)
+    若 非 ok { 返回 0 }
+    返回 编解(raw,1)
+}
+函数 箱运行(caps,raw,args,files,allow,ms,live,pipe,take) {
     令 home=箱位置(取(caps))
     若 非 home { 返回 败("无法取得 AppContainer 目录 [E305]") }
     令 work=拼路径(home,文("Work"))
@@ -101,6 +132,11 @@
     若 pipe 且 派(系统(0,"GetFileType"),GetStdHandle(-10))==3 {
         若 非 派(系统(0,"DuplicateHandle"),-1,GetStdHandle(-10),-1,s,1048577,0,0) { 返回 败("无法复制只读输入管道 [E305]") }
     }
+    令 dir=0
+    若 take {
+        dir=CreateFileW(宽(work),128,3,0,3,35651584,0)
+        若 dir== -1 { 关柄(s); 返回 败("无法锁定隔离工作目录 [E305]") }
+    }
     令 ok=起子(s,exe,line,1+live)
     关柄(s)
     清启动(s)
@@ -112,6 +148,15 @@
         否则 { r=二联(0,合(文("无法启动 AppContainer [E305] 系统码 "),数文(取(s+224)))) }
     }
     收子(s)
+    若 dir {
+        令 row=项(r,0)
+        若 row 且 文串同(项(row,0),"0") {
+            令 blob=箱读单件(dir,work,take)
+            若 blob { 加(row,blob) }
+            否则 { r=败("取回需要已完成的普通文件，且不得超过 16 MiB [E305]") }
+        }
+        CloseHandle(dir)
+    }
     返回 r
 }
 函数 隔离程序(image,opts,ms) {
@@ -126,7 +171,13 @@
     }
     令 pipe=0
     若 长(opts)==4 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"管道") { pipe=1 }
-    若 长(opts)!=3+live+pipe 或 长(项(opts,2))!=2 或 ms<100 或 ms>120000+live*480000 或 长(项(opts,1))>64 { 返回 败("隔离选项不正确 [E305]") }
+    令 take=0; 令 extra=0
+    若 长(opts)==4 且 长(项(opts,3))==2 且 文串同(项(项(opts,3),0),"取回") {
+        take=项(项(opts,3),1)
+        若 非 平名(take) 或 长(take)>228 { 返回 败("取回只允许单个普通文件名 [E305]") }
+        extra=1
+    }
+    若 长(opts)!=3+live+pipe+extra 或 长(项(opts,2))!=2 或 ms<100 或 ms>120000+live*480000 或 长(项(opts,1))>64 { 返回 败("隔离选项不正确 [E305]") }
     令 mask=还数(解析(项(项(opts,2),0)))
     若 mask<0 或 (mask & 43)!=mask { 返回 败("沙箱只支持文件、终端、时钟和数据库 [E305]") }
     权限闸(mask)
@@ -138,7 +189,7 @@
     令 caps=数据(新文(0,24))
     令 hr=派(系统(11,"CreateAppContainerProfile"),name,name,name,0,0,caps)
     若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
-    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe)
+    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take)
     派(系统(12,"FreeSid"),取(caps))
     令 tries=0
     当 tries<8 {

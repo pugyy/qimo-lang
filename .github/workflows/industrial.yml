@@ -63,6 +63,9 @@ jobs:
       - name: 分块标准输入、二进制和大账单
         shell: pwsh
         run: node 工具/管道验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
+      - name: 核对隔离文件区的取回、撤销与任务序号
+        shell: pwsh
+        run: node 工具/文件区验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/box.json"
       - name: 铸造自主终端编译器，WASI 从源码重建三份编译器
         timeout-minutes: 7
         shell: pwsh
@@ -163,6 +166,7 @@ jobs:
           node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
           node 工具/接口验收.cjs "./out/$BINARY" out/review.json
           node 工具/管道验收.cjs "./out/$BINARY"
+          node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
       - name: 核对两个后端的汇编指令模板
         if: runner.os == 'Linux'
@@ -231,6 +235,9 @@ jobs:
           }
           const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+          const boxes=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
+          for(const r of boxes)assert.deepEqual(r,boxes[0])
+          console.log('四路文件区输出、任务次序和失败路径一致',boxes[0].calls)
           const reviews=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/review.json')))
           for(const r of reviews)assert.deepEqual(r,reviews[0])
           console.log('四路声明、行为表和终端样本一致',reviews[0].examples)

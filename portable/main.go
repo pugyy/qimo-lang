@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
@@ -36,6 +37,10 @@ type sources struct {
 }
 
 func regular(dir *os.Root, name string, limit int64) ([]byte, error) {
+	return readRegular(dir, name, limit, true)
+}
+
+func readRegular(dir *os.Root, name string, limit int64, text bool) ([]byte, error) {
 	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || limit < 0 {
 		return nil, fmt.Errorf("路径不在工程内 [E402]")
 	}
@@ -60,7 +65,10 @@ func regular(dir *os.Root, name string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s 过大或类型不支持 [E402]", name)
 	}
 	b, e := io.ReadAll(io.LimitReader(f, limit+1))
-	if e != nil || int64(len(b)) > limit || !utf8.Valid(b) {
+	if e != nil || int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s 读取失败或超过上限 [E402]", name)
+	}
+	if text && !utf8.Valid(b) {
 		return nil, fmt.Errorf("%s 请提供限制以内的 UTF-8 文本 [E402]", name)
 	}
 	return b, nil
@@ -203,24 +211,62 @@ func (w *limitWriter) Write(b []byte) (int, error) {
 }
 
 func verify(mod wazero.CompiledModule) error {
-	if len(mod.ImportedMemories()) != 0 || mod.ExportedFunctions()["_start"] == nil {
+	return verifyModule(mod, false)
+}
+
+func verifyModule(mod wazero.CompiledModule, box bool) error {
+	start := mod.ExportedFunctions()["_start"]
+	mem := mod.ExportedMemories()["memory"]
+	if len(mod.ImportedMemories()) != 0 || mem == nil || start == nil || len(start.ParamTypes()) != 0 || len(start.ResultTypes()) != 0 {
 		return fmt.Errorf("需要无外部内存的 WASI 程序 [E305]")
 	}
-	for _, f := range mod.ImportedFunctions() {
-		name, call, _ := f.Import()
-		if name != "wasi_snapshot_preview1" {
-			return fmt.Errorf("非 WASI 导入 [E305]")
+	if max, ok := mem.Max(); !ok || max > 4096 {
+		return fmt.Errorf("内存上限超过 256 MiB [E305]")
+	}
+	// Check the exact ABI, including widths, before registering a private host.
+	type required struct {
+		module, function string
+		width            api.ValueType
+		params, results  int
+	}
+	const wasi = "wasi_snapshot_preview1"
+	wanted := []required{
+		{wasi, "fd_write", api.ValueTypeI32, 4, 1},
+		{wasi, "fd_read", api.ValueTypeI32, 4, 1},
+		{wasi, "proc_exit", api.ValueTypeI32, 1, 0},
+		{wasi, "args_sizes_get", api.ValueTypeI32, 2, 1},
+		{wasi, "args_get", api.ValueTypeI32, 2, 1},
+	}
+	if box {
+		wanted = append(wanted, required{"qimo_memory_v1", "exchange", api.ValueTypeI64, 6, 1})
+	}
+	imports := mod.ImportedFunctions()
+	if len(imports) != len(wanted) {
+		return fmt.Errorf("宿主接口数量不符 [E305]")
+	}
+	for i, f := range imports {
+		name, call, ok := f.Import()
+		want := wanted[i]
+		if !ok || want.module != name || want.function != call || len(f.ParamTypes()) != want.params || len(f.ResultTypes()) != want.results {
+			return fmt.Errorf("宿主接口 %d 不符 [E305]", i)
 		}
-		switch call {
-		case "fd_read", "fd_write", "args_get", "args_sizes_get", "proc_exit":
-		default:
-			return fmt.Errorf("拒绝额外的宿主能力 %q [E305]", call)
+		for _, types := range [][]api.ValueType{f.ParamTypes(), f.ResultTypes()} {
+			for _, t := range types {
+				if t != want.width {
+					return fmt.Errorf("宿主接口 %d 参数宽度不符 [E305]", i)
+				}
+			}
 		}
 	}
 	return nil
 }
+
 func run(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledModule, args []string, input io.Reader, output, errorsTo io.Writer, limit int) error {
-	if e := verify(compiled); e != nil {
+	return runModule(ctx, rt, compiled, args, input, output, errorsTo, limit, false)
+}
+
+func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledModule, args []string, input io.Reader, output, errorsTo io.Writer, limit int, box bool) error {
+	if e := verifyModule(compiled, box); e != nil {
 		return e
 	}
 	dst := &limitWriter{w: output, left: limit}
@@ -456,7 +502,7 @@ func (frontEnd compiler) check(argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
 	if len(argv) > 1 && argv[0] == "--en" && (argv[1] == "检查" || argv[1] == "说明") {
@@ -473,7 +519,11 @@ func command(argv []string) error {
 		fmt.Println("契墨 Qimo 1.0.0", runtime.GOOS, runtime.GOARCH, "· WASI")
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	budget := 90 * time.Second
+	if cmd == "沙箱" || cmd == "--内存源卷" {
+		budget = 160 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithMemoryLimitPages(4096).WithCloseOnContextDone(true))
 	defer rt.Close(ctx)
@@ -486,6 +536,12 @@ func command(argv []string) error {
 	}
 	defer compiled.Close(ctx)
 	frontEnd := compiler{ctx, rt, compiled}
+	if cmd == "--内存源卷" && len(argv) == 1 {
+		return frontEnd.boxWorker()
+	}
+	if cmd == "沙箱" {
+		return frontEnd.sandbox(argv)
+	}
 	if cmd == "--重放源卷" && len(argv) == 1 {
 		return frontEnd.sampleWorker()
 	}
@@ -539,12 +595,7 @@ func command(argv []string) error {
 				cmd = "测试"
 			}
 			args = nil
-		case "沙箱", "运行":
-			if cmd == "沙箱" && len(args) == 1 && args[0] == "--测试" {
-				cmd = "测试"
-				args = nil
-				break
-			}
+		case "运行":
 			cmd = "运行"
 			programArgs = args
 			if len(programArgs) > 0 && programArgs[0] == "--" {
