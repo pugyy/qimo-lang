@@ -100,7 +100,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $target = "https://raw.githubusercontent.com/pugyy/qimo-lang/$env:GITHUB_SHA/packages"
+          # 源码独立推进时，使用与当前 packages 全树相同的最近一次发布地址。
+          $revision = git log -1 --format=%H HEAD -- packages
+          if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[0-9a-f]{40}$') {throw '找不到签名目录的来源提交'}
+          $published = git rev-parse --verify "$($revision):packages"
+          $current = git rev-parse --verify HEAD:packages
+          if ($LASTEXITCODE -ne 0 -or !$published -or $published -cne $current) {throw '发布目录与当前源码不一致'}
+          $target = "https://raw.githubusercontent.com/pugyy/qimo-lang/$revision/packages"
+          Write-Host "registry $revision tree $published"
           $tool = Join-Path $env:RUNNER_TEMP 'native/qimo.exe'
           $pin = (Get-FileHash -LiteralPath packages/index.json).Hash.ToLowerInvariant()
           $delays = @(10,30,60)

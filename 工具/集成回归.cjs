@@ -206,6 +206,84 @@ function taskBudgets(){
     console.log('通过  默认沙箱、嵌套任务和显式分块的堆上限、超限收取、GC 字节跟踪与非法环境')
 }
 
+function checkLive(r) {
+    assert.equal(r.format,'QIMOPROF2')
+    const h=r.liveHeap
+    const sum=(rows,key)=>rows.reduce((s,x)=>s+x[key],0)
+    assert.ok(h.cycle<=r.gcCycles && h.heapBytes<=r.peakHeapBytes && h.objects<=r.peakThreadObjects)
+    assert.equal(h.objectBytes+h.otherBytes,h.heapBytes)
+    assert.equal(sum(h.kinds,'bytes'),h.objectBytes)
+    assert.equal(sum(h.kinds,'objects'),h.objects)
+    assert.equal(sum(r.rows,'liveBytes')+h.unattributedBytes,h.objectBytes)
+    assert.equal(sum(r.rows,'liveObjects')+h.unattributedObjects,h.objects)
+    for (const row of r.rows) {
+        assert.ok(row.liveBytes<=row.peakLiveBytes && row.liveObjects*80<=row.liveBytes)
+        assert.ok(row.objectsAtPeak*80<=row.peakLiveBytes && row.peakLiveBytes<=r.peakHeapBytes)
+    }
+    if (!r.gcCycles) {
+        assert.deepEqual([h.thread,h.cycle,h.heapBytes,h.objects,h.kinds.length],[0,0,0,0,0])
+    } else assert.ok(h.thread>=1 && h.thread<=r.threads && h.cycle>=1)
+}
+function liveHeap() {
+    const source=save('观测/留样.qm',`函数 造列（数：整数） → 列表[整数] {
+    返回 范围（0，数）
+}
+操作 留样（数：整数） → 整数 {
+    令 原 = 造列（数）
+    令 配 = [原，原，原]
+    令 文 = “清风🙂甲” + 文本（数）
+    令 可变 索：字典[文本] = 字典（）
+    遍历 i 在 范围（0，80） { 记入（索，文本（i），文） }
+    断言 截取（文，2，1） == “🙂”
+    令 临时 = 主动回收（）
+    令 第二次 = 主动回收（）
+    断言 取值（索，“72”，“”） == 文
+    返回 配[0][数-1]+配[2][数-2]
+}
+任务组 核对 {
+    发起 左 = 留样（1001）
+    发起 右 = 留样（36001）
+    断言 等待（左） == 1999
+    断言 等待（右） == 71999
+}
+输出（留样（5））
+`)
+    for(const trace of [true,false]){
+        const file=temp('观测/留样.json')
+        const r=JSON.parse(q('剖析',source,'--存活','--明细',...(trace?['--追踪',file]:[]),'--json'))
+        checkLive(r)
+        assert.equal(r.stdout,'7\n')
+        assert.equal(r.threads,3)
+        assert.ok(r.gcCycles>=6)
+        const h=r.liveHeap
+        assert.ok(h.thread>1)
+        assert.ok(h.kinds.some(x=>x.kind==='字典' && x.bytes>1000))
+        assert.ok(h.kinds.some(x=>x.kind==='文本' && x.objects>=80))
+        assert.ok(h.kinds.some(x=>x.kind==='列表与记录' && x.bytes>=36001*8))
+        assert.equal(r.rows[0].name,'造列')
+        assert.equal(r.rows[0].liveObjects,1,'三份别名只应统计一次')
+        assert.equal(r.rows[0].peakLiveBytes,r.rows[0].liveBytes)
+        assert.ok(r.rows[0].liveBytes>=36001*8 && r.rows[0].liveBytes<36001*16+128)
+        assert.ok(r.rows.every((x,i,a)=>i===0||a[i-1].liveBytes>=x.liveBytes))
+        if(trace) {
+            const events=JSON.parse(fs.readFileSync(file,'utf8')).traceEvents.filter(e=>e.cat==='qimo.gc')
+            assert.equal(events.length,r.gcCycles)
+            assert.equal(h.heapBytes,Math.max(...events.map(e=>e.args.heapAfterBytes)))
+            const chosen=events.filter(e=>e.tid===h.thread)[h.cycle-1]
+            assert.equal(chosen.args.heapAfterBytes,h.heapBytes)
+            assert.equal(chosen.args.objectsAfter,h.objects)
+        }
+    }
+    const none=save('观测/未回收.qm','输出（42）\n')
+    const r=JSON.parse(q('剖析',none,'--存活','--json'))
+    checkLive(r)
+    assert.equal(r.gcCycles,0)
+    assert.match(q('剖析',none,'--存活'),/没有发生回收/)
+    fail('E319','剖析',source,'--存活','--分配')
+    fail('E319','剖析',source,'--分配','--存活')
+    fail('E319','剖析',source,'--存活','--存活')
+    console.log('通过  按创建函数与对象类型核对单次堆快照、共享计数、多线程、无回收和追踪交叉验证')
+}
 function observation() {
     const source=save('观测/样例.qm',`操作 计算（数：整数） → 整数 { 返回 数 + 1 }
 操作 令其回收（） → 整数 {
@@ -247,7 +325,11 @@ function observation() {
     }
     const data=fs.readFileSync(prom,'utf8')
     const gauges=Object.fromEntries(data.trim().split('\n').filter(line=>!line.startsWith('#')).map(line=>line.split(' ')))
-    assert.equal(Object.keys(gauges).length,14)
+    assert.equal(Object.keys(gauges).length,17)
+    checkLive(r)
+    assert.equal(Number(gauges.qimo_live_heap_bytes),r.liveHeap.heapBytes)
+    assert.equal(Number(gauges.qimo_live_object_bytes),r.liveHeap.objectBytes)
+    assert.equal(Number(gauges.qimo_live_objects),r.liveHeap.objects)
     assert.equal(r.gcMillis,Math.trunc(r.gcNs/1e6))
     assert.equal(r.maxGcMillis,Math.trunc(r.maxGcNs/1e6))
     assert.ok(r.allocatedBytes>=r.directBytes && r.gcReclaimedBytes<=r.allocatedBytes)
@@ -718,6 +800,7 @@ async function main() {
     packageChecks()
     behavior()
     observation()
+    liveHeap()
     taskBudgets()
     defaultIsolation()
     debug()
