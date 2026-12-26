@@ -202,6 +202,7 @@
     若 取(job+120) { 返回 0 }
     令 h=取(job+48)
     需(WaitForSingleObject(h,4294967295)==0,"等待子线程失败 [E302]")
+    伴用(开竞查) { 竞等待(job) }
     存(job+120,1)
     CloseHandle(h)
     存(job+48,0)
@@ -293,13 +294,17 @@
         返回 0
     }
     令 job=找任务(还数(a))
-    若 op==190 { 若 限时选(job,0,0)==0 { 返回 6 }; 返回 2 }
+    令 done=0
+    若 op==190 { done=限时选(job,0,0)==0 }
+    伴用(开竞查) { 若 done { 竞等待(job) } }
+    若 op==190 { 返回 真值(done) }
     令 other=0
     令 limit=还数(b)
     若 op==189 { other=找任务(还数(b)); limit=还数(c) }
     若 limit<0 或 limit>60000 { 返回 败("等待时限需要 0 至 60000 毫秒 [E302]") }
     令 ready=限时选(job,other,limit)
     若 ready<0 { 返回 败("任务等待超时 [E302]") }
+    伴用(开竞查) { 若 other { 若 ready==0 { 竞等待(job) } 否则 { 竞等待(other) } } }
     若 other { 返回 成(数(ready)) }
     回收任务(job,1)
     若 取(job+128) { 返回 二联(0,取(job+128)) }
@@ -344,6 +349,7 @@
     存(job+8,group); 存(job+16,fn); 存(job+24,src)
     存(job+32,n); 存(job+40,event); 存(job+56,heap)
     存(job+64,state); 存(job+96,batch); 存(job+136,cb)
+    伴用(开竞查) { 竞发起(state) }
     令 h=CreateThread(0,0,入口(子线程),job,0,0)
     若 非 h {
         调线程数(-1)

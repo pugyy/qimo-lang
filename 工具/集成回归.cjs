@@ -117,6 +117,95 @@ function packageChecks() {
     console.log('通过  官方目录验签、归档与源码、包测试门、依赖沙箱和拒绝变更')
 }
 
+function taskBudgets(){
+    const source=save('观测/分堆.qm',`操作 额度（值：整数） → 整数 {
+    若 值 == 0 {
+        任务组 子组 {
+            发起 下一层 = 额度（1）
+            返回 等待（下一层）
+        }
+    }
+    返回 取值（内存统计（），“堆上限字节”，-1）
+}
+操作 分配数据（） → 整数 {
+    令 可变 大串 = “abcd”
+    遍历 i 在 范围（0，22） { 大串 = 大串 + 大串 }
+    返回 长度（大串）
+}
+操作 试小堆（） → 文本 需要（时钟） {
+    任务组 试验 {
+        发起 子工作 = 分配数据（）
+        接 量 = 限时等待（子工作，10000） 否则 错 { 返回 错 }
+        返回 文本（量）
+    }
+}
+输出（并行度（））
+输出（额度（2），额度（0））
+输出（JSON（并行执行（[2，3，4]，额度，2）））
+输出（试小堆（））
+输出（分配数据（））
+输出（主动回收（））
+输出（JSON（内存统计（）））
+
+`)
+    const exe=temp('观测/分堆.exe')
+    q('构建',source,exe)
+    function withBudget(program,args,task,main='128',jobs='1'){
+        const env={...process.env,QIMO_HEAP_MIB:main,QIMO_TASK_HEAP_MIB:task,QIMO_JOBS:jobs}
+        const r=spawnSync(program,args,{env,encoding:'utf8',input:'',timeout:40000,windowsHide:true})
+        if(r.error)throw r.error
+        assert.equal(r.signal,null)
+        return r
+    }
+    function read(r){
+        assert.equal(r.status,0,r.stderr+r.stdout)
+        return r.stdout.trim().replaceAll('\r\n','\n')
+    }
+    const MiB=1048576
+    function check(log){
+        const rows=log.trim().split('\n')
+        assert.equal(rows[0],'1')
+        assert.equal(rows[1],(128*MiB)+' '+16*MiB)
+        assert.deepEqual(JSON.parse(rows[2]),Array(3).fill(16*MiB))
+        assert.match(rows[3],/子任务.*E316/)
+        assert.equal(rows.at(-3),String(16*MiB))
+        const stats=JSON.parse(rows.at(-1))
+        assert.equal(stats.任务数,0)
+        assert.equal(stats.任务堆上限字节,16*MiB)
+        assert.equal(stats.堆上限字节,128*MiB)
+        assert.ok(stats.累计分配字节>=stats.峰值字节 && stats.峰值对象数>=stats.对象数)
+        assert.ok(stats.累计回收字节>=16*MiB && stats.累计回收字节>=stats.上次释放字节)
+        assert.equal(stats.上次释放字节,Number(rows.at(-2)))
+        assert.ok(stats.回收后托管字节>0 && stats.回收后托管字节<stats.托管字节)
+    }
+    check(read(withBudget(exe,[],'16')))
+    check(read(withBudget(tool,['运行',source],'16')))
+    const trace=temp('观测/分堆.json')
+    const report=JSON.parse(read(withBudget(tool,['剖析',source,'--追踪',trace,'--明细','--json'],'16')))
+    check(report.stdout)
+    assert.equal(report.mainHeapLimitBytes,128*MiB)
+    assert.equal(report.taskHeapLimitBytes,16*MiB)
+    assert.equal(report.traceDropped,0)
+    const spans=JSON.parse(fs.readFileSync(trace,'utf8')).traceEvents
+    const gc=spans.filter(e=>e.cat==='qimo.gc')
+    assert.equal(gc.length,report.gcCycles)
+    assert.ok(report.threads>=5 && gc.some(e=>e.tid!==1))
+    assert.equal(gc.reduce((n,e)=>n+e.args.heapBeforeBytes-e.args.heapAfterBytes,0),report.gcReclaimedBytes)
+    assert.ok(spans.every(e=>e.args.heapAfterBytes<=(e.tid===1?128:16)*MiB))
+    for(const raw of ['','4096']){
+        const log=read(withBudget(exe,[],raw,'64'))
+        assert.equal(log.split('\n')[1],(64*MiB)+' '+64*MiB)
+        assert.equal(log.split('\n')[3],String(16*MiB))
+    }
+    for(const raw of ['15','99999','1x','-1','1 2','4097']){
+        const r=withBudget(exe,[],raw)
+        assert.ok(r.status!==0 && /QIMO_TASK_HEAP_MIB.*E316/.test(r.stderr),raw)
+    }
+    const invalid=withBudget(tool,['运行',source],'16','128','9')
+    assert.ok(invalid.status!==0 && /QIMO_JOBS.*E302/.test(invalid.stderr+invalid.stdout))
+    console.log('通过  默认沙箱、嵌套任务和显式分块的堆上限、超限收取、GC 字节跟踪与非法环境')
+}
+
 function observation() {
     const source=save('观测/样例.qm',`操作 计算（数：整数） → 整数 { 返回 数 + 1 }
 操作 令其回收（） → 整数 {
@@ -150,11 +239,22 @@ function observation() {
     for(const e of traceEvents){
         assert.ok(e.ts>=t && e.dur>=0 && e.ts+e.dur<=r.elapsedNs/1000+0.001)
         assert.ok(e.tid===1&&e.pid===1&&e.ph==='X'&&Number.isInteger(e.args.depth))
+        const {heapBeforeBytes:a,heapAfterBytes:b,objectsAfter:c}=e.args
+        assert.ok([a,b,c].every(n=>Number.isSafeInteger(n)&&n>=0))
+        assert.ok(a<=r.peakHeapBytes && b<=r.peakHeapBytes && c<=r.peakThreadObjects)
+        if(e.cat==='qimo.gc')assert.ok(a>=b)
         t=e.ts
     }
     const data=fs.readFileSync(prom,'utf8')
     const gauges=Object.fromEntries(data.trim().split('\n').filter(line=>!line.startsWith('#')).map(line=>line.split(' ')))
-    assert.equal(Object.keys(gauges).length,9)
+    assert.equal(Object.keys(gauges).length,14)
+    assert.equal(r.gcMillis,Math.trunc(r.gcNs/1e6))
+    assert.equal(r.maxGcMillis,Math.trunc(r.maxGcNs/1e6))
+    assert.ok(r.allocatedBytes>=r.directBytes && r.gcReclaimedBytes<=r.allocatedBytes)
+    for(const [key,field] of Object.entries({
+        allocated_bytes:'allocatedBytes',gc_reclaimed_bytes:'gcReclaimedBytes',
+        peak_thread_objects:'peakThreadObjects',main_heap_limit_bytes:'mainHeapLimitBytes',task_heap_limit_bytes:'taskHeapLimitBytes'
+    }))assert.equal(Number(gauges['qimo_'+key]),r[field])
     assert.equal(Number(gauges.qimo_trace_dropped),dropped)
     assert.equal(Number(gauges.qimo_gc_cycles),r.gcCycles)
     assert.equal(Number(gauges.qimo_gc_pause_seconds),r.gcNs/1e9)
@@ -618,6 +718,7 @@ async function main() {
     packageChecks()
     behavior()
     observation()
+    taskBudgets()
     defaultIsolation()
     debug()
     languageServer()

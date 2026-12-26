@@ -39,6 +39,7 @@
     令 all=系统(0,"WakeAllConditionVariable")
     AcquireSRWLockExclusive(lock)
     令 slot=管槽(id)
+    伴用(开竞查) { 若 slot { 若 release { 竞管(slot,5) } 否则 { 竞管(slot,3) } } }
     若 slot {
         存(slot+40,取(slot+40) | 1)
         派(all,slot+48); 派(all,slot+56)
@@ -91,6 +92,7 @@
     返回 msg
 }
 函数 管入列(slot,msg,g) {
+    伴用(开竞查) { 竞管(slot,1) }
     令 count=取(slot+32)
     存(取(slot+8)+8*((取(slot+24)+count)%取(slot+16)),msg)
     存(slot+32,count+1)
@@ -99,6 +101,7 @@
     伴用(管择) { 若 取(进程()+1096) { 派(取(g+960),进程()+1080) } }
 }
 函数 管出列(slot,g) {
+    伴用(开竞查) { 竞管(slot,2) }
     令 head=取(slot+24)
     令 msg=取(取(slot+8)+head*8)
     存(slot+24,(head+1)%取(slot+16))
@@ -113,6 +116,9 @@
     若 typed { result=跨堆值(取(msg+8)) } 否则 { result=新文(msg+8,取(msg)) }
     弃信()
     返回 result
+}
+函数 管见关闭(slot,sending) {
+    伴用(开竞查) { 若 非 sending { 竞管(slot,4) } }
 }
 函数 管传递(id,text,limit,weak,typed) {
     若 limit<0 或 limit>60000 { 返回 管错("等待时限需要 0 至 60000 毫秒 [E302]",weak) }
@@ -135,7 +141,7 @@
             若 weak { 返回 成(result) }
             返回 result
         }
-        若 取(slot+40) & 1 { ReleaseSRWLockExclusive(lock); 返回 管错("通道已关闭 [E302]",weak) }
+        若 取(slot+40) & 1 { 管见关闭(slot,text); ReleaseSRWLockExclusive(lock); 返回 管错("通道已关闭 [E302]",weak) }
         若 text 且 取(slot+32)<取(slot+16) {
             管入列(slot,text,g)
             ReleaseSRWLockExclusive(lock)

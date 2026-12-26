@@ -36,6 +36,17 @@
     env=箱变量(env,"APPDATA=",work)
     env=箱变量(env,"LOCALAPPDATA=",work)
     env=箱变量(env,"QIMO_ALLOW=",allow)
+    # 仅传已经校验并重新生成的十进制数，不能夹带任意宿主环境文本。
+    令 g=进程()
+    env=箱变量(env,"QIMO_HEAP_MIB=",数文(取(g+656)/1048576))
+    令 raw=数据(新文(0,32))
+    令 len=GetEnvironmentVariableW(宽(文("QIMO_JOBS")),raw,16)
+    若 len {
+        令 value=0
+        若 len==1 且 半字(raw)>=49 且 半字(raw)<=56 { value=半字(raw)-48 }
+        env=箱变量(env,"QIMO_JOBS=",数文(value))
+    }
+    env=箱变量(env,"QIMO_TASK_HEAP_MIB=",数文(取(g+1216)/1048576))
     env=箱变量(env,"SystemRoot=",w)
     env=箱变量(env,"TEMP=",work)
     env=箱变量(env,"TMP=",work)

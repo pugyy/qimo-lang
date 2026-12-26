@@ -1,5 +1,13 @@
 # 单次扫描在进程锁内完成选择与提交。超时、关闭和取消路径不会消费任何未选消息。
 # 进程 +1080/1088 是择收、择发条件变量，+1096/1104 是各自的等待者数。
+函数 管见全闭(ids,n,send) {
+    伴用(开竞查) {
+        若 非 send {
+            令 i=0
+            当 i<n { 竞管(管槽(取(ids+i*8)),4); i=i+1 }
+        }
+    }
+}
 函数 管择(args,send,typed) {
     令 n=长(args)-1-send
     令 limit=还数(项(args,长(args)-1))
@@ -60,7 +68,7 @@
             加(packet,数(pick)); 加(packet,value)
             返回 成(packet)
         }
-        若 非 open { ReleaseSRWLockExclusive(lock); 返回 管错("全部通道已关闭 [E302]",1) }
+        若 非 open { 管见全闭(ids,n,send); ReleaseSRWLockExclusive(lock); 返回 管错("全部通道已关闭 [E302]",1) }
         令 remain=limit-(GetTickCount64()-start)
         若 remain<=0 { ReleaseSRWLockExclusive(lock); 返回 管错("通道等待超时 [E302]",1) }
         若 取(g+368) 且 remain>12 { remain=12 }
