@@ -9,6 +9,7 @@ const digest = b=>require('node:crypto').createHash('sha256').update(b).digest('
 const [, , exe, catalogPath, reportPath] = process.argv
 if (!reportPath || process.argv.length!==5) throw Error('用法 node 工具/原编验收.cjs 工具 catalog.json terminal.json')
 const tool=path.resolve(exe)
+const streams=require('./管道验收.cjs')
 const catalog=JSON.parse(fs.readFileSync(catalogPath))
 assert.equal(catalog.schema,'qimo/platform/2')
 const here=process.platform+'-'+process.arch
@@ -116,6 +117,10 @@ function cases(target) {
         const pipe=call(one.dest,['借 书','💡','','--测试'],body)
         assert.equal(pipe.stdout,'4 借 书 💡 0 --测试\n'+Buffer.byteLength(body)+' '+digest(body)+'\n')
         assert.equal(pipe.stderr,'诊断 💡')
+        const bytes=build(fixture('原始字节',streams.stream),false,target)
+        streams.binary(body=>call(bytes.dest,[],body).stdout)
+        const ledger=build('示例/管道核账',false,target)
+        streams.invoices((body,ok)=>call(ledger.dest,[],body,ok===false).stdout)
         const def=file('按本机目标')
         call(tool,['构建',src,def])
         assert.equal(digest(fs.readFileSync(def)),one.sha256)

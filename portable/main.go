@@ -456,7 +456,7 @@ func (frontEnd compiler) check(argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
 	if len(argv) > 1 && argv[0] == "--en" && (argv[1] == "检查" || argv[1] == "说明") {
@@ -486,6 +486,15 @@ func command(argv []string) error {
 	}
 	defer compiled.Close(ctx)
 	frontEnd := compiler{ctx, rt, compiled}
+	if cmd == "--重放源卷" && len(argv) == 1 {
+		return frontEnd.sampleWorker()
+	}
+	if cmd == "接口快照" || cmd == "兼容" {
+		return frontEnd.snapshot(argv)
+	}
+	if cmd == "守约" || cmd == "严守" {
+		return frontEnd.agreement(argv)
+	}
 	if cmd == "原编" || cmd == "构建" && len(argv) >= 3 && !strings.HasSuffix(argv[2], ".wasm") {
 		return frontEnd.buildNative(argv)
 	}
@@ -542,7 +551,7 @@ func command(argv []string) error {
 				programArgs = programArgs[1:]
 			}
 			args = nil
-		case "测试", "判表":
+		case "测试", "判表", "契单":
 			if len(args) != 0 {
 				return fmt.Errorf("多余的参数 [E001]")
 			}

@@ -90,7 +90,7 @@ function verifyCatalog() {
     }
     const result={schema:'qimo/platform/2',built,excluded,tested,rows}
     if(process.argv[3])fs.writeFileSync(process.argv[3],JSON.stringify(result,null,2)+'\n',{flag:'wx'})
-    assert.ok(built>=98&&tested>=52,'可用入口明显减少')
+    assert.ok(built>=100&&tested>=53,'可用入口明显减少')
     console.log('目标核对',built,'个 WASI 入口已编译并执行，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
 }
 function diagnostics() {
@@ -99,7 +99,7 @@ function diagnostics() {
     const catalog=JSON.parse(run(['说明','目录','--json']))
     assert.equal(catalog.schema,'qimo/reference/1')
     assert.deepEqual(catalog.items.map(x=>x.summary),JSON.parse(run(['说明','内置','--json'])))
-    assert.ok(catalog.items.length>=345 && new Set(catalog.items.map(x=>x.name)).size===catalog.items.length)
+    assert.ok(catalog.items.length>=346 && new Set(catalog.items.map(x=>x.name)).size===catalog.items.length)
     assert.match(catalog.items.find(x=>x.name==='核词页').summary,/24 条/)
     assert.ok(!catalog.items.some(x=>x.name==='调试待令'))
     // 受信入口在检查实参前拒绝。连工作台使用的内部接口也不能被普通工程调用。
