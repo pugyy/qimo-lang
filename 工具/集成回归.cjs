@@ -271,7 +271,7 @@ function languageServer() {
     send('workspace/symbol',{query:''},6)
     send('shutdown',{},7)
     send('exit',{})
-    const r = spawnSync(tool, ['语言服务'], {input:frames.join(''), timeout:30000,windowsHide:true})
+    const r = spawnSync(tool, ['语言服务','--en'], {input:frames.join(''), timeout:30000,windowsHide:true})
     assert.equal(r.status,0,String(r.stderr))
     let data = r.stdout
     const replies = new Map(), diagnostics = new Map()
@@ -285,6 +285,12 @@ function languageServer() {
         if ('id' in msg) replies.set(msg.id,msg.result)
         else if (msg.method === 'textDocument/publishDiagnostics') diagnostics.set(msg.params.version,msg.params.diagnostics)
     }
+    for (const version of [2,4]) {
+        assert.equal(diagnostics.get(version)[0].code, 'E321')
+        assert.match(diagnostics.get(version)[0].message,/Language service protocol error/)
+    }
+    assert.equal(diagnostics.get(5)[0].code,'E107')
+    assert.match(diagnostics.get(5)[0].message,/Type, binding or argument mismatch/)
     for (const version of [1,3,6]) assert.deepEqual(diagnostics.get(version),[])
     for (const version of [2,4,5]) assert.ok(diagnostics.get(version)?.length, '应当报告错误的版本 ' + version)
     assert.ok(replies.get(1).capabilities.workspaceSymbolProvider)

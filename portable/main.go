@@ -72,7 +72,7 @@ type compiler struct {
 	mod wazero.CompiledModule
 }
 
-func (frontEnd compiler) project(arg string) ([]byte, error) {
+func (frontEnd compiler) project(arg string, flags ...string) ([]byte, error) {
 	abs, e := filepath.Abs(arg)
 	if e != nil {
 		return nil, e
@@ -138,7 +138,7 @@ func (frontEnd compiler) project(arg string) ([]byte, error) {
 		if e != nil {
 			return nil, e
 		}
-		b, e := frontEnd.compile("工程/直接依赖", input, nil)
+		b, e := frontEnd.compile("工程/直接依赖", input, flags)
 		if e != nil {
 			return nil, e
 		}
@@ -159,7 +159,7 @@ func (frontEnd compiler) project(arg string) ([]byte, error) {
 			}
 			text, e := regular(root, name, (4<<20)-int64(total))
 			if e != nil {
-				return nil, fmt.Errorf("读取依赖 %s [E402] %w", name, e)
+				return nil, fmt.Errorf("读取依赖 %s %w [E402]", name, e)
 			}
 			total += len(text)
 			src.Files[name] = string(text)
@@ -267,6 +267,11 @@ func run(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledModule,
 func (frontEnd compiler) compile(cmd string, src []byte, extra []string) ([]byte, error) {
 	var out bytes.Buffer
 	if e := run(frontEnd.ctx, frontEnd.rt, frontEnd.mod, append([]string{cmd}, extra...), bytes.NewReader(src), &out, os.Stderr, 32<<20); e != nil {
+		if (cmd == "工程/直接依赖" || cmd == "工程/检查" || cmd == "说明") && json.Valid(out.Bytes()) {
+			if _, w := os.Stdout.Write(out.Bytes()); w != nil {
+				return nil, w
+			}
+		}
 		return nil, e
 	}
 	return out.Bytes(), nil
@@ -398,10 +403,86 @@ func (frontEnd compiler) change(argv []string) error {
 	}
 	return nil
 }
+
+// Pass diagnostic choices to both compiler phases. The host formats only errors
+// that occur before the compiler can read a project (e.g. a missing file).
+func (frontEnd compiler) check(argv []string) error {
+	var project string
+	var flags []string
+	var en, machine, invalid bool
+	for _, arg := range argv {
+		switch {
+		case arg == "--en" && !en:
+			en = true
+			flags = append(flags, arg)
+		case arg == "--json" && !machine:
+			machine = true
+			flags = append(flags, arg)
+		case project == "" && arg != "" && !strings.HasPrefix(arg, "--"):
+			project = arg
+		default:
+			invalid = true
+		}
+	}
+	var input []byte
+	var err error
+	if project == "" || invalid {
+		err = fmt.Errorf("用法 qimo 检查 项目 [--en] [--json] [E001]")
+	} else {
+		input, err = frontEnd.project(project, flags...)
+	}
+	if err != nil {
+		var exit *sys.ExitError
+		if errors.As(err, &exit) {
+			return err
+		}
+		code := "E402"
+		if project == "" || invalid {
+			code = "E001"
+		} else if strings.HasSuffix(err.Error(), "[E401]") {
+			code = "E401"
+		}
+		original := strings.TrimSuffix(err.Error(), " ["+code+"]")
+		msg := original
+		if en {
+			msg = "Cannot read the project. Check the manifest, entry file and dependencies."
+			if b, e := frontEnd.compile("说明", nil, []string{code, "--en", "--json"}); e == nil {
+				var item struct{ Title, Remedy string }
+				if json.Unmarshal(b, &item) == nil && item.Title != "" {
+					msg = item.Title + ". " + item.Remedy
+				}
+			}
+		}
+		if machine {
+			d := map[string]any{"code": code, "file": project, "line": 0, "column": 0, "message": msg}
+			if en {
+				d["originalMessage"] = original
+			}
+			if e := json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/check/1", "ok": false, "diagnostics": []any{d}}); e != nil {
+				return e
+			}
+			return sys.NewExitError(1)
+		}
+		if en {
+			return fmt.Errorf("[%s] %s\n  %s", code, msg, original)
+		}
+		return fmt.Errorf("%s [%s]", original, code)
+	}
+	data, err := frontEnd.compile("工程/检查", input, flags)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(data)
+	return err
+}
+
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 目标 项目 [--json]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 说明 词条  ·  qimo 自检  ·  qimo 版本 --json\n终端程序使用隔离的 WASI 接口。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行|测试 项目 [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 目标 项目 [--json]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n终端程序使用隔离的 WASI 接口。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
+	}
+	if len(argv) > 1 && argv[0] == "--en" && (argv[1] == "检查" || argv[1] == "说明") {
+		argv = append(append([]string(nil), argv[1:]...), "--en")
 	}
 	cmd := argv[0]
 	if cmd == "版本" || cmd == "--version" {
@@ -427,6 +508,9 @@ func command(argv []string) error {
 	}
 	defer compiled.Close(ctx)
 	frontEnd := compiler{ctx, rt, compiled}
+	if cmd == "检查" {
+		return frontEnd.check(argv[1:])
+	}
 	if cmd == "变更" {
 		return frontEnd.change(argv)
 	}
@@ -441,7 +525,7 @@ func command(argv []string) error {
 		}
 		input = []byte("单位 册\n函数 借出（库存：册，借阅：册） → 册 要求 借阅 ≤ 库存 保证 结果 + 借阅 == 库存 { 返回 库存 - 借阅 }\n输出（借出（10册，3册））\n")
 		cmd = "运行"
-	} else if cmd == "说明" && len(argv) == 2 {
+	} else if cmd == "说明" {
 		args = argv[1:]
 	} else {
 		if len(argv) < 2 {
@@ -471,7 +555,7 @@ func command(argv []string) error {
 				programArgs = programArgs[1:]
 			}
 			args = nil
-		case "检查", "测试", "判表":
+		case "测试", "判表":
 			if len(args) != 0 {
 				return fmt.Errorf("多余的参数 [E001]")
 			}

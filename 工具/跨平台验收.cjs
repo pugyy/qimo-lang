@@ -73,7 +73,41 @@ function verifyCatalog() {
     assert.ok(built>=59&&tested>=25,'可用入口明显减少')
     console.log('目标核对',built,'个 WASI 入口已编译，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
 }
+function diagnostics() {
+    const chinese=JSON.parse(run(['说明','--json']))
+    const english=JSON.parse(run(['说明','--en','--json']))
+    const codes=xs=>xs.map(x=>x.code).sort()
+    assert.deepEqual(codes(chinese),codes(english))
+    assert.ok(english.length>=41 && new Set(codes(english)).size===english.length)
+    assert.ok(english.every(x=>/^[A-Z]/.test(x.title)&&x.remedy.length>16))
+    const bad=material('诊断/类型错.qm','令 书：整数 = “书”\n')
+    const a=JSON.parse(run(['检查',bad,'--json'],'E107'))
+    const b=JSON.parse(run(['检查',bad,'--en','--json'],'E107'))
+    assert.equal(b.schema,'qimo/check/1')
+    assert.equal(b.ok,false)
+    const x=a.diagnostics[0], y=b.diagnostics[0]
+    assert.equal(y.originalMessage,x.message)
+    assert.match(y.message,/Type, binding or argument mismatch/)
+    assert.equal(y.line,1)
+    assert.equal(y.column,8)
+    assert.equal(y.file,x.file)
+    const missing=JSON.parse(run(['检查',file('诊断/无文件.qm'),'--json','--en'],'E402'))
+    assert.equal(missing.diagnostics[0].code,'E402')
+    const badImport=material('诊断/模块.qm','引入 “未提交.qm”\n')
+    assert.equal(JSON.parse(run(['检查',badImport,'--json','--en'],'E402')).diagnostics[0].code,'E402')
+    const invalid=JSON.parse(run(['检查',bad,'--other','--json','--en'],'E001'))
+    assert.equal(invalid.diagnostics[0].code,'E001')
+    const good=JSON.parse(run(['检查','示例/小书房','--en','--json']))
+    assert.ok(good.ok&&good.sources===2&&good.rules===1)
+    const lexical=material('诊断/词法.qm','输出（“未闭合）\n')
+    const l=JSON.parse(run(['检查',lexical,'--en','--json'],'E101'))
+    assert.equal(l.diagnostics[0].code,'E101')
+    assert.equal(l.diagnostics[0].line,1)
+    console.log('中英文错误编号、原文、位置、权限分析和路径诊断一致')
+}
+
 function main(){
+    diagnostics()
     const version=JSON.parse(run(['版本','--json']))
     const portable=version.schema==='qimo/portable/1'
     if(portable){

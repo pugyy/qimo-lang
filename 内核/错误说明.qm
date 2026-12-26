@@ -4,6 +4,7 @@
     返回 [
         错误说明（“E000”，“工具未能返回详细诊断”，“先在命令行运行 qimo 检查 文件.qm，确认版本、文件路径和临时目录是否可用。”），
         错误说明（“E001”，“命令行参数不完整”，“运行 qimo 帮助。路径含空格时加引号，并检查是否重复传了同一个选项。”），
+        错误说明（“E002”，“输出文件或目录不可用”，“请使用新的路径。确认父目录存在且允许写入，工具不会覆盖已有文件。”），
         错误说明（“E100”，“语法或声明不完整”，“核对成对的括号、逗号和换行。一个作用域里不能重复声明同名变量。”），
         错误说明（“E101”，“名称或字符无效”，“使用 UTF-8 源码。检查未配对的引号、保留字、非法转义和不能出现在源码中的零字节。”），
         错误说明（“E107”，“类型、参数或绑定不匹配”，“检查参数顺序和返回类型。单位不同要先换算。给空列表和空字典补充元素类型。”），
@@ -36,6 +37,7 @@
         错误说明（“E318”，“覆盖记录无效或未达到设置的要求”，“检查测试是否顺利结束，查看未测行，补齐实际走到这些位置的测试。--全判表 要求存在判表且每行都被命中。”），
         错误说明（“E319”，“剖析未完成或计数无效”，“先用运行或测试定位程序失败。保持错误输出通道空闲，减少大批量输出，检查运行时间和内存上限。”），
         错误说明（“E320”，“连续编译请求无效或文件不可交付”，“每行输入检查、构建 新文件.exe、清空或退出。修正源码或目标路径后可直接重试。清空会释放本会话的编译缓存。”），
+        错误说明（“E321”，“语言服务协议或文稿位置无效”，“核对 Content-Length 的 UTF-8 字节数、版本号与 UTF-16 位置。文稿失步时发送全文。”），
         错误说明（“E401”，“依赖、版本或锁文件不一致”，“先核对包来源和内容，再用 qimo 核包 检查。确认依赖变化后才重新锁定。”），
         错误说明（“E402”，“项目清单、模块路径或可见性无效”，“检查契墨.json 的入口和附带文件。使用项目内的普通文件，排除循环引入和访问私有声明。”），
         错误说明（“E403”，“公开接口不兼容”，“用 qimo 兼容 比较旧快照。确认调用方已适配，再为新接口生成新快照。”），
@@ -48,4 +50,56 @@
         若 项.code == 号 { 返回 项.code + “    ” + 项.title + "\n" + 项.remedy }
     }
     返回 “”
+}
+
+# 同一组编号供命令行、随行版、编辑器和手册使用。保留原文中的项目标识符和实际值。
+函数 英文索引（） → 列表[错误说明] {
+    返回 [
+        错误说明（“E000”，“No structured diagnostic was returned”，“Check the tool version, the input path and access to the temporary directory. The original message may have more detail.”），
+        错误说明（“E001”，“Invalid command line”，“Run qimo 帮助. Quote paths containing spaces and check missing, repeated or misplaced flags.”），
+        错误说明（“E002”，“Output path unavailable”，“Use a new file or directory name. Check the parent directory and its permissions.”），
+        错误说明（“E100”，“Invalid syntax or declaration”，“Check matching delimiters, separators, statement boundaries and duplicate declarations in this scope.”），
+        错误说明（“E101”，“Invalid character or identifier”，“Use UTF-8 and check quotation marks, escapes, reserved names and NUL bytes.”），
+        错误说明（“E107”，“Type, binding or argument mismatch”，“Compare the declared types, units, return value and argument order. Supply an element type for empty collections.”），
+        错误说明（“E109”，“Unreachable statement”，“Remove the statement after an unconditional exit, or move it to a reachable branch.”），
+        错误说明（“E110”，“Value outside the permitted range”，“Check indices, the divisor and 64-bit integer bounds. Use a checked conversion for external input.”），
+        错误说明（“E111”，“Invalid decimal precision or allocation weights”，“Check the rounding mode, precision and nonnegative weights. At least one weight must be positive.”），
+        错误说明（“E112”，“Tabular data does not match its record type”，“Compare the header, field names and column types. Check quoting and missing values.”），
+        错误说明（“E113”，“Invalid network request or timeout”，“Check the address, port, time limit and protocol framing.”），
+        错误说明（“E114”，“Value cannot be represented at this scale”，“Use an exact decimal literal or specify a rounding policy for the result.”），
+        错误说明（“E115”，“Invalid mutable argument or rollback policy”，“Use distinct writable variables and mark each mutable argument. 失败还原 requires an operation with mutable parameters and a receipt result.”），
+        错误说明（“E201”，“Uncovered rule input”，“Add a row for the reported combination. Check both ends of each interval.”），
+        错误说明（“E202”，“Overlapping rules”，“Make the rows disjoint. A valid input must select exactly one row.”），
+        错误说明（“E203”，“Invalid rule domain or partition”，“Check closed bounds, units, dimensions, coverage and the limit on intersections.”），
+        错误说明（“E204”，“Invalid variant, workflow transition or case analysis”，“Check the current state, the action and all possible alternatives. Cover each branch exactly once.”），
+        错误说明（“E205”，“Invalid monotonicity claim”，“Check the declared direction and the counterexample with all other inputs held fixed.”），
+        错误说明（“E206”，“Change outside the approved scope”，“Compare the actual changed region and reasons with the approval. Check for both missing and extra changes.”），
+        错误说明（“E301”，“Contract or test failed”，“Read the failing condition and input. Check preconditions, the result and snapshots of the original values.”），
+        错误说明（“E302”，“Unresolved receipt or invalid resource or task lifetime”，“Handle both receipt branches. Keep resources and tasks within their owning scopes and await child results.”），
+        错误说明（“E304”，“Effect or permission declaration mismatch”，“Keep pure functions free of external operations. Declare the capabilities required by each reachable operation.”），
+        错误说明（“E305”，“Capability or isolation requirement not met”，“Inspect qimo 目标 and the project permissions. Use a supported target and review the source before granting trust.”），
+        错误说明（“E306”，“Rule contradicts an external specification”，“Compare the reported input, required outcome and reason against the rule.”），
+        错误说明（“E307”，“External specification is incomplete”，“Cover the remaining input regions when using strict checking.”），
+        错误说明（“E311”，“Source or delivery evidence changed”，“Check source, artifact and attachment digests. Rebuild and verify the complete delivery together.”），
+        错误说明（“E312”，“Key or signature mismatch”，“Verify the publisher key through a separate channel and check the exact bytes that were signed.”），
+        错误说明（“E313”，“Bootstrap verification failed”，“Check the trusted seed, source revision, runtime sources and hashes of consecutive builds.”），
+        错误说明（“E314”，“Invalid debugger session or breakpoint”，“Check the source path and executable line. Stop the current session before relaunching.”），
+        错误说明（“E315”，“Executable image or rebuild mismatch”，“Rebuild from the same source and toolchain and compare the complete executable bytes.”），
+        错误说明（“E316”，“Heap limit reached or misconfigured”，“Inspect allocation and GC statistics. Set QIMO_HEAP_MIB to an integer from 16 to 4096 for each heap.”），
+        错误说明（“E317”，“Invalid rule draft”，“Submit a self-contained rule source with only declarations accepted by the review command.”），
+        错误说明（“E318”，“Coverage invalid or below the requested threshold”，“Inspect uncovered positions in tests.coverage.missed and ensure the report path is new.”），
+        错误说明（“E319”，“Profile incomplete or invalid”，“Check the exit status, trace limits and report paths. Use distinct new files for metrics and traces.”），
+        错误说明（“E320”，“Invalid incremental build request”，“Check the session command, input changes and output path. Start a new session if the build context changed.”），
+        错误说明（“E321”，“Language service protocol error”，“Check Content-Length in UTF-8 bytes, document versions and UTF-16 positions. Send a full document to resynchronize.”），
+        错误说明（“E401”，“Package or lockfile mismatch”，“Check dependency ranges, withdrawn versions, archive digests and the pinned index key.”），
+        错误说明（“E402”，“Invalid project, module path or visibility”，“Check the manifest, entry point, import paths, module aliases and private declarations.”），
+        错误说明（“E403”，“Incompatible API or behavior”，“Compare public declarations, rule results, reasons and recorded terminal output against the correct baseline.”），
+        错误说明（“E501”，“Unsupported target or call”，“Check the operation name, target and available built-ins. Run qimo 目标 for target guidance.”），
+        错误说明（“E510”，“Invalid native code or relocation”，“Rebuild the compiler and runtime from matching sources. Keep a minimal reproducer and its source location.”）
+    ]
+}
+函数 英文提示表（） → 字典[文本] {
+    令 可变 表：字典[文本] = 字典（）
+    遍历 项 在 英文索引（） { 记入（表，项.code，项.title + “. ” + 项.remedy） }
+    返回 表
 }
