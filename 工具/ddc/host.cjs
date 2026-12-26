@@ -78,8 +78,8 @@ const helpers={at,share,write,each,eq,int,shift,list:(...args)=>args.map(share),
     assert:(value,where)=>{if(!value)err(where+' 断言失败')}}
 function frameSlots(text,n){
     let top=Number(n),extra=0
-    const sizes=new Map([[47,3],[48,2],[49,2],[73,5]])
-    const codes=new Set([3,4,13,14,22,29,30,44,45,47,48,49,55,70,73,74])
+    const sizes=new Map([[47,3],[48,2],[49,2],[73,5],[78,5]])
+    const codes=new Set([3,4,13,14,22,29,30,44,45,47,48,49,55,70,73,74,78])
     for(const m of text.matchAll(/B9([A-Fa-f0-9]{8})E8@00000(\d\d)/g)){
         const code=Number(m[2])
         if(!codes.has(code))continue

@@ -73,6 +73,17 @@ function New-QimoBridge([string]$Folder) {
             $restore.Add($file.FullName,$raw)
             [IO.File]::WriteAllText($file.FullName,$s)
         }
+        # 旧版工具只有旧版运行库入口表。第一轮只用来从本机源码生成当前入口表，
+        # 再由同一个旧版工具将它们编入过渡编译器，避免读取仓库内预生成的二进制段。
+        $maker = Join-Path $Folder '铸库.exe'
+        Invoke-QimoCheck @('构建',"$source/编译器.qm",$maker) | Write-Host
+        & $maker 铸基 "$native/运行库.qm" "$Folder/基座.qm" | Write-Host
+        if ($LASTEXITCODE -ne 0) {throw '过渡本机运行库构建失败'}
+        & $maker 铸网 $native "$Folder/网基.qm" | Write-Host
+        if ($LASTEXITCODE -ne 0) {throw '过渡网页运行库构建失败'}
+        foreach ($name in '基座.qm','网基.qm') {
+            Copy-Item -LiteralPath "$Folder/$name" -Destination "$source/$name" -Force -ErrorAction Stop
+        }
         Invoke-QimoCheck @('构建',"$source/编译器.qm",$compiler) | Write-Host
     } finally {
         foreach ($file in $restore.Keys) {[IO.File]::WriteAllText($file,$restore[$file])}
