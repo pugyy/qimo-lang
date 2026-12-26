@@ -4,13 +4,24 @@
     若 n { 搬(tmp,ptr,n*2) }
     返回 tmp
 }
-函数 网页正文(h,strict) {
+# 严格 GET 的暂时性传输错误才可重开请求。普通网页、POST、证书校验失败及
+# 服务器指明 Retry-After 的响应不自动重试。按原地址重试，不放宽任何信任条件。
+函数 网页中断(again,code,why) {
+    若 code==12002 或 code==12030 或 code==12032 { 存(again,1) }
+    返回 二联(0,合(合(文(why),文(" WinHTTP ")),数文(code)))
+}
+函数 网页正文(h,strict,again) {
     令 status=0; 令 size=4
     若 非 派(系统(7,"WinHttpQueryHeaders"),h,536870931,0,址(status),址(size),0) {
         返回 败("读取 HTTP 状态失败")
     }
+    若 strict 且 (status==502 或 status==503 或 status==504) {
+        令 n=0
+        派(系统(7,"WinHttpQueryHeaders"),h,36,0,0,址(n),0)
+        若 非 n { 存(again,1) }
+    }
     若 status<200 或 status>=300 或 strict 且 status!=200 { 返回 二联(0,合(文("HTTP "),数文(status))) }
-    令 get=系统(7,"WinHttpReadData")
+    令 get=系统(7,"WinHttpReadData"); 令 eno=系统(0,"GetLastError")
     令 ticks=系统(0,"GetTickCount64")
     令 start=派(ticks)
     令 sum=0; 令 parts=列()
@@ -18,7 +29,7 @@
     当 1 {
         若 派(ticks)-start>15000 { 返回 败("HTTP 响应超时") }
         令 got=0
-        若 非 派(get,h,buf,32768,址(got)) { 返回 败("读取 HTTP 内容失败") }
+        若 非 派(get,h,buf,32768,址(got)) { 返回 网页中断(again,派(eno),"读取 HTTP 内容失败") }
         若 非 got {
             令 p=连(parts,文(""))
             若 sum>0 且 非 MultiByteToWideChar(65001,8,数据(p),sum,0,0) { 返回 败("HTTP 内容需要 UTF-8") }
@@ -30,8 +41,12 @@
         加(parts,新文(buf,got))
     }
 }
-函数 网页发送(h,body,mime,strict) {
+函数 网页发送(h,body,mime,strict,again) {
+    令 eno=系统(0,"GetLastError")
     若 strict {
+        # 公开仓库无需 Cookie、重定向或自动身份验证。
+        令 disable=7
+        若 非 派(系统(7,"WinHttpSetOption"),h,63,址(disable),4) { 返回 败("无法限制仓库请求") }
         令 policy=0
         若 非 派(系统(7,"WinHttpSetOption"),h,88,址(policy),4) { 返回 败("无法禁止重定向") }
     }
@@ -49,9 +64,9 @@
         n=长(body)
         buf=数据(body)
     }
-    若 非 派(系统(7,"WinHttpSendRequest"),h,headers,hlen,buf,n,n,0) { 返回 败("HTTP 请求发送失败") }
-    若 非 派(系统(7,"WinHttpReceiveResponse"),h,0) { 返回 败("HTTP 连接、证书或读取失败") }
-    返回 网页正文(h,strict)
+    若 非 派(系统(7,"WinHttpSendRequest"),h,headers,hlen,buf,n,n,0) { 返回 网页中断(again,派(eno),"HTTP 请求发送失败") }
+    若 非 派(系统(7,"WinHttpReceiveResponse"),h,0) { 返回 网页中断(again,派(eno),"HTTP 连接、证书或读取失败") }
+    返回 网页正文(h,strict,again)
 }
 # 每个线程同一时间只处理一个请求。关闭时等待异步句柄的最后一条通知。
 函数 网关句() {
@@ -68,7 +83,7 @@
         p=p-8
     }
 }
-函数 网开(url,method,timeout,flagsOpen,err) {
+函数 网开(url,method,timeout,flagsOpen,err,strict) {
     若 非 长(url) 或 长(url)>32767 { 返回 形错(err,"HTTP 地址无效") }
     令 i=0
     当 i<长(url) {
@@ -94,7 +109,13 @@
     令 flags=0
     若 scheme==2 { flags=8388608 }
     令 g=全局()
-    令 session=派(系统(7,"WinHttpOpen"),宽(文("Qimo/1.0")),0,0,0,flagsOpen)
+    # 包读取遵从当前用户与系统设置。回环仓直接访问，不把本机测试目录发给代理。
+    令 access=0
+    若 strict {
+        access=4
+        若 文串同(窄(host),"127.0.0.1") { access=1 }
+    }
+    令 session=派(系统(7,"WinHttpOpen"),宽(文("Qimo/1.0")),access,0,0,flagsOpen)
     若 非 session { 返回 形错(err,"启动 HTTP 客户端失败") }
     存(g+816,session)
     若 非 派(系统(7,"WinHttpSetTimeouts"),session,timeout,timeout,timeout,timeout) { 返回 形错(err,"HTTP 超时设置失败") }
@@ -109,10 +130,16 @@
 函数 网页(url,body,mime,strict) {
     令 method=文("GET")
     若 body { method=文("POST") }
-    令 err=0; 令 req=网开(url,method,15000,0,址(err))
-    令 result=0
-    若 req { result=网页发送(req,body,mime,strict) }
-    否则 { result=二联(0,err) }
-    网关句()
-    返回 result
+    令 delay=250
+    当 1 {
+        令 err=0; 令 req=网开(url,method,15000,0,址(err),strict)
+        令 result=0; 令 again=0
+        若 req { result=网页发送(req,body,mime,strict,址(again)) }
+        否则 { result=二联(0,err) }
+        网关句()
+        若 非 strict 或 body 或 非 again { 返回 result }
+        若 delay>1000 { 返回 二联(0,合(项(result,1),文(" 读取重试已尽"))) }
+        Sleep(delay)
+        delay=delay*4
+    }
 }

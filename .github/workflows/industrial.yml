@@ -53,11 +53,13 @@ jobs:
         run: |
           node 工具/跨平台验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json"
           if ($LASTEXITCODE -ne 0) {throw 'WASI 运行验收失败'}
+          node 工具/目标清单.cjs "$env:RUNNER_TEMP/native/catalog.json" --check
+          if ($LASTEXITCODE -ne 0) {throw '入口说明与验证结果不一致'}
           node 工具/原编验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/catalog.json" "$env:RUNNER_TEMP/native/terminal.json"
       - name: 校验签名仓库、锁定与复装
         shell: pwsh
         run: node 工具/仓库验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/registry.json"
-      - name: 验证接口快照、规则全域和显式终端样本
+      - name: 验证接口快照、规则全域、终端与文件样本
         shell: pwsh
         run: node 工具/接口验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/review.json"
       - name: 分块标准输入、二进制和大账单
@@ -92,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $n = if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {100000} else {4096}
-          node --no-warnings 工具/语义差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256
+          node --no-warnings 工具/语义差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/differential.json"
       - name: 按提交校验远程索引、签名与包测试
         if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
         shell: pwsh
@@ -100,10 +102,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $target = "https://raw.githubusercontent.com/pugyy/qimo-lang/$env:GITHUB_SHA/packages"
           $tool = Join-Path $env:RUNNER_TEMP 'native/qimo.exe'
-          for ($i = 1; $i -le 3; $i++) {
-            & $tool 验库 $target --公钥 packages/qimo.qpub
-            if ($LASTEXITCODE -eq 0) {exit 0}
-            if ($i -lt 3) {Start-Sleep -Seconds 8}
+          $pin = (Get-FileHash -LiteralPath packages/index.json).Hash.ToLowerInvariant()
+          $delays = @(10,30,60)
+          for ($i = 0; $i -le $delays.Count; $i++) {
+            $log = & $tool 验库 $target --公钥 packages/qimo.qpub --索引摘要 $pin 2>&1
+            $rc = $LASTEXITCODE
+            $log | Write-Host
+            if ($rc -eq 0) {exit 0}
+            if ($i -eq $delays.Count -or ($log -join " ") -notmatch '读取重试已尽') {break}
+            Start-Sleep -Seconds $delays[$i]
           }
           throw '固定提交的 HTTPS 包索引、签名或测试失败'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -168,6 +175,14 @@ jobs:
           node 工具/管道验收.cjs "./out/$BINARY"
           node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
+          node 工具/目标清单.cjs out/catalog.json --check
+      - name: 以相同种子在本机原生目标或随行 WASI 逐项对照独立整数模型
+        shell: bash
+        run: |
+          set -euo pipefail
+          n=4096
+          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then n=100000; fi
+          node --no-warnings 工具/语义差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/differential.json
       - name: 核对两个后端的汇编指令模板
         if: runner.os == 'Linux'
         run: python3 工具/端码验证.py
@@ -233,8 +248,33 @@ jobs:
             assert.equal(x.schema,'qimo/platform/2')
             assert.equal(x.rows.filter(r=>r.stdoutSHA256&&r.stderrSHA256||r.failure==='E301').length,x.built)
           }
-          const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
+          const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.memoryBoxPermissionsOK,r.appContainerPermissionsOK,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+          const sets=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/differential.json')))
+          const size=process.env.GITHUB_REF==='refs/heads/main'||process.env.GITHUB_REF_TYPE==='tag'||process.env.GITHUB_EVENT_NAME==='workflow_dispatch'?100000:4096
+          const expectedTargets={
+            'qimo-native-windows-x64':['QVM-1.1','windows-x64','WASI','BigInt'],
+            'qimo-portable-windows-amd64':['WASI','BigInt'],
+            'qimo-portable-linux-amd64':['linux-x64','BigInt'],
+            'qimo-portable-darwin-arm64':['macos-arm64','BigInt']
+          }
+          for(const [i,d] of sets.entries()){
+            const dir=dirs[i]
+            assert.equal(d.schema,'qimo/differential/1')
+            assert.equal(d.count,size)
+            assert.deepEqual(d.targets,expectedTargets[dir])
+            assert.equal(d.seed,20261227)
+            assert.equal(d.start,0)
+            assert.equal(d.batch,256)
+            if(dir==='qimo-native-windows-x64')assert.match(d.qvm,/^[0-9a-f]{64}$/)
+            const tool=fs.readFileSync('artifacts/'+dir+'/qimo'+(dir.includes('windows')?'.exe':''))
+            assert.equal(d.tool,require('node:crypto').createHash('sha256').update(tool).digest('hex'))
+            for(const k of ['sourceSHA256','resultSHA256']){
+              assert.match(d[k],/^[0-9a-f]{64}$/)
+              assert.equal(d[k],sets[0][k])
+            }
+          }
+          console.log('QVM、Windows x64、WASI、Linux x64、macOS ARM64 和独立参考值完全一致',size,sets[0].resultSHA256)
           const boxes=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
           for(const r of boxes)assert.deepEqual(r,boxes[0])
           console.log('四路文件区输出、任务次序和失败路径一致',boxes[0].calls)

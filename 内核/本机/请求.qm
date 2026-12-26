@@ -172,7 +172,7 @@
     若 body 且 长(body) 且 (empty 或 文串同(kind,"GET")) { 返回 败("GET 与 HEAD 不能带正文 [E113]") }
     若 timeout<1 或 timeout>120000 或 max<0 或 max>67108864 { 返回 败("HTTP 超时应为 1 到 120000 毫秒，响应上限为 0 到 64 MiB [E113]") }
     令 end=GetTickCount64()+timeout
-    令 h=网开(url,kind,timeout,268435456,址(err))
+    令 h=网开(url,kind,timeout,268435456,址(err),0)
     令 result=0
     若 h { result=网执行(h,head,body,end,max,empty) }
     否则 { result=二联(0,合(err,文(" [E113]"))) }

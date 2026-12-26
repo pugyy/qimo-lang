@@ -69,7 +69,56 @@ try {
     call('E305','接口快照','示例/借墨',file('外部.json'),'--行为',cases)
     for(const f of ['重名.json','外部.json'])assert(!fs.existsSync(file(f)))
     assert.equal(sha(snap),hash)
-    const proof={schema:'qimo/contract-review/1',checks,declarations:sha(hist),rules:sha(rules),examples:sha(snap)}
+    // Protect the rule table and the delivered file even if stdout does not change.
+    const orders=file('订单复核.json')
+    q('接口快照','示例/寄单',orders,'--行为','docs/寄单样本.json')
+    assert.equal(sha(orders),sha('docs/寄单文件快照.json'))
+    assert(!fs.readFileSync(orders,'utf8').includes(work))
+    assert.match(q('兼容','示例/寄单',orders,'--行为'),/2 组文件样本/)
+    call('E403','兼容','示例/寄单',orders)
+    const paper=read(orders)
+    assert.equal(paper.Format,4)
+    assert.deepEqual(paper.Examples,[])
+    assert.deepEqual(paper.FileExamples.map(r=>r.sample),read('docs/寄单样本.json').cases)
+    const tampered=structuredClone(paper)
+    tampered.FileExamples[1].sha256='0'.repeat(64)
+    call('E403','兼容','示例/寄单',save('错摘要.json',tampered),'--行为')
+    call('E403','兼容','示例/寄单',save('空文件批.json',{...paper,FileExamples:[]}),'--行为')
+    call('E403','兼容','示例/寄单',save('合并协议.json',{...paper,Examples:expected.Examples}),'--行为')
+    const stable='权限（文件，终端）\n写入（“结果.csv”，“123.45”）\n输出（“已生成”）\n'
+    const writer=save('出账.qm',stable)
+    const changed=save('改账.qm',stable.replace('123.45','123.46'))
+    const sample={name:'同样的终端输出',args:[],inputs:[],output:'结果.csv'}
+    const plan=(name,v)=>save(name,{schema:'qimo/fixtures/1',cases:[v]})
+    const golden=file('出账.json')
+    q('接口快照',writer,golden,'--行为',plan('出账样本.json',sample))
+    assert.match(q('兼容',writer,golden,'--行为'),/1 组文件样本/)
+    assert.match(call('E403','兼容',changed,golden,'--行为'),/结果.csv.*内容不一致/)
+    const binary=Buffer.from([0,255,0,128,1,2,3,79])
+    const fixture={name:'无损复制',args:['原始.dat','复制.dat'],inputs:[{name:'原始.dat',encoding:'base64',content:binary.toString('base64')}],output:'复制.dat'}
+    const copy=file('复制.json')
+    q('接口快照','示例/分块复制.qm',copy,'--行为',plan('复制样本.json',fixture))
+    assert.equal(read(copy).FileExamples[0].sha256,crypto.createHash('sha256').update(binary).digest('hex'))
+    q('兼容','示例/分块复制.qm',copy,'--行为')
+    let n=0
+    for(const spec of [
+        {...sample,output:'../结果.csv'}, {...sample,output:'con.csv'}, {...sample,output:'结:果'},
+        {...sample,output:'未生成.txt'}, {...sample,output:'结果.csv.'},
+        {...sample,inputs:[{name:'结果.csv',encoding:'utf8',content:'冲突'}]},
+        {...sample,inputs:[{name:'1',encoding:'base64',content:'aGVsbG8'}]},
+        {...sample,inputs:[{name:'1',encoding:'path',content:'主程序.qm'}]},
+        {...sample,inputs:[{name:'../A',encoding:'utf8',content:''}]},
+        {...sample,inputs:['a','A'].map(name=>({name,encoding:'utf8',content:''}))},
+        {...sample,inputs:Array.from({length:9},(_,i)=>({name:'A'+i,encoding:'utf8',content:''}))}
+    ]) {
+        const baseline=file('拒绝'+(++n)+'.json')
+        call('E403','接口快照',writer,baseline,'--行为',plan('无效样本'+n+'.json',spec))
+        assert(!fs.existsSync(baseline))
+    }
+    assert.equal(sha(orders),sha('docs/寄单文件快照.json'))
+    const files={orders:sha(orders),copy:sha(copy),golden:sha(golden)}
+
+    const proof={schema:'qimo/contract-review/1',checks,files,declarations:sha(hist),rules:sha(rules),examples:sha(snap)}
     if(report)fs.writeFileSync(report,JSON.stringify(proof,null,2)+'\n',{flag:'wx'})
-    console.log('接口验收通过',checks,'次命令，终端快照',proof.examples)
+    console.log('接口验收通过',checks,'次命令，终端快照',proof.examples,'文件快照',files.orders)
 }finally{fs.rmSync(work,{recursive:true,force:true,maxRetries:3})}

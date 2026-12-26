@@ -1,0 +1,35 @@
+{
+  "schema": "qimo/fixtures/1",
+  "cases": [
+    {
+      "name": "会员免邮边界",
+      "args": [
+        "订单.csv",
+        "计费明细.csv"
+      ],
+      "inputs": [
+        {
+          "name": "订单.csv",
+          "encoding": "utf8",
+          "content": "订单号,身份,金额\nA001,会员,49\nA002,会员,50\nA003,普通,98\nA004,普通,99\n"
+        }
+      ],
+      "output": "计费明细.csv"
+    },
+    {
+      "name": "带逗号的订单号",
+      "args": [
+        "来单.csv",
+        "明细.csv"
+      ],
+      "inputs": [
+        {
+          "name": "来单.csv",
+          "encoding": "utf8",
+          "content": "订单号,身份,金额\r\n\"甲,乙\",会员,49\r\nB2,员工,16\r\n"
+        }
+      ],
+      "output": "明细.csv"
+    }
+  ]
+}

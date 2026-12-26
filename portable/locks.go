@@ -296,7 +296,15 @@ func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine
 	}
 	delete(actual, ":依赖")
 	if machine {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/packages/1", "ok": true, "action": mode, "packages": actual, "graphSHA256": graphSum, "lockSHA256": sumText(old)})
+		type lockReport struct {
+			Schema      string            `json:"schema"`
+			OK          bool              `json:"ok"`
+			Action      string            `json:"action"`
+			Packages    map[string]string `json:"packages"`
+			GraphSHA256 string            `json:"graphSHA256"`
+			LockSHA256  string            `json:"lockSHA256"`
+		}
+		return json.NewEncoder(os.Stdout).Encode(lockReport{"qimo/packages/1", true, mode, actual, graphSum, sumText(old)})
 	}
 	fmt.Println(mode, "通过", len(actual), "个使用中的包", lockFile)
 	return nil

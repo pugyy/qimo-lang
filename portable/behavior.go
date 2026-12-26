@@ -25,17 +25,19 @@ type capture struct {
 	Err string `json:"stderr"`
 }
 type interfaceRequest struct {
-	Project  string    `json:"project"`
-	Command  string    `json:"command"`
-	Baseline string    `json:"baseline"`
-	Behavior bool      `json:"behavior"`
-	HasExtra bool      `json:"hasExtra"`
-	Extra    string    `json:"extra"`
-	Records  []capture `json:"records"`
+	Project     string        `json:"project"`
+	Command     string        `json:"command"`
+	Baseline    string        `json:"baseline"`
+	Behavior    bool          `json:"behavior"`
+	HasExtra    bool          `json:"hasExtra"`
+	Extra       string        `json:"extra"`
+	Records     []capture     `json:"records"`
+	FileRecords []fileCapture `json:"fileRecords"`
 }
 type response struct {
-	Text  string
-	Cases []example
+	Text      string
+	Cases     []example
+	FileCases []fileSample
 }
 type sampleRequest struct {
 	Project json.RawMessage
@@ -51,14 +53,16 @@ func (c compiler) review(req interfaceRequest) (response, error) {
 	if err := enc.Encode(req); err != nil {
 		return result, err
 	}
-	if buf.Len() > 32<<20 {
-		return result, fmt.Errorf("接口复核输入超过 32 MiB [E403]")
+	if buf.Len() > 16<<20 {
+		return result, fmt.Errorf("接口复核输入超过 16 MiB [E403]")
 	}
 	data, err := c.compile("接口复核", buf.Bytes(), nil)
 	if err != nil {
 		return result, err
 	}
-	if json.Unmarshal(data, &result) != nil || result.Cases == nil || len(result.Cases) > 32 || (result.Text == "") != (len(result.Cases) > 0) {
+	if json.Unmarshal(data, &result) != nil || result.Cases == nil || len(result.Cases) > 32 || result.FileCases == nil ||
+		len(result.FileCases) > 8 || len(result.Cases)*len(result.FileCases) > 0 ||
+		(result.Text == "") != (len(result.Cases)+len(result.FileCases) > 0) {
 		return result, fmt.Errorf("接口复核结果不符 [E403]")
 	}
 	return result, nil
@@ -171,7 +175,7 @@ func (c compiler) snapshot(a []string) error {
 		return fmt.Errorf("用法 qimo %s 项目 快照.json [--行为 [材料]] [E001]", a[0])
 	}
 	create := a[0] == "接口快照"
-	req := interfaceRequest{Command: a[0], Behavior: len(a) > 3, HasExtra: len(a) == 5, Records: []capture{}}
+	req := interfaceRequest{Command: a[0], Behavior: len(a) > 3, HasExtra: len(a) == 5, Records: []capture{}, FileRecords: []fileCapture{}}
 	if create {
 		if _, err := os.Lstat(a[2]); !os.IsNotExist(err) {
 			return fmt.Errorf("需要新建快照文件，拒绝覆盖 [E002]")
@@ -205,11 +209,15 @@ func (c compiler) snapshot(a []string) error {
 	if err != nil {
 		return err
 	}
-	if len(result.Cases) != 0 {
+	if len(result.Cases)+len(result.FileCases) != 0 {
 		if !req.Behavior {
 			return fmt.Errorf("未经授权的样本重放 [E403]")
 		}
-		req.Records, err = c.capture(sampleRequest{source, result.Cases, create})
+		if len(result.FileCases) > 0 {
+			req.FileRecords, err = c.captureFiles(source, result.FileCases, create)
+		} else {
+			req.Records, err = c.capture(sampleRequest{source, result.Cases, create})
+		}
 		if err != nil {
 			return err
 		}
@@ -217,7 +225,7 @@ func (c compiler) snapshot(a []string) error {
 		if err != nil {
 			return err
 		}
-		if len(result.Cases) != 0 {
+		if len(result.Cases)+len(result.FileCases) != 0 {
 			return fmt.Errorf("复核未完成 [E403]")
 		}
 	}
@@ -228,16 +236,11 @@ func (c compiler) snapshot(a []string) error {
 	if !json.Valid([]byte(result.Text)) {
 		return fmt.Errorf("快照无效 [E403]")
 	}
-	root, err := openDirectory(filepath.Dir(a[2]))
-	if err != nil {
-		return err
-	}
-	defer root.Close()
 	name := filepath.Base(a[2])
 	if !leaf(name) {
 		return fmt.Errorf("无效的文件名 [E002]")
 	}
-	if err = fresh(root, name, []byte(result.Text)); err != nil {
+	if err = publishBox(a[2], []byte(result.Text)); err != nil {
 		return err
 	}
 	fmt.Println("已保存接口快照", a[2])

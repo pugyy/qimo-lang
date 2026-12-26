@@ -66,7 +66,8 @@ function verifyCatalog() {
             const name = isTest?'tests':'main'
             const cfg=check[name]
             const args=['网编',p,file(n+name+'.wasm'),...(isTest?['--测试']:[])]
-            const item={source:p,entry:name,permissions:cfg.permissions}
+            for(const k of ['memoryBoxPermissionsOK','appContainerPermissionsOK','wasiPermissionsOK'])assert.equal(typeof cfg[k],'boolean')
+            const item={source:p,entry:name,permissions:cfg.permissions,memoryBoxPermissionsOK:cfg.memoryBoxPermissionsOK,appContainerPermissionsOK:cfg.appContainerPermissionsOK}
             const r=spawnSync(tool,args,{timeout:95000,encoding:'utf8',windowsHide:true})
             if (r.error) throw r.error
             const log=r.stdout+r.stderr
@@ -80,6 +81,8 @@ function verifyCatalog() {
                 assert.ok(cfg.wasiPermissionsOK,p)
                 const b=fs.readFileSync(args[2])
                 assert.ok(WebAssembly.validate(b),p)
+                const imports=WebAssembly.Module.imports(new WebAssembly.Module(b))
+                assert.deepEqual(imports,['fd_write','fd_read','proc_exit','args_sizes_get','args_get'].map(name=>({module:'wasi_snapshot_preview1',name,kind:'function'})),p)
                 item.wasmSHA256=digest(b)
                 built++
                 Object.assign(item,entryResult(p,isTest))
@@ -289,6 +292,11 @@ function main(){
     const host=JSON.parse(run(['目标','示例/借墨','--json']))
     assert.equal(host.main.wasiPermissionsOK,false)
     assert.equal(host.tests.appContainerPermissionsOK,true)
+    assert.equal(host.tests.memoryBoxPermissionsOK,false)
+    const files=JSON.parse(run(['目标','示例/销售汇总.qm','--json']))
+    assert.equal(files.main.memoryBoxPermissionsOK,true)
+    assert.equal(files.main.wasiPermissionsOK,false)
+    assert(files.main.advice.some(line=>line.includes('--取回')))
     run(['网编','示例/借墨',file('不可用.wasm')],'E305')
     assert.ok(!fs.existsSync(file('不可用.wasm')))
     const read=material('读入.qm','输出（输入（））\n')

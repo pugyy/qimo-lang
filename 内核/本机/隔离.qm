@@ -110,7 +110,19 @@
     若 非 ok { 返回 0 }
     返回 编解(raw,1)
 }
-函数 箱运行(caps,raw,args,files,allow,ms,live,pipe,take) {
+# 接口重放用内联材料。只解释文件名和十六进制内容，不接收宿主路径。
+函数 箱内样本(files,work) {
+    令 i=2; 令 total=0
+    当 i<长(files) {
+        令 name=项(files,i); 令 hex=项(files,i+1)
+        total=total+长(hex)
+        若 total>2097152 或 非 平名(name) 或 长(name)>228 { 返回 0 }
+        若 非 写(拼路径(work,name),编解(hex,0)) { 返回 0 }
+        i=i+2
+    }
+    返回 1
+}
+函数 箱运行(caps,raw,args,files,allow,ms,live,pipe,take,inline) {
     令 home=箱位置(取(caps))
     若 非 home { 返回 败("无法取得 AppContainer 目录 [E305]") }
     令 work=拼路径(home,文("Work"))
@@ -122,6 +134,7 @@
         若 非 复制带入(项(files,i),work,址(left)) { 返回 败("带入文件不可用、同名或总量超过 16 MiB [E305]") }
         i=i+1
     }
+    若 inline 且 非 箱内样本(inline,work) { 返回 败("内联文件材料无效 [E305]") }
     令 line=参数串(exe,args)
     若 非 line { 返回 败("隔离参数不合法 [E305]") }
     令 s=数据(新文(0,240))
@@ -171,7 +184,14 @@
     }
     令 pipe=0
     若 长(opts)==4 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"管道") { pipe=1 }
-    令 take=0; 令 extra=0
+    令 take=0; 令 extra=0; 令 inline=0
+    若 长(opts)==4 且 长(项(opts,3))>=2 且 文串同(项(项(opts,3),0),"样本") {
+        inline=项(opts,3)
+        若 长(项(opts,1)) 或 长(inline)>18 或 (长(inline) & 1) { 返回 败("样本不得引用宿主文件 [E305]") }
+        take=项(inline,1)
+        若 非 平名(take) 或 长(take)>228 { 返回 败("样本需要一个普通输出文件 [E305]") }
+        extra=1
+    }
     若 长(opts)==4 且 长(项(opts,3))==2 且 文串同(项(项(opts,3),0),"取回") {
         take=项(项(opts,3),1)
         若 非 平名(take) 或 长(take)>228 { 返回 败("取回只允许单个普通文件名 [E305]") }
@@ -189,7 +209,7 @@
     令 caps=数据(新文(0,24))
     令 hr=派(系统(11,"CreateAppContainerProfile"),name,name,name,0,0,caps)
     若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
-    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take)
+    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take,inline)
     派(系统(12,"FreeSid"),取(caps))
     令 tries=0
     当 tries<8 {

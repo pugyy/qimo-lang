@@ -27,6 +27,11 @@ const server = http.createServer((req, res) => {
     }
     calls.push(mode + '/' + name)
     if (mode === 'redirect') return res.writeHead(302, {Location:'/follow/'+name}).end()
+    const times=calls.filter(v=>v===mode+'/'+name).length
+    if (mode === 'busy' && name==='index.json' && times < 3) return res.writeHead(times===1?502:503).end()
+    if (mode === 'unavailable') return res.writeHead(504).end()
+    if (mode === 'later') return res.writeHead(503, {'Retry-After':'60'}).end()
+    if (mode === 'forbidden') return res.writeHead(403).end()
     const raw = fs.readFileSync(file(name))
     const change = mode === 'rotate' && name === 'index.json' && calls.filter(v=>v==='rotate/index.json').length>1 || mode === 'index' && name === 'index.json' || mode === 'bad' && name === archive || mode === 'sig' && name === 'index.qsig'
     res.writeHead(200, {'Content-Type':'application/json'})
@@ -70,6 +75,12 @@ async function run() {
     const listing = await q('逛包',repo,'流式JSON',...trust)
     assert.match(listing,/流式JSON@1\.0\.1/)
     assert.equal(await q('逛包',remote,'流式JSON',...trust),listing)
+    assert.equal(await q('逛包',url+'/busy','流式JSON',...trust),listing)
+    assert.equal(calls.filter(v=>v==='busy/index.json').length,3)
+    for(const [mode,n] of [['unavailable',3],['later',1],['forbidden',1]]){
+        await fail('逛包',url+'/'+mode,...trust)
+        assert.equal(calls.filter(v=>v===mode+'/index.json').length,n,mode)
+    }
     const pin = sha(file('index.json'))
     await fail('逛包',remote,'--索引摘要','0'.repeat(64),...trust)
     assert.equal(await q('逛包',remote,'流式JSON',...trust,'--索引摘要',pin.toUpperCase()),listing)
@@ -82,6 +93,8 @@ async function run() {
     await fail('逛包',remote)
     assert.equal(calls.length,n,'无公钥仍发出请求')
     for(const bad of ['redirect','index','sig'])await fail('逛包',url+'/'+bad,...trust)
+    assert.equal(calls.filter(v=>v==='sig/index.qsig').length,1)
+    assert.equal(calls.filter(v=>v==='index/index.json').length,1)
     assert(!calls.some(s=>s.startsWith('follow/')),'跟随了重定向')
     const fake = tmp('改动.qpub')
     const key = JSON.parse(fs.readFileSync(pub))

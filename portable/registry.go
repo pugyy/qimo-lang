@@ -9,15 +9,18 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -139,24 +142,48 @@ func (r *repository) load(ctx context.Context, name string, limit int64) ([]byte
 	if r.local != nil {
 		return regular(r.local, name, limit)
 	}
+	for attempt := 0; ; attempt++ {
+		b, retry, err := r.get(ctx, name, limit)
+		if !retry || attempt == 2 || ctx.Err() != nil {
+			return b, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("读取 %s 超时 [E401] %w", name, ctx.Err())
+		case <-time.After([2]time.Duration{250 * time.Millisecond, time.Second}[attempt]):
+		}
+	}
+}
+
+func transientRead(err error) bool {
+	var n net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.As(err, &n) && n.Timeout()
+}
+
+// Retry an idempotent repository GET only. Data, signatures, TLS failures and
+// explicit server back-off requests are never converted into successful reads.
+func (r *repository) get(ctx context.Context, name string, limit int64) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", r.url+name, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("User-Agent", "Qimo/1.0.0")
 	res, err := r.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("下载 %s 失败 [E401] %w", name, err)
+		return nil, transientRead(err), fmt.Errorf("下载 %s 失败 [E401] %w", name, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK || res.ContentLength > limit {
-		return nil, fmt.Errorf("%s 的 HTTP 状态或长度不符 %d [E401]", name, res.StatusCode)
+		code := res.StatusCode
+		retry := (code == 502 || code == 503 || code == 504) && len(res.Header.Values("Retry-After")) == 0
+		return nil, retry, fmt.Errorf("%s 的 HTTP 状态或长度不符 %d [E401]", name, code)
 	}
 	buf, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || int64(len(buf)) > limit || !utf8.Valid(buf) {
-		return nil, fmt.Errorf("%s 需提供大小限制内的 UTF-8 文本 [E401]", name)
+		return nil, err != nil && transientRead(err), fmt.Errorf("%s 需提供大小限制内的 UTF-8 文本 [E401]", name)
 	}
-	return buf, nil
+	return buf, false, nil
 }
 
 func (r *repository) checkIndex(ctx context.Context) error {

@@ -20,7 +20,14 @@ function integer(key, fallback, low, high) {
     return n
 }
 const tool = path.resolve(value('--tool','qimo.exe'))
-const vm = value('--qvm',process.env.QIMO_QVM || '')
+const portable=argv.includes('--portable')
+const local=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','win32-x64':'windows-x64'})[process.platform+'-'+process.arch]
+if(!local || !portable && local!=='windows-x64')throw Error('随行工具请指定 --portable，原生开发工具需要 Windows x64')
+const runNative=!portable || local!=='windows-x64'
+const runWasi=!portable || local==='windows-x64'
+const report=value('--report','')
+const vm = value('--qvm',portable?'':process.env.QIMO_QVM || '')
+const targets=[...(vm?['QVM-1.1']:[]),...(runNative?[local]:[]),...(runWasi?['WASI']:[]),'BigInt']
 const seed = integer('--seed',20261227,1,0xffffffff)
 const count = integer('--count',1024,1,1000000)
 const start = integer('--start',0,0,1000000000)
@@ -115,26 +122,31 @@ let offset=start
 try {
     for (;offset<start+count;offset+=batch) {
         const samples=Array.from({length:Math.min(batch,start+count-offset)},(_,j)=>make(offset+j))
-        const qm=file('样本.qm'), wasm=file('样本.wasm'), exe=file('样本.exe')
+        const qm=file('样本.qm'), wasm=file('样本.wasm'), exe=file('样本'+offset+(local==='windows-x64'?'.exe':''))
         const input='单位 元\n'+samples.map(s=>s.body).join('')+samples.map(s=>s.call).join('')
         const expected=samples.map(s=>s.expected).join('\n')+'\n'
         for(const s of samples) programDigest.update(s.body).update(s.call)
         fs.writeFileSync(qm,input)
         if (vm) compare('QVM 1.1',run(path.resolve(vm),['运行',qm]),expected,offset)
-        run(tool,['构建',qm,exe])
-        compare('x64',run(exe,[]),expected,offset)
-        run(tool,['网编',qm,wasm])
-        compare('WASI',wasi(new WebAssembly.Module(fs.readFileSync(wasm))),expected,offset)
+        if (runNative) {
+            run(tool,portable?['原编',qm,exe,'--目标',local]:['构建',qm,exe])
+            compare(local,run(exe,[]),expected,offset)
+            fs.unlinkSync(exe)
+        }
+        if (runWasi) {
+            run(tool,['网编',qm,wasm])
+            compare('WASI',wasi(new WebAssembly.Module(fs.readFileSync(wasm))),expected,offset)
+            fs.unlinkSync(wasm)
+        }
         digest.update(expected)
-        fs.unlinkSync(exe)
-        fs.unlinkSync(wasm)
         if ((offset-start+batch)%(batch*50)===0) console.log('已核对',Math.min(count,offset-start+batch))
     }
     const hash = name=>createHash('sha256').update(fs.readFileSync(name)).digest('hex')
-    console.log(JSON.stringify({schema:'qimo/differential/1',seed,start,count,batch,tool:hash(tool),
-        qvm:vm?hash(path.resolve(vm)):null,targets:[...(vm?['QVM-1.1']:[]),'windows-x64','WASI','BigInt'],
-        sourceSHA256:programDigest.digest('hex'),resultSHA256:digest.digest('hex')}))
+    const proof={schema:'qimo/differential/1',seed,start,count,batch,tool:hash(tool),qvm:vm?hash(path.resolve(vm)):null,targets,
+        sourceSHA256:programDigest.digest('hex'),resultSHA256:digest.digest('hex')}
+    if(report)fs.writeFileSync(report,JSON.stringify(proof,null,2)+'\n',{flag:'wx'})
+    console.log(JSON.stringify(proof))
 } catch(e) {
-    console.error('重放当前批次 --seed '+seed+' --start '+offset+' --batch '+batch+' --count '+Math.min(start+count-offset,batch))
+    console.error('重放当前批次 '+(portable?'--portable ':'')+'--seed '+seed+' --start '+offset+' --batch '+batch+' --count '+Math.min(start+count-offset,batch))
     throw e
 } finally { fs.rmSync(temp,{force:true,recursive:true}) }
