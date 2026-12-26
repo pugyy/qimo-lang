@@ -303,7 +303,46 @@ function stableSort(){
     run(['运行',fail],'E110')
     console.log('通过  稳定比较排序 32771 项、嵌套快照、泛型、绑定、回调中止和类型拒绝')
 }
+function staticTools(){
+    const demo='示例/密封清单.qm'
+    for(const cmd of ['检查','权限','严查','资源检查']){
+        const r=JSON.parse(run([cmd,demo,'--json']))
+        assert.ok(r.ok && r.sources===1 && r.reachable===2)
+        assert.equal(r.permissions,'终端、密码服务')
+        assert.equal(r.testPermissions,'密码服务')
+        assert.match(r.details,/装封  密码服务/)
+        assert.equal(JSON.parse(run([cmd,demo,'--json','--json'],'E001')).diagnostics[0].code,'E001')
+    }
+    const s=JSON.parse(run(['--en','严查','docs/借书.qm','--json'],'E304')).diagnostics[0]
+    assert.equal(s.code,'E304')
+    assert.match(s.originalMessage,/终端/)
+    assert.match(s.message,/permission/)
+    const loose=material('资源/借用.qm','权限（文件）\n接 流 = 打开读流（“未打开”） 否则 错 { 终止（错） }\n关闭读流（流）\n')
+    assert.equal(JSON.parse(run(['检查',loose,'--json'])).permissions,'文件')
+    const r=JSON.parse(run(['资源检查',loose,'--en','--json'],'E302')).diagnostics[0]
+    assert.deepEqual([r.code,r.line,r.column],['E302',2,1])
+    assert.match(r.originalMessage,/使用块|使用 名/)
+    assert.equal(JSON.parse(run(['资源检查','示例/分块复制.qm','--json'])).permissions,'文件、终端')
+    const proof=JSON.parse(run(['体检','示例/分支证明.qm','--json']))
+    assert.ok(proof.已证===1 && proof.总计===1 && proof.条款[0].已证)
+    assert.match(run(['布局','示例/小书房']),/借期 3 行 4 格 枚举索引、枚举索引/)
+    const raw='函数 合（甲：整数，乙：整数） → 整数 {\n返回 甲+乙\n}\n'
+    const src=material('格式/原稿.qm',raw)
+    run(['格式',src,'--检查'],'E100')
+    const pretty=run(['格式',src])+'\n'
+    assert.match(pretty,/\n    返回 /)
+    const formatted=material('格式/规范稿.qm',pretty)
+    assert.match(run(['格式',formatted,'--检查']),/格式一致/)
+    assert.equal(fs.readFileSync(src,'utf8'),raw)
+    const req=material('要求.txt','教师借期 60 天，学生 30 天。')
+    const helper=run(['助写',req])
+    assert.match(helper,/教师借期 60 天/)
+    run(['助写',req,file('提示.md')])
+    assert.equal(fs.readFileSync(file('提示.md'),'utf8').replaceAll('\r\n','\n').trim(),helper)
+    console.log('通过  统一权限、严查、资源检查、证明、规则布局、格式和本地助写')
+}
 function main(){
+    staticTools()
     stableSort()
     diagnostics()
     pureTasks()

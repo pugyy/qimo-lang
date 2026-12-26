@@ -291,7 +291,7 @@ func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledM
 func (frontEnd compiler) compile(cmd string, src []byte, extra []string) ([]byte, error) {
 	var out bytes.Buffer
 	if e := run(frontEnd.ctx, frontEnd.rt, frontEnd.mod, append([]string{cmd}, extra...), bytes.NewReader(src), &out, os.Stderr, 32<<20); e != nil {
-		if (cmd == "工程/直接依赖" || cmd == "工程/检查" || cmd == "说明") && json.Valid(out.Bytes()) {
+		if (cmd == "工程/直接依赖" || checkCommand(strings.TrimPrefix(cmd, "工程/")) || cmd == "说明") && json.Valid(out.Bytes()) {
 			if _, w := os.Stdout.Write(out.Bytes()); w != nil {
 				return nil, w
 			}
@@ -430,7 +430,11 @@ func (frontEnd compiler) change(argv []string) error {
 
 // Pass diagnostic choices to both compiler phases. The host formats only errors
 // that occur before the compiler can read a project (e.g. a missing file).
-func (frontEnd compiler) check(argv []string) error {
+func checkCommand(cmd string) bool {
+	return cmd == "检查" || cmd == "权限" || cmd == "严查" || cmd == "资源检查"
+}
+
+func (frontEnd compiler) check(cmd string, argv []string) error {
 	var project string
 	var flags []string
 	var en, machine, invalid bool
@@ -451,7 +455,7 @@ func (frontEnd compiler) check(argv []string) error {
 	var input []byte
 	var err error
 	if project == "" || invalid {
-		err = fmt.Errorf("用法 qimo 检查 项目 [--en] [--json] [E001]")
+		err = fmt.Errorf("用法 qimo %s 项目 [--en] [--json] [E001]", cmd)
 	} else {
 		input, err = frontEnd.project(project, flags...)
 	}
@@ -492,7 +496,7 @@ func (frontEnd compiler) check(argv []string) error {
 		}
 		return fmt.Errorf("%s [%s]", original, code)
 	}
-	data, err := frontEnd.compile("工程/检查", input, flags)
+	data, err := frontEnd.compile("工程/"+cmd, input, flags)
 	if err != nil {
 		return err
 	}
@@ -502,10 +506,10 @@ func (frontEnd compiler) check(argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查 项目 [--en] [--json]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定] [--json]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
-	if len(argv) > 1 && argv[0] == "--en" && (argv[1] == "检查" || argv[1] == "说明") {
+	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明") {
 		argv = append(append([]string(nil), argv[1:]...), "--en")
 	}
 	cmd := argv[0]
@@ -560,8 +564,33 @@ func command(argv []string) error {
 	if cmd == "锁定" || cmd == "核包" {
 		return frontEnd.locks(argv)
 	}
-	if cmd == "检查" {
-		return frontEnd.check(argv[1:])
+	if checkCommand(cmd) {
+		return frontEnd.check(cmd, argv[1:])
+	}
+	if cmd == "格式" || cmd == "助写" {
+		if len(argv) < 2 || len(argv) > 3 || cmd == "格式" && (len(argv) == 3 && argv[2] != "--检查" || !strings.HasSuffix(argv[1], ".qm") && !strings.HasSuffix(argv[1], ".qmc")) {
+			return fmt.Errorf("用法 qimo 格式 文件.qm [--检查] 或 qimo 助写 需求.txt [新提示.md] [E001]")
+		}
+		text, err := readTextFile(argv[1], 8<<20)
+		if err != nil {
+			return err
+		}
+		out, err := frontEnd.compile(cmd, text, nil)
+		if err != nil {
+			return err
+		}
+		if len(argv) == 3 {
+			if cmd == "助写" {
+				return publishBox(argv[2], out)
+			}
+			if !bytes.Equal(text, out) {
+				return fmt.Errorf("%s 需要格式化 [E100]", argv[1])
+			}
+			fmt.Println("格式一致", argv[1])
+			return nil
+		}
+		_, err = os.Stdout.Write(out)
+		return err
 	}
 	if cmd == "变更" {
 		return frontEnd.change(argv)
@@ -602,13 +631,13 @@ func command(argv []string) error {
 				programArgs = programArgs[1:]
 			}
 			args = nil
-		case "测试", "判表", "契单":
+		case "测试", "判表", "契单", "布局":
 			if len(args) != 0 {
 				return fmt.Errorf("多余的参数 [E001]")
 			}
-		case "目标":
+		case "目标", "体检":
 			if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
-				return fmt.Errorf("用法 qimo 目标 项目 [--json] [E001]")
+				return fmt.Errorf("用法 qimo %s 项目 [--json] [E001]", cmd)
 			}
 		case "反推", "试判", "求变", "趋势", "生成测试":
 			if len(args) < 1 {

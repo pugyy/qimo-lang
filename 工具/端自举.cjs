@@ -84,6 +84,17 @@ try{
     const text=fs.readFileSync('示例/整单出借.qm','utf8')
     const item=JSON.stringify({main:'整单出借.qm',files:{'整单出借.qm':text},locks:{}})
     assert.equal(JSON.parse(execute(['检查','--json'],text)).ok,true)
+    for(const action of ['权限','严查','资源检查']){
+        const pass=JSON.parse(execute([action,'--json','--工程'],item))
+        assert.ok(pass.ok && pass.sources===1 && pass.permissions==='终端')
+    }
+    const loose='权限（文件）\n接 流 = 打开读流（“未打开”） 否则 错 { 终止（错） }\n关闭读流（流）\n'
+    execute(['资源检查'],loose,/E302/)
+    execute(['严查'],'输出（1）\n',/E304/)
+    const proof=JSON.parse(execute(['体检','--json'],fs.readFileSync('示例/分支证明.qm')))
+    assert.equal(proof.已证,1)
+    assert.match(execute(['布局'],fs.readFileSync('示例/小书房/借期.qm')).toString(),/借期 3 行 4 格/)
+    assert.match(execute(['格式'],'若 真 {\n输出（7）\n}\n').toString(),/\n    输出/)
     const app=execute(['编译','--目标','wasi','--工程'],item)
     assert.ok(WebAssembly.validate(app))
     execute(['编译','--目标','wasi'],'单位 天\n单位 册\n输出（1天+2册）\n',/E107/)
