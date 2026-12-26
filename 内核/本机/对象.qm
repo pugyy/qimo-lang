@@ -153,6 +153,8 @@
 函数 回收() {
     令 g=全局()
     令 before=取(g+16)
+    令 stamp=0
+    伴用(开剖析) { 若 取(g+968) { stamp=剖时() } }
     令 start=GetTickCount64()
     若 取(g+472) { 清(取(g+472),32768) }
     若 取(g+496) { 清(取(g+496),1024) }
@@ -207,6 +209,7 @@
     存(g+664,取(g+664)+elapsed)
     若 elapsed>取(g+672) { 存(g+672,elapsed) }
     存(g+680,before-live)
+    伴用(开剖析) { 若 stamp { 剖回收(取(g+968),stamp) } }
     返回 before-live
 }
 函数 安全点() {

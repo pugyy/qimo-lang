@@ -102,6 +102,74 @@ function packageChecks() {
     console.log('通过  官方目录验签、归档与源码、包测试门、依赖沙箱和拒绝变更')
 }
 
+function observation() {
+    const source=save('观测/样例.qm',`操作 计算（数：整数） → 整数 { 返回 数 + 1 }
+操作 令其回收（） → 整数 {
+    令 可变 累计 = 0
+    遍历 i 在 范围（0，9000） {
+        若 i % 300 == 0 { 令 已回收 = 主动回收（） }
+        累计 = 累计 + 计算（i）
+    }
+    返回 累计
+}
+接 写过 = 写诊断（“用户提示”） 否则 错 { 终止（错） }
+输出（令其回收（））
+测试 “测分流” {
+    接 标记 = 写诊断（“测到”） 否则 错 { 终止（错） }
+    断言 计算（9） == 10
+}
+`)
+    const file=temp('观测/调用.json'),prom=temp('观测/计数.prom'),info=temp('观测/覆盖.info')
+    const r=JSON.parse(q('剖析',source,'--追踪',file,'--指标',prom,'--明细','--json'))
+    assert.equal(r.stdout,'40504500\n')
+    assert.equal(r.stderr,'用户提示')
+    assert.equal(r.rows.find(x=>x.name==='计算').calls,9000)
+    assert.ok(r.gcCycles>=30 && r.maxGcNs>=0 && r.gcNs>=r.maxGcNs)
+    const {traceEvents,dropped}=JSON.parse(fs.readFileSync(file,'utf8'))
+    assert.equal(r.traceCaptured,8192)
+    assert.equal(traceEvents.length,r.traceCaptured)
+    assert.equal(dropped,r.traceDropped)
+    assert.equal(dropped+r.traceCaptured,r.gcCycles+r.rows.reduce((n,row)=>n+row.calls,0))
+    assert.ok(traceEvents.some(e=>e.cat==='qimo.gc'))
+    let t=0
+    for(const e of traceEvents){
+        assert.ok(e.ts>=t && e.dur>=0 && e.ts+e.dur<=r.elapsedNs/1000+0.001)
+        assert.ok(e.tid===1&&e.pid===1&&e.ph==='X'&&Number.isInteger(e.args.depth))
+        t=e.ts
+    }
+    const data=fs.readFileSync(prom,'utf8')
+    const gauges=Object.fromEntries(data.trim().split('\n').filter(line=>!line.startsWith('#')).map(line=>line.split(' ')))
+    assert.equal(Object.keys(gauges).length,9)
+    assert.equal(Number(gauges.qimo_trace_dropped),dropped)
+    assert.equal(Number(gauges.qimo_gc_cycles),r.gcCycles)
+    assert.equal(Number(gauges.qimo_gc_pause_seconds),r.gcNs/1e9)
+    assert.ok(data.endsWith('\n'))
+    const parallel=temp('观测/多线程.json')
+    const p=JSON.parse(q('剖析','示例/两路加工.qm','--测试','--明细','--追踪',parallel,'--json'))
+    const events=JSON.parse(fs.readFileSync(parallel,'utf8')).traceEvents
+    assert.ok(p.threads>1)
+    assert.equal(new Set(events.map(e=>e.tid)).size,p.threads)
+    assert.equal(p.traceDropped,0)
+    assert.ok(events.some(e=>e.name==='加工' && e.args.location.includes('两路加工.qm')))
+    const pure=JSON.parse(q('剖析',source,'--json'))
+    assert.equal(pure.traceCaptured+pure.traceDropped,0)
+    assert.ok(pure.gcCycles>=30)
+    const c=JSON.parse(q('覆盖',source,'--lcov',info,'--json'))
+    assert.ok(c.tests.log.includes('测到'))
+    const lcov=fs.readFileSync(info,'utf8')
+    assert.match(lcov,/TN:qimo\nSF:样例\.qm\nDA:1,1\nDA:3,0\n/)
+    assert.ok(lcov.endsWith('LF:6\nLH:1\nend_of_record\n'))
+    const existing=digest(info)
+    fail('E318','覆盖',source,'--lcov',info)
+    assert.equal(digest(info),existing)
+    fail('E319','剖析',source,'--追踪',info,'--指标',info)
+    const full=temp('观测/完整.info')
+    q('覆盖','示例/小书房','--全判表','--至少','100','--lcov',full)
+    assert.equal(fs.readFileSync(full,'utf8').match(/end_of_record/g).length,2)
+    console.log('通过  线程与回收时间线、追踪容量、指标换算、诊断分流、覆盖位置和 LCOV')
+}
+
+
 function behavior(){
     const original=save('行为/合同.qm','函数 复述（原：文本） → 文本 { 返回 原 }\n输出（复述（参数（）[0]））\n测试 “不改变内容” { 断言 复述（“a”） == “a” }\n')
     const cases=save('行为/样本.json',JSON.stringify([{name:'带空格',args:['书名 🙂']},{name:'原样传参',args:['--受信']}]))
@@ -521,6 +589,7 @@ async function main() {
     packages()
     packageChecks()
     behavior()
+    observation()
     defaultIsolation()
     debug()
     languageServer()
