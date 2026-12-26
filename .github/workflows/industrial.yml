@@ -23,9 +23,34 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP 'seed.zip'
           $target = Join-Path $env:RUNNER_TEMP 'seed'
           Invoke-WebRequest -Uri $uri -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '175f244f64314a46802d9316e2040f464a53891fe430b8350ebe89a6610675c0') {
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '1b968aea0814623ca2f1c9b23d5c3716492120d28864b635ecde5e17a36e957f') {
             throw '精简包与受信的种子包摘要不符'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $target
           $seed = Join-Path $target 'Qimo-1.0.0-Standalone/qimo.exe'
           .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress
+      - name: 同一发布标签下逐文件核对两个压缩包与检出内容
+        if: github.ref == 'refs/tags/v1.0.0'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'full.zip'
+          $target = Join-Path $env:RUNNER_TEMP 'full'
+          Invoke-WebRequest -Uri 'https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '9f133f50849e0387a3f58135193c96d323cc923302225f84cf96a9b83a74f0d6') {
+            throw '完整包摘要不符'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $target
+          $full = Join-Path $target 'Qimo-1.0.0'
+          $lite = Join-Path $env:RUNNER_TEMP 'seed/Qimo-1.0.0-Standalone'
+          foreach ($dir in @($full,$lite)) {
+            foreach ($file in Get-ChildItem -LiteralPath $dir -File -Recurse) {
+              $relative = [IO.Path]::GetRelativePath($dir,$file.FullName)
+              $ref = if ($relative -in 'qimo.exe','qmcc.exe','契墨工作台.exe') { $lite } else { $env:GITHUB_WORKSPACE }
+              $original = Join-Path $ref $relative
+              if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                throw "压缩包内文件与源码或种子不一致 $relative"
+              }
+            }
+          }
+          & "$full/工具/工业验收.ps1" -Full -RequireSameTool
