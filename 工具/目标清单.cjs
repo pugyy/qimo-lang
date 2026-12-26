@@ -8,6 +8,7 @@ assert(catalog && ['--write','--check'].includes(op),'用法 node 工具/目标�
 const report=JSON.parse(fs.readFileSync(catalog))
 assert.equal(report.schema,'qimo/platform/2')
 const commands={
+    '密封清单.qm':'',
     '分块复制.qm':'--带入 packages/index.qsig --取回 副本.bin 结果.bin -- index.qsig 副本.bin',
     '制印.qm':'--超时 100000 --取回 方印.ico 新印.ico -- 方印.ico',
     '寄单':'--带入 示例/寄单/订单.csv --取回 明细.csv 新明细.csv -- 订单.csv 明细.csv',
@@ -54,11 +55,11 @@ for(const r of report.rows){
         continue
     }
     assert.match(r.unavailable,/E305/)
-    if(Object.hasOwn(commands,name)&&(!test||name==='并行盘点.qm')){
+    if(Object.hasOwn(commands,name)&&(!test||name==='并行盘点.qm'||name==='密封清单.qm')){
         assert(r.memoryBoxPermissionsOK)
         const args=test?'--测试':commands[name]
         files.push('| '+link+' · '+entry+' | '+code(('qimo 沙箱 '+r.source+' '+args).trim())+' |')
-        pair[r.entry]='文件区'
+        pair[r.entry]='随行沙箱'
     }else{
         assert(routes[name],r.source+' '+entry+' 尚缺替代路径')
         const trust=r.appContainerPermissionsOK?'':' --受信'
@@ -73,12 +74,12 @@ line('# 一个项目可以在哪些地方运行？','',
     '这份清单来自 [逐入口编译和运行](../工具/跨平台验收.cjs)。'+names.size+' 份源码或项目共 '+report.rows.length+' 个入口，主程序和测试分开统计。','',
     '| 范围 | 入口数 | 验证方式 |','|---|---:|---|',
     '| 终端 | '+report.built+' | 对照 Windows 原生、WASI、Linux x64 和 macOS ARM64 的运行结果，包含预期失败 |',
-    '| 文件区 | '+files.length+' | 用三平台随行版和 Windows 原生版的 `沙箱` 输入数据并取回指定结果 |',
+    '| 随行沙箱 | '+files.length+' | 用三平台随行版和 Windows 原生版的 `沙箱` 核对文件读写或调用系统密码服务 |',
     '| Windows 原生 | '+desktop.length+' | 使用原生沙箱或在审查源码后显式授权。下面逐项列出拆分办法 |','',
     '终端目标需要参数、标准流和退出接口。带文件效果的程序可直接选择随行沙箱，不会因此获得普通 WASI 的文件权限。独立运行生成的 ELF、Mach-O 或 EXE 时，由操作系统决定权限。','',
     '运行 `qimo 目标 项目 --json` 查看自己的程序。`wasiPermissionsOK`、`memoryBoxPermissionsOK` 和 `appContainerPermissionsOK` 只表示能力集合通过，链接与运行还要核对具体操作、输入和配额。','',
-    '## 有文件效果时','',
-    '使用[隔离文件区](隔离文件.md)。在工具所在目录运行，按平台将命令开头换成 `./qimo` 或 `.\\qimo.exe`。取回前请确认目标文件名未被占用。','',
+    '## 需要隔离文件或密码服务时','',
+    '使用[隔离文件区](隔离文件.md)或[密码服务](密码服务.md)。在工具所在目录运行，按平台将命令开头换成 `./qimo` 或 `.\\qimo.exe`。取回前请确认目标文件名未被占用。','',
     '| 入口 | 可用命令 |','|---|---|',...files,'',
     '## 需要 Windows 原生能力时','',
     '以下命令只用于自己已审阅过的示例。`--受信` 按当前用户权限运行，可能出现窗口、网络请求或文件写入。表中替代做法用于把计算移到其他平台，涉及系统资源的验收仍要单独做。','',
@@ -91,4 +92,4 @@ line('', '清单由 [目标清单.cjs](../工具/目标清单.cjs) 读取 `catal
 const result=docs.join('\n')
 if(op==='--write')fs.writeFileSync(target,result)
 else assert.equal(fs.readFileSync(target,'utf8'),result,'目标清单与实际结果不一致')
-console.log('目标清单',report.built,'个终端入口',files.length,'个文件区入口',desktop.length,'个 Windows 原生入口')
+console.log('目标清单',report.built,'个终端入口',files.length,'个随行沙箱入口',desktop.length,'个 Windows 原生入口')

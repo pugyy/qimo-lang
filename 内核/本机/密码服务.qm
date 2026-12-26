@@ -1,0 +1,60 @@
+# 两种宿主共用参数约束、二进制格式和失败回执。无口令转换、可选模式或手填 nonce。
+函数 密码操作(op,a,b,c) {
+    若 op==300 {
+        令 n=还数(a)
+        若 n<1 或 n>1048576 { 返回 败("安全随机需要 1 至 1048576 字节") }
+        令 raw=新原串(0,n)
+        若 密码执行(op,0,0,0,raw) { 返回 成(raw) }
+        清(数据(raw),n)
+        返回 败("系统随机源不可用")
+    }
+    需(种(a)==9 且 种(b)==9 且 种(c)==9,"密码服务实参类型不符 [E510]")
+    若 长(a)!=32 { 返回 败("需要 32 字节的密钥") }
+    若 长(c)>1048576 { 返回 败("关联数据超过 1 MiB") }
+    令 size=长(b)
+    若 op==301 {
+        若 size>8388608 { 返回 败("明文超过 8 MiB") }
+        size=size+28
+    } 否则 {
+        若 size<28 或 size>8388636 { 返回 败("开封未通过认证") }
+        size=size-28
+    }
+    令 out=新原串(0,size)
+    若 密码执行(op,a,b,c,out) { 返回 成(out) }
+    若 size { 清(数据(out),size) }
+    若 op==302 { 返回 败("开封未通过认证") }
+    返回 败("密封失败")
+}
+# Windows x64 CNG。BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO 为 88 字节，单次调用完成。
+# 始终使用系统产生的 96 位 nonce 和完整 128 位标签。未通过认证的缓冲不交给调用者。
+函数 密码执行(op,key,src,aad,out) {
+    令 rand=系统(6,"BCryptGenRandom")
+    若 op==300 { 返回 派(rand,0,数据(out),长(out),2)==0 }
+    令 input=数据(src); 令 output=数据(out)
+    令 n=长(src); 令 nonce=output
+    令 process=系统(6,"BCryptEncrypt")
+    若 op==301 {
+        若 派(rand,0,nonce,12,2)!=0 { 返回 0 }
+        output=output+12
+    } 否则 {
+        n=n-28; nonce=input; input=input+12
+        process=系统(6,"BCryptDecrypt")
+    }
+    若 非 n { input=0; output=0 }
+    令 info=分配(88)
+    存(info,4294967384)
+    存(info+8,nonce); 存(info+16,12)
+    若 长(aad) { 存(info+24,数据(aad)); 存(info+32,长(aad)) }
+    存(info+40,nonce+12+n); 存(info+48,16)
+    令 alg=0; 令 handle=0; 令 done=0; 令 written=0
+    令 attr=宽(文("ChainingMode")); 令 gcm=宽(文("ChainingModeGCM"))
+    若 派(系统(6,"BCryptOpenAlgorithmProvider"),址(alg),宽(文("AES")),0,0)==0 {
+        若 派(系统(6,"BCryptSetProperty"),alg,attr,gcm,32,0)==0 且 派(系统(6,"BCryptGenerateSymmetricKey"),alg,址(handle),0,0,数据(key),32,0)==0 {
+            done=派(process,handle,input,n,info,0,0,output,n,址(written),0)==0 且 written==n
+            派(系统(6,"BCryptDestroyKey"),handle)
+        }
+        派(系统(6,"BCryptCloseAlgorithmProvider"),alg,0)
+    }
+    释放(info,88)
+    返回 done
+}

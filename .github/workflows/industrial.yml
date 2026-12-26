@@ -65,6 +65,9 @@ jobs:
       - name: 分块标准输入、二进制和大账单
         shell: pwsh
         run: node 工具/管道验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
+      - name: 核对系统密码服务、独立互通和权限拒绝
+        shell: pwsh
+        run: node 工具/密码验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
       - name: 核对隔离文件区的取回、撤销与任务序号
         shell: pwsh
         run: node 工具/文件区验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/box.json"
@@ -180,6 +183,7 @@ jobs:
           node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
           node 工具/接口验收.cjs "./out/$BINARY" out/review.json
           node 工具/管道验收.cjs "./out/$BINARY"
+          node 工具/密码验收.cjs "./out/$BINARY"
           node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
           node 工具/目标清单.cjs out/catalog.json --check

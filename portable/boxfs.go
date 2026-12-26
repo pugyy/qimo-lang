@@ -118,6 +118,9 @@ func (f *fileBox) transfer(mem memoryWindow, k, p, n, b, z, id int64) int64 {
 	if k == 0 {
 		return 1
 	}
+	if k >= 300 && k <= 302 {
+		return sealExchange(mem, k, p, n, b, z, id)
+	}
 	// An oversized chunk is a failed write. Do not allow committing a prefix.
 	if k == 211 && z > boxFileLimit {
 		f.stream(213, nil, 0, id)
