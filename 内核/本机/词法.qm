@@ -61,8 +61,18 @@
     搬(数据(r)+长(prefix)+1,数据(t),长(t))
     返回 r
 }
-函数 词错(prefix,col,msg) {
-    返回 二联(0,合(合(词处(prefix,col),文(" ")),文(msg)))
+# 词法器内部保存独立字段，词元行与词元页只在需要返回旧式回执时才拼出文字。
+函数 词错(col,code,msg) {
+    令 r=二联(数(col),文(code)); 加(r,文(msg)); 返回 r
+}
+函数 词错文(prefix,item) {
+    令 msg=合(项(item,2),合(文(" ["),合(项(item,1),文("]"))))
+    若 非 还数(项(item,0)) { 返回 msg }
+    返回 合(词处(prefix,还数(项(item,0))),合(文(" "),msg))
+}
+函数 页单错(line,col,msg) {
+    令 rows=列(); 令 err=词错(col,"E101",msg)
+    加(err,数(line)); 加(rows,err); 返回 二联(0,rows)
 }
 # 数字按 ASCII 扫描，遇到全角输入时归一化并保留原始字符列号。
 函数 数字符(p,e) {
@@ -154,8 +164,8 @@
                     令 count=0
                     val=词文(址(p),e,c,址(count))
                     若 非 val {
-                        若 count { 返回 词错(prefix,pos+count,"未知转义 [E101]") }
-                        返回 词错(prefix,pos,"字符串未闭合 [E101]")
+                        若 count { 返回 词错(pos+count,"E101","未知转义") }
+                        返回 词错(pos,"E101","字符串未闭合")
                     }
                     col=col+count
                 } 否则 {
@@ -177,7 +187,7 @@
                                 否则 { 若 symbol<128 { val=短文(址(symbol),1) } 否则 { val=短文(址(symbol),2) } }
                             }
                         } 否则 {
-                            若 非 词名(c,1) { 返回 词错(prefix,pos,"无效名称或非法字符 [E101]") }
+                            若 非 词名(c,1) { 返回 词错(pos,"E101","无效名称或非法字符") }
                             令 more=1
                             当 more 且 p<e {
                                 令 next=p
@@ -185,16 +195,16 @@
                                 若 词名(y,0) { p=next; col=col+1 }
                                 否则 { more=0 }
                             }
-                            若 col-pos>1024 { 返回 词错(prefix,pos,"标识符超过 1024 个码点 [E101]") }
+                            若 col-pos>1024 { 返回 词错(pos,"E101","标识符超过 1024 个码点") }
                             val=短文(start,p-start)
-                            若 长(val)==6 且 同串(数据(val),"末尾",6) { 返回 词错(prefix,pos,"内核保留字 末尾 [E100]") }
+                            若 长(val)==6 且 同串(数据(val),"末尾",6) { 返回 词错(pos,"E100","内核保留字 末尾") }
                         }
                     }
                 }
                 若 tokens { 加(tokens,短文(start,p-start)) }
                 加(t,val)
                 若 base { 加(a,数(base+pos)) } 否则 { 加(a,词处(prefix,pos)) }
-                若 长(t)-before>65536 { 返回 词错(prefix,pos,"单行超过 65536 个词 [E101]") }
+                若 长(t)-before>65536 { 返回 词错(pos,"E101","单行超过 65536 个词") }
             }
         }
     }
@@ -208,10 +218,13 @@
     若 keep { tokens=列() }
     令 p=数据(需文(v)); 令 e=p+长(v)
     令 t=列(); 令 a=列()
-    若 长(v)>8388608 { 返回 词错(prefix,1,"单行源码超过 8 MiB [E101]") }
-    若 串长(p)!=长(v) { 返回 词错(prefix,1,"源码含零字节 [E101]") }
-    令 err=扫词段(p,e,prefix,t,a,tokens,址(comment),0)
-    若 err { 返回 err }
+    令 err=0
+    若 长(v)>8388608 { err=词错(1,"E101","单行源码超过 8 MiB") }
+    否则 {
+        若 串长(p)!=长(v) { err=词错(1,"E101","源码含零字节") }
+        否则 { err=扫词段(p,e,prefix,t,a,tokens,址(comment),0) }
+    }
+    若 err { 返回 二联(0,词错文(prefix,err)) }
     令 i=0
     令 sentinel=短文("末尾",6)
     当 i<3 { 加(t,sentinel); 加(a,prefix); i=i+1 }
@@ -224,12 +237,12 @@
 }
 
 # 每词存一个整数位置。与逐行扫描一样保留空行、尾部分号和按码点计的列号。
-函数 扫整页(v,id) {
-    若 id<0 或 id>=32768 { 返回 败("文件编号应在 0 至 32767 之间 [E101]") }
+函数 读整页(v,id) {
+    若 id<0 或 id>=32768 { 返回 页单错(0,0,"文件编号应在 0 至 32767 之间") }
     令 p=数据(需文(v)); 令 e=p+长(v)
     若 e-p>=3 且 字节(p)==239 且 半字(p+1)==49083 { p=p+3 }
     令 t=列(); 令 a=列(); 令 empty=文("")
-    令 errs=缓冲(512); 令 n=0; 令 line=0; 令 checked=0
+    令 errs=列(); 令 n=0; 令 line=0; 令 checked=0
     当 p<e 且 n<24 {
         令 start=p; 令 nul=0
         当 p<e 且 字节(p)!=10 { 若 非 字节(p) { nul=1 }; p=p+1 }
@@ -240,15 +253,14 @@
         }
         line=line+1
         令 err=0
-        若 line>=16777216 { 返回 败("16777216:1:单个源文件的行数超过限制 [E101]") }
-        若 end-start>8388608 { err=词错(empty,1,"单行源码超过 8 MiB [E101]") }
+        若 line>=16777216 { 返回 页单错(16777216,1,"单个源文件的行数超过限制") }
+        若 end-start>8388608 { err=词错(1,"E101","单行源码超过 8 MiB") }
         否则 {
-            若 nul { err=词错(empty,1,"源码含零字节 [E101]") }
+            若 nul { err=词错(1,"E101","源码含零字节") }
             否则 { err=扫词段(start,end,empty,t,a,0,0,(id<<48) | (line<<24)) }
         }
         若 err {
-            若 n { errs=续字(errs,30) }
-            errs=续值(续字(续值(errs,数文(line)),58),项(err,1))
+            加(err,数(line)); 加(errs,err)
             n=n+1
         }
         若 n { 存(t+32,0); 存(a+32,0) }
@@ -263,6 +275,40 @@
     令 out=二联(t,a)
     存(out+48,文("词页 词 址"))
     返回 成(out)
+}
+函数 扫整页(v,id) {
+    令 result=读整页(v,id)
+    若 项(result,0) { 返回 result }
+    令 rows=项(result,1); 令 msg=缓冲(512); 令 i=0
+    当 i<长(rows) {
+        令 err=项(rows,i)
+        若 i { msg=续字(msg,30) }
+        msg=续值(msg,词错文(数文(还数(项(err,3))),err))
+        i=i+1
+    }
+    返回 二联(0,msg)
+}
+# 编译器入口直接发出结构化错误。即使文件名含换行、数字或分隔符也不能改变条数。
+函数 核对词页(v,id,file) {
+    令 result=读整页(v,id)
+    若 项(result,0) { 返回 项(result,0) }
+    令 rows=项(result,1); 令 i=0
+    令 g=全局(); 令 mode=取(g+488)
+    若 取(g+368) {
+        令 first=项(rows,0)
+        错(数据(词错文(词处(file,还数(项(first,3))),first)))
+    }
+    存(g+480,0)
+    若 非 取(g+376) { 终结任务(0,0) }
+    报错头(mode)
+    当 i<长(rows) {
+        令 item=项(rows,i)
+        若 i 且 mode>=2 { 报一段(",") }
+        报错字段(项(item,1),file,还数(项(item,3)),还数(项(item,0)),项(item,2))
+        i=i+1
+    }
+    若 mode>=2 { 报一段("]}\n") }
+    ExitProcess(1)
 }
 函数 取词位(v,keys) {
     令 r=列(); 令 i=0

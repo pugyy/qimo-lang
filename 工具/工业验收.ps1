@@ -31,7 +31,7 @@ function Test-LocalTool {
     }
     Write-Host "契墨 $($version.version) 自检 $($report.checks.Count) 项通过 $($version.toolSHA256)"
 }
-# 仅用于已公布摘要的旧种子。旧版的网端操作表缺少第 294、295 项，先让它铸造
+# 仅用于已公布摘要的旧种子。旧版的网端操作表缺少第 294 至 297 项，先让它铸造
 # 一次过渡工具。两组运行库均从 .qm 生成，绝不把仓库里的生成文件当作信任根。
 function New-QimoBridge([string]$Folder) {
     $source = Join-Path $Folder '内核'
@@ -51,7 +51,32 @@ function New-QimoBridge([string]$Folder) {
     Invoke-QimoCheck @('铸网',$native,"$source/网基.qm") | Write-Host
     $compiler = Join-Path $Folder 'qmcc.exe'
     $developer = Join-Path $Folder 'qimo.exe'
-    Invoke-QimoCheck @('构建',"$source/编译器.qm",$compiler) | Write-Host
+    # 旧种子只懂单参数终止。仅为第一代编译器适配报错出口，生成下一代前还原原文。
+    # 后续重建和独立解释器均直接使用同一份未经改写的源码。
+    $front = Join-Path $source '规则前端.qm'
+    $text = [IO.File]::ReadAllText($front)
+    $typed = '终止（编号，文件，行，列，说明）'
+    $legacy = '终止（文件 + “:” + 文本（行） + “:” + 文本（列） + “  ” + 说明 + “ [” + 编号 + “]”）'
+    if ($text.IndexOf($typed) -lt 0 -or $text.IndexOf($typed) -ne $text.LastIndexOf($typed)) {throw '旧种子的诊断适配位置不唯一'}
+    $restore = @{}
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $source -File -Filter '*.qm') {
+            if ($file.Name -in '基座.qm','网基.qm') {continue}
+            $raw = [IO.File]::ReadAllText($file.FullName)
+            if (!$raw.Contains('终止（')) {continue}
+            # 过渡编译器的报错简写。仅转换形如 终止（“E123”，…）的固定编号及明确的文件参数。
+            $s = $raw.Replace($typed,$legacy)
+            $s = $s.Replace('令 页 = 核词页（原文，编号，路径）','接 页 = 词元页（原文，编号） 否则 错 { 终止（错） }')
+            $s = $s -creplace '终止（“(E[0-9]{3})”，(路径|清单|锁径)，(?:行号|0)，0，','终止（“[$1] ” + $2 + “ ” + '
+            $s = $s -creplace '终止（“(E[0-9]{3})”，','终止（“[$1] ” + '
+            if ($s -ceq $raw) {continue}
+            $restore.Add($file.FullName,$raw)
+            [IO.File]::WriteAllText($file.FullName,$s)
+        }
+        Invoke-QimoCheck @('构建',"$source/编译器.qm",$compiler) | Write-Host
+    } finally {
+        foreach ($file in $restore.Keys) {[IO.File]::WriteAllText($file,$restore[$file])}
+    }
     & $compiler 铸具 "$source/开发器.qm" $developer
     if ($LASTEXITCODE -ne 0) {throw '过渡开发器构建失败'}
     return $developer
@@ -106,6 +131,10 @@ try {
     Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单接口.json') | Write-Host
     Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单行为.json','--行为') | Write-Host
     if ($Full -or $Stress) {
+        & node "$PSScriptRoot/文法核验.cjs"
+        if ($LASTEXITCODE -ne 0) {throw '规范文法与实际源码不一致'}
+        & node "$PSScriptRoot/更新参考.cjs" $Tool --check
+        if ($LASTEXITCODE -ne 0) {throw '公开接口或错误目录未同步'}
         $options = @($Tool,$work)
         if ($Stress) { $options += '--stress' }
         & node --no-warnings "$PSScriptRoot/集成回归.cjs" @options

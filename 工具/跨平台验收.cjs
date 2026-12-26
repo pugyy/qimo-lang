@@ -96,6 +96,22 @@ function verifyCatalog() {
 function diagnostics() {
     const chinese=JSON.parse(run(['说明','--json']))
     const english=JSON.parse(run(['说明','--en','--json']))
+    const catalog=JSON.parse(run(['说明','目录','--json']))
+    assert.equal(catalog.schema,'qimo/reference/1')
+    assert.deepEqual(catalog.items.map(x=>x.summary),JSON.parse(run(['说明','内置','--json'])))
+    assert.ok(catalog.items.length>=345 && new Set(catalog.items.map(x=>x.name)).size===catalog.items.length)
+    assert.match(catalog.items.find(x=>x.name==='核词页').summary,/24 条/)
+    assert.ok(!catalog.items.some(x=>x.name==='调试待令'))
+    // 受信入口在检查实参前拒绝。连工作台使用的内部接口也不能被普通工程调用。
+    const table=fs.readFileSync('内核/标准库.qm','utf8').split('函数 工具签名（')[1]
+    const hidden=[...table.matchAll(/若 名 == “([^”]+)” \{ 返回 “\d+;/gu)].map(m=>m[1])
+    assert.ok(hidden.length>=16 && hidden.includes('调试待令'))
+    for(const name of hidden){
+        const reserved=material('诊断/受信'+name+'.qm','接 就绪 = '+name+'（） 否则 错 { 终止（错） }\n')
+        const problem=JSON.parse(run(['检查',reserved,'--json'],'E305')).diagnostics[0]
+        assert.equal(problem.code,'E305',name)
+        assert.match(problem.message,/仅限受信工具/)
+    }
     const codes=xs=>xs.map(x=>x.code).sort()
     assert.deepEqual(codes(chinese),codes(english))
     assert.ok(english.length>=41 && new Set(codes(english)).size===english.length)
@@ -111,6 +127,19 @@ function diagnostics() {
     assert.equal(y.line,1)
     assert.equal(y.column,8)
     assert.equal(y.file,x.file)
+    // 错误说明是数据。输入中的分隔符、伪编号和冒号都不能改写结构化字段。
+    const crafted=material('诊断/词值.qm','令 书 = 1 “诱饵 [E305]\x1e换行 [E110]”\n')
+    const c=JSON.parse(run(['检查',crafted,'--en','--json'],'E100')).diagnostics
+    assert.equal(c.length,1)
+    assert.deepEqual([c[0].code,c[0].line,c[0].column],['E100',1,9])
+    assert.ok(c[0].originalMessage.includes('诱饵 [E305]\x1e换行 [E110]'))
+    const typed=material('诊断/结构.qm','诊断格式（2）\n终止（“E115”，“虚拟:7:8 被引用.qm”，21，17，“书名 [E305]” + 字符（30） + "断行\\n第二行 [E101]"）\n')
+    const d=JSON.parse(run(['运行',typed],'E115'))
+    assert.deepEqual(d,{schema:'qimo/check/1',ok:false,diagnostics:[{code:'E115',file:'虚拟:7:8 被引用.qm',
+        line:21,column:17,message:'书名 [E305]\x1e断行\n第二行 [E101]'}]})
+    const short=material('诊断/简单.qm','诊断格式（2）\n终止（“E205”，“本例:4:7 [E110]” + 字符（30） + “ [E302]”）\n')
+    assert.deepEqual(JSON.parse(run(['运行',short],'E205')).diagnostics,[
+        {code:'E205',file:'',line:0,column:0,message:'本例:4:7 [E110]\x1e [E302]'}])
     const missing=JSON.parse(run(['检查',file('诊断/无文件.qm'),'--json','--en'],'E402'))
     assert.equal(missing.diagnostics[0].code,'E402')
     const badImport=material('诊断/模块.qm','引入 “未提交.qm”\n')
@@ -123,6 +152,18 @@ function diagnostics() {
     const l=JSON.parse(run(['检查',lexical,'--en','--json'],'E101'))
     assert.equal(l.diagnostics[0].code,'E101')
     assert.equal(l.diagnostics[0].line,1)
+    const many=material('诊断/多处.qm','输出（“未闭合）\r\n末尾\n\n    "\\k"\n'+'“\n'.repeat(30))
+    const errors=JSON.parse(run(['检查',many,'--en','--json'],'E101')).diagnostics
+    assert.equal(errors.length,24)
+    assert.deepEqual(errors.slice(0,3).map(x=>[x.code,x.line,x.column]),[['E101',1,4],['E100',2,1],['E101',4,6]])
+    assert.equal(errors[23].line,25)
+    assert.ok(errors.every(x=>x.file.endsWith('多处.qm')&&x.originalMessage&&x.message!==x.originalMessage))
+    const multi=material('诊断/多行.qm','诊断格式（2）\n核词页（"输出（“未闭合）\\n末尾\\n"，3，“虚拟:3:9 [E110]” + 字符（30） + "原\\n文.qm"）')
+    const records=JSON.parse(run(['运行',multi],'E101')).diagnostics
+    assert.deepEqual(records.map(x=>[x.code,x.line,x.column]),[['E101',1,4],['E100',2,1]])
+    assert.ok(records.every(x=>x.file==='虚拟:3:9 [E110]\x1e原\n文.qm'))
+    const legacy=material('诊断/回执.qm','接 页 = 词元页（"输出（“未闭合）\\n末尾\\n"，0） 否则 错 { 输出（JSON（错））; 退出程序（0） }\n终止（“意外成功”）\n')
+    assert.equal(JSON.parse(run(['运行',legacy])),'1:4 字符串未闭合 [E101]\x1e2:1 内核保留字 末尾 [E100]')
     console.log('中英文错误编号、原文、位置、权限分析和路径诊断一致')
 }
 

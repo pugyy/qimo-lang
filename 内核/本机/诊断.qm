@@ -36,12 +36,26 @@
         code=新文(e-5,4); e=e-6
         当 e>s 且 字节(e-1)==32 { e=e-1 }
     }
+    返回 报错字段(code,file,line,col,新文(s,e-s))
+}
+函数 报错字段(code,file,line,col,original) {
     令 g=全局(); 令 catalog=取(g+984)
-    令 original=新文(s,e-s); 令 msg=original
+    令 msg=original
     若 catalog {
         令 at=取(键(catalog,code))
         若 非 at { at=取(键(catalog,文("E000"))) }
         若 at { msg=项(catalog,at) }
+    }
+    若 取(g+488)<2 且 非 catalog {
+        发(-12,"契墨  ",8)
+        若 长(file) {
+            报一词(file)
+            若 line { 发(-12,":",1); 报一词(数文(line)) }
+            若 col { 发(-12,":",1); 报一词(数文(col)) }
+            发(-12,"  ",2)
+        }
+        报一词(msg); 发(-12," [",2); 报一词(code); 发(-12,"]\n",2)
+        返回 0
     }
     若 取(g+488)==1 {
         若 长(file) {
@@ -60,11 +74,41 @@
     若 catalog { 报一段(",\"originalMessage\":"); 报一值(引号(original)) }
     报一段("}")
 }
+# 具有编号和坐标的显式错误直接使用结构化字段。仅旧式消息与批量词法错误走报错项。
+函数 报错头(mode) {
+    若 mode==3 { 报一段("{\"schema\":\"qimo/audit/1\",\"ok\":false,\"diagnostics\":[") }
+    若 mode==2 { 报一段("{\"schema\":\"qimo/check/1\",\"ok\":false,\"diagnostics\":[") }
+}
+函数 定位终止(args) {
+    令 code=需文(项(args,0)); 令 file=文(""); 令 line=0; 令 col=0
+    令 msg=需文(项(args,长(args)-1)); 令 p=数据(code)
+    若 长(args)==5 {
+        file=需文(项(args,1)); line=还数(项(args,2)); col=还数(项(args,3))
+    }
+    需(长(code)==4 且 字节(p)==69 且 十进(字节(p+1)) 且 十进(字节(p+2)) 且 十进(字节(p+3)),"诊断编号需要 E 和三位数字 [E110]")
+    需(line>=0 且 line<=2147483647 且 col>=0 且 col<=2147483647,"诊断行列超出范围 [E110]")
+    令 g=全局(); 令 mode=取(g+488)
+    若 取(g+368) {
+        令 s=合(合(msg,文(" [")),合(code,文("]")))
+        若 长(file) {
+            令 loc=合(合(file,文(":")),合(数文(line),文(":")))
+            s=合(合(loc,数文(col)),合(文("  "),s))
+        }
+        错(数据(s))
+    }
+    存(g+480,0)
+    若 非 取(g+376) { 终结任务(0,0) }
+    报错头(mode)
+    报错字段(code,file,line,col,msg)
+    若 mode>=2 { 报一段("]}\n") }
+    ExitProcess(1)
+}
+
+
 函数 报错单(s) {
     令 i=0; 令 l=0; 令 n=串长(s)
     令 mode=取(全局()+488)
-    若 mode==3 { 报一段("{\"schema\":\"qimo/audit/1\",\"ok\":false,\"diagnostics\":[") }
-    若 mode==2 { 报一段("{\"schema\":\"qimo/check/1\",\"ok\":false,\"diagnostics\":[") }
+    报错头(mode)
     当 i<=n {
         若 i==n 或 字节(s+i)==30 {
             若 l>0 且 mode>=2 { 报一段(",") }

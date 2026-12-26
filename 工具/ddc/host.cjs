@@ -121,7 +121,7 @@ function host(files,args,out){
     const type=name=>files.has(pathOf(name))?'文件':['C:/seed','C:/seed/本机'].includes(pathOf(name))?'目录':'不存在'
     const fn=Object.assign(Object.create(null),{
         参数:()=>args,诊断格式:()=>{},主动回收:()=>{},并行度:()=>1n,
-        终止:err,输出:(...xs)=>console.log(...xs.map(String)),
+        终止:(code,file,line,col,msg)=>err(file===undefined?code:msg===undefined?file+' ['+code+']':file+':'+line+':'+col+' '+msg+' ['+code+']'),输出:(...xs)=>console.log(...xs.map(String)),
         绝对路径:pathOf,合并路径:(a,b)=>pathOf(path.join(a,b)),文件种类:type,存在:name=>type(name)!=='不存在',
         路径文件:s=>s.slice(Math.max(s.lastIndexOf('/'),s.lastIndexOf('\\'))+1),
         路径目录:s=>s.slice(0,Math.max(s.lastIndexOf('/'),s.lastIndexOf('\\'))+1),
@@ -132,7 +132,7 @@ function host(files,args,out){
             files.set(out,bytes(s))
         },
         码点:c=>BigInt(c.codePointAt(0)),字符:n=>String.fromCodePoint(Number(n)),
-        词页:(词,址)=>({词:share(词),址:share(址)}),词元页:(text,id)=>attempt(()=>lexer.scan(text,id)),
+        词页:(词,址)=>({词:share(词),址:share(址)}),词元页:(text,id)=>attempt(()=>lexer.scan(text,id)),核词页:(text,id,file)=>lexer.scan(text,id),
         词元行:(s,p)=>attempt(()=>lexer.single(s,p)),闭合位:lexer.close,核括号:lexer.validate,
         命中词:(list,set)=>{const result=[];for(let i=0;i<list.length;i++)if(set.has(list[i]))result.push(BigInt(i));return result},
         词序:(s,t)=>BigInt(s.split(' ').indexOf(t)),
