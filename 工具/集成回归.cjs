@@ -27,6 +27,45 @@ function run(exe, args, input = '', reject = '') {
 const q = (...args) => run(tool, args)
 const fail = (code, ...args) => run(tool, args, '', code)
 
+function constantRemainder() {
+    const div = new Set([3n, 5n, 7n, 9n, 11n, 13n, 19n, 53n, 97n, 100n, 12289n, 999999937n])
+    for (let n=1n; n<=31n; n++)
+        for (const d of [(1n<<n)-1n, 1n<<n, (1n<<n)+1n]) if (d < 1n<<31n) div.add(d)
+    let state = 15773n
+    const next = () => state = BigInt.asUintN(64, state*6364136223846793005n+1442695040888963407n)
+    for (let i=0; i<28; i++) div.add(1n+(next()>>33n)%2147483647n)
+    const min = -(1n<<63n), max = (1n<<63n)-1n
+    const base = [min, min+1n, min+2n, min/2n, -1n, 0n, 1n, max/2n, max-2n, max-1n, max]
+    for (let i=0; i<235; i++) base.push(BigInt.asIntN(64, next()))
+    let count = 0, source = '权限（终端）\n', checks = ''
+    // 除数必须是常量，覆盖寄存器循环里的高积和符号校正，并分别验证从零递增的索引。
+    for (const d of div) {
+        const xs = new Set(base)
+        for (const q of [min/d, -2n, -1n, 1n, 2n, max/d])
+            for (const x of [q*d-1n,q*d,q*d+1n]) if (x>=min && x<=max) xs.add(x)
+        const input = [...xs], expected = input.map(v=>v%d)
+        const sum = input.reduce((s,_,i)=>s+BigInt(i)%d,0n)
+        source += `函数 验${d}（） → 布尔 {
+    令 原 = [${input.join('，')}]
+    令 参照 = [${expected.join('，')}]
+    令 可变 错 = 0
+    令 可变 和 = 0
+    遍历 序 在 范围（0，长度（原）） {
+        若 原[序] % ${d} != 参照[序] { 错 = 错 + 1 }
+        和 = 和 + 序 % ${d}
+    }
+    返回 错 == 0 且 和 == ${sum}
+}
+`
+        checks += `断言 验${d}（）\n`
+        count += input.length
+    }
+    const file = save('常量取余.qm',source + checks + '输出（“完成”）\n')
+    assert.equal(q('运行',file),'完成')
+    console.log('通过  常量取余',div.size,'个除数',count,'个有符号输入及相同数量的非负索引')
+}
+
+
 function packages() {
     const repo = temp('仓库')
     const graph = temp('原/包/依赖.lock')
@@ -809,6 +848,7 @@ async function main() {
     await adapter()
     targets()
     differential()
+    constantRemainder()
     delivery()
     await incremental(3,true)
     await incremental(mode === '--stress' ? 1000 : 20)
