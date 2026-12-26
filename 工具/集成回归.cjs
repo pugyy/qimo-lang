@@ -3,7 +3,6 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { pathToFileURL } = require('node:url')
 const { spawnSync, spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const { createHash } = require('node:crypto')
@@ -477,136 +476,6 @@ function debug() {
     console.log('通过  断点消歧、局部变量与调用栈')
 }
 
-function languageServer() {
-    const frames = []
-    const send = (method, params, id) => {
-        const raw = JSON.stringify({jsonrpc:'2.0', method, params, id})
-        frames.push('Content-Length: ' + Buffer.byteLength(raw) + '\r\n\r\n' + raw)
-    }
-    const uri = pathToFileURL(temp('编辑文稿.qm')).href
-    const text = '函数 求值（） → 整数 {\r\n    令 词 = “🙂}” # {\r\n    返回 2\r\n}\r\n'
-    const change = (version, contentChanges) => send('textDocument/didChange', {textDocument:{uri, version}, contentChanges})
-    const edit = (line, from, to, text) => ({range:{start:{line,character:from},end:{line,character:to}},text})
-    send('initialize', {capabilities:{}}, 1)
-    send('initialized', {})
-    send('textDocument/didOpen', {textDocument:{uri, languageId:'qimo',version:1,text}})
-    const other = pathToFileURL(temp('第二份文稿.qm')).href
-    send('textDocument/didOpen', {textDocument:{uri:other, languageId:'qimo',version:11,text:text.replace('求值','求和')}})
-    send('workspace/symbol', {query:'求'}, 2)
-    send('textDocument/didClose',{textDocument:{uri:other}})
-    send('textDocument/foldingRange', {textDocument:{uri}}, 3)
-    const at = text.split('\r\n')[1].indexOf('🙂')
-    change(2,[edit(1,at+1,at+1,'a')])
-    change(3,[{text},edit(1,at,at+2,'字'),edit(0,3,5,'新名')])
-    send('workspace/symbol',{query:'新名'},4)
-    change(4,[edit(22,0,0,'#')])
-    change(5,[{text:'函数 错行（） → 整数 { 返回 丢失 }'}])
-    send('workspace/symbol',{query:'新名'},5)
-    change(6,[{text}])
-    send('textDocument/didClose',{textDocument:{uri}})
-    send('workspace/symbol',{query:''},6)
-    send('shutdown',{},7)
-    send('exit',{})
-    const r = spawnSync(tool, ['语言服务','--en'], {input:frames.join(''), timeout:30000,windowsHide:true})
-    assert.equal(r.status,0,String(r.stderr))
-    let data = r.stdout
-    const replies = new Map(), diagnostics = new Map()
-    while (data.length) {
-        const end = data.indexOf('\r\n\r\n')
-        assert.ok(end > 0)
-        const n = Number(data.subarray(0,end).toString().match(/Content-Length:\s*(\d+)/i)[1])
-        const msg = JSON.parse(data.subarray(end+4,end+4+n))
-        data = data.subarray(end+4+n)
-        assert.ok(!msg.error,JSON.stringify(msg))
-        if ('id' in msg) replies.set(msg.id,msg.result)
-        else if (msg.method === 'textDocument/publishDiagnostics') diagnostics.set(msg.params.version,msg.params.diagnostics)
-    }
-    for (const version of [2,4]) {
-        assert.equal(diagnostics.get(version)[0].code, 'E321')
-        assert.match(diagnostics.get(version)[0].message,/Language service protocol error/)
-    }
-    assert.equal(diagnostics.get(5)[0].code,'E107')
-    assert.match(diagnostics.get(5)[0].message,/Type, binding or argument mismatch/)
-    for (const version of [1,3,6]) assert.deepEqual(diagnostics.get(version),[])
-    for (const version of [2,4,5]) assert.ok(diagnostics.get(version)?.length, '应当报告错误的版本 ' + version)
-    assert.ok(replies.get(1).capabilities.workspaceSymbolProvider)
-    assert.deepEqual(replies.get(2).map(item => item.name).sort(), ['求值','求和'].sort())
-    assert.equal(replies.get(2).find(item => item.name === '求和').location.uri,other)
-    assert.deepEqual(replies.get(3),[{startLine:0,endLine:2}])
-    assert.equal(replies.get(4)[0].name,'新名')
-    assert.deepEqual(replies.get(5),[])
-    assert.deepEqual(replies.get(6),[])
-    assert.equal(replies.get(7),null)
-    console.log('通过  语言服务、UTF-16、CRLF、折叠、符号与错误恢复')
-}
-
-function workspaceService() {
-    const frames = []
-    const send = (method, params, id) => {
-        const raw = JSON.stringify({jsonrpc:'2.0', method, params, id})
-        frames.push('Content-Length: ' + Buffer.byteLength(raw) + '\r\n\r\n' + raw)
-    }
-    const asURI = f => pathToFileURL(temp(f)).href
-    const src = '函数 扣除（数：整数） → 整数 { 返回 数-1 }\r\n函数 已有（） → 整数 { 返回 扣除（1） }\r\n'
-    const client = '引入 “运算.qm” 为 甲\r\n输出（“🙂扣除” + 文本（甲.扣除（10））） # 扣除\r\n'
-    save('甲项目/运算.qm',src.replaceAll('扣除','之前'))
-    save('甲项目/调用.qm',client)
-    save('乙项目/运算.qm',src+'函数 乙项目独有（） → 整数 { 返回 0 }\n')
-    const a = {name:'甲项目',uri:asURI('甲项目')}, b = {name:'乙项目',uri:asURI('乙项目')}
-    const uri = asURI('甲项目/运算.qm')
-    const caller = asURI('甲项目/调用.qm')
-    const at = {textDocument:{uri}, position:{line:0,character:3}}
-    send('initialize', {capabilities:{},workspaceFolders:[a]},1)
-    send('initialized',{})
-    send('textDocument/didOpen',{textDocument:{uri,languageId:'qimo',version:1,text:src}})
-    send('workspace/symbol',{query:'之前'},2)
-    send('workspace/didChangeWorkspaceFolders',{event:{added:[b],removed:[]}})
-    send('workspace/symbol',{query:'扣除'},3)
-    send('workspace/symbol',{query:'乙项目独有'},4)
-    send('textDocument/prepareRename',at,5)
-    send('textDocument/rename',{...at,newName:'减少'},6)
-    send('textDocument/rename',{...at,newName:'已有'},7)
-    send('textDocument/rename',{...at,newName:'新名 ）'},8)
-    send('workspace/didChangeWorkspaceFolders',{event:{added:[],removed:[b]}})
-    send('workspace/symbol',{query:'乙项目独有'},9)
-    const change = (version, contentChanges) => send('textDocument/didChange', {textDocument:{uri,version},contentChanges})
-    change(2,[{range:{start:{line:8,character:1},end:{line:8,character:2}},text:' '}])
-    change(3,[{range:{start:{line:0,character:0},end:{line:0,character:0}},text:' '}])
-    send('textDocument/rename',{...at,newName:'减少'},10)
-    change(4,[{text:src}])
-    send('textDocument/prepareRename',at,11)
-    send('shutdown',{},12)
-    send('exit',{})
-    const r = spawnSync(tool, ['语言服务'], {input:frames.join(''), timeout:30000, windowsHide:true})
-    assert.equal(r.status,0,String(r.stderr))
-    let data = r.stdout
-    const replies = new Map()
-    while (data.length) {
-        const end = data.indexOf('\r\n\r\n')
-        assert.ok(end > 0)
-        const n = Number(data.subarray(0,end).toString().match(/Content-Length:\s*(\d+)/i)[1])
-        const msg = JSON.parse(data.subarray(end+4,end+4+n))
-        data = data.subarray(end+4+n)
-        if ('id' in msg) replies.set(msg.id,msg.error || msg.result)
-    }
-    assert.equal(replies.get(1).capabilities.textDocumentSync.change,2)
-    assert.deepEqual(replies.get(2),[])
-    assert.equal(replies.get(3).length,2)
-    assert.equal(replies.get(4)[0].location.uri,asURI('乙项目/运算.qm'))
-    const decl = {start:{line:0,character:3},end:{line:0,character:5}}
-    assert.deepEqual(replies.get(5),decl)
-    const edits = replies.get(6).changes
-    assert.deepEqual(Object.keys(edits).sort(),[uri,caller].sort())
-    assert.equal(edits[uri].length,2)
-    const i = client.split('\r\n')[1].lastIndexOf('扣除（')
-    assert.deepEqual(edits[caller],[{range:{start:{line:1,character:i},end:{line:1,character:i+2}},newText:'减少'}])
-    for (const id of [7,8]) assert.equal(replies.get(id).code,-32602)
-    assert.deepEqual(replies.get(9),[])
-    assert.equal(replies.get(10).code,-32801)
-    assert.deepEqual(replies.get(11),decl)
-    assert.equal(fs.readFileSync(temp('甲项目/调用.qm'),'utf8'),client)
-    console.log('通过  增量同步、多根工作区、跨模块重命名、冲突拒绝与失步恢复')
-}
 
 async function adapter(trusted = false) {
     const program = path.resolve('docs/借书.qm')
@@ -843,8 +712,7 @@ async function main() {
     taskBudgets()
     defaultIsolation()
     debug()
-    languageServer()
-    workspaceService()
+    require('./服务验收.cjs')(tool)
     await adapter()
     targets()
     differential()

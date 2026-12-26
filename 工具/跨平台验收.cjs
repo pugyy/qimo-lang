@@ -487,6 +487,8 @@ function main(){
     }
     console.log(version.target,version.version,version.isolation||'Windows 原生')
     assert.equal(version.version,'1.0.0')
+    assert.equal(version.build,'20261227')
+    assert.deepEqual(JSON.parse(run(['判表','docs/借期.qm'])),[{名:'借期',参数:['身份','类别'],可得:['7天','30天','60天']}])
     assert.ok(run(['自检']).includes('通过'))
     assert.equal(run(['运行','docs/借书.qm']),'7册')
     assert.equal(run(['运行','示例/小书房']),'在架 7册\n教师借普通书 60天 教学备课')

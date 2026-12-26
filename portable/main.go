@@ -85,19 +85,28 @@ func (frontEnd compiler) project(arg string, flags ...string) ([]byte, error) {
 }
 
 func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...string) ([]byte, error) {
+	return frontEnd.readSources(arg, mode, machine, nil, frontEnd.compile, flags...)
+}
+
+type compileSource func(string, []byte, []string) ([]byte, error)
+
+// The LSP host supplies in-memory UTF-8 overlays and captures all compiler output.
+// Resolve imports and package locks in the same order as command-line builds.
+func (frontEnd compiler) readSources(arg, mode string, machine bool, overlay map[string]string, call compileSource, flags ...string) ([]byte, error) {
 	abs, e := filepath.Abs(arg)
 	if e != nil {
 		return nil, e
 	}
 	entry, e := os.Lstat(abs)
-	if e != nil {
+	_, open := overlay[editorKey(abs)]
+	if e != nil && (!open || !errors.Is(e, fs.ErrNotExist)) {
 		return nil, e
 	}
-	if entry.Mode()&os.ModeSymlink != 0 {
+	if entry != nil && entry.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("入口不得为链接 [E402]")
 	}
 	folder, main := abs, ""
-	if !entry.IsDir() {
+	if entry == nil || !entry.IsDir() {
 		folder = filepath.Dir(abs)
 		if filepath.Base(abs) != "契墨.json" {
 			main = filepath.Base(abs)
@@ -129,7 +138,18 @@ func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...st
 	if !fs.ValidPath(main) || strings.ContainsAny(main, "\\:") || !strings.HasSuffix(main, ".qm") {
 		return nil, fmt.Errorf("无效的工程入口 [E402]")
 	}
-	code, e := regular(root, main, 4<<20)
+	read := func(name string, limit int64) ([]byte, error) {
+		if overlay != nil && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00") {
+			if text, ok := overlay[editorKey(filepath.Join(folder, filepath.FromSlash(name)))]; ok {
+				if int64(len(text)) > limit {
+					return nil, fmt.Errorf("%s 源码过大 [E402]", name)
+				}
+				return []byte(text), nil
+			}
+		}
+		return regular(root, name, limit)
+	}
+	code, e := read(main, 4<<20)
 	if e != nil {
 		return nil, e
 	}
@@ -150,7 +170,7 @@ func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...st
 		if e != nil {
 			return nil, e
 		}
-		b, e := frontEnd.compile("工程/直接依赖", input, flags)
+		b, e := call("工程/直接依赖", input, flags)
 		if e != nil {
 			return nil, e
 		}
@@ -169,7 +189,7 @@ func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...st
 			if strings.HasPrefix(name, "包/") {
 				needLocks = true
 			}
-			text, e := regular(root, name, (4<<20)-int64(total))
+			text, e := read(name, (4<<20)-int64(total))
 			if e != nil {
 				return nil, fmt.Errorf("读取依赖 %s %w [E402]", name, e)
 			}
@@ -544,10 +564,10 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 
 func command(argv []string) error {
 	if len(argv) == 0 || argv[0] == "帮助" || argv[0] == "--help" {
-		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定|--禁止改值|--禁止变化] [--报告 新文件] [--json|--样本]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
+		fmt.Print("契墨 Qimo V1.0.0 · 随行版\nqimo 检查|权限|严查|资源检查 项目 [--en] [--json]\nqimo 语言服务 [--en]\nqimo 体检 项目 [--json]  ·  qimo 布局 项目\nqimo 格式 文件.qm [--检查]  ·  qimo 助写 需求.txt [新提示.md]\nqimo 运行 项目 [-- 参数...]\nqimo 测试 项目\nqimo 沙箱 项目 [--带入 文件]... [--取回 内存文件名 新文件] [--超时 毫秒] [--测试] [-- 参数...]\nqimo 网编 项目 新文件.wasm [--测试]\nqimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试]\nqimo 目标 项目 [--json]\nqimo 守约|严守 项目 约定.qmc\nqimo 契单 项目\nqimo 接口快照 项目 新快照.json [--行为 [样本.json]]\nqimo 兼容 项目 快照.json [--行为 [原项目]]\nqimo 变更 原项目 新项目 规则 [--明细 CSV] [--严约 约定] [--限改 约定|--禁止改值|--禁止变化] [--报告 新文件] [--json|--样本]\nqimo 判表|反推|试判|求变|趋势|生成测试 项目 [表名 参数...]\nqimo 逛包 仓库 [关键词] [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 验库 仓库 [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 取包 项目 仓库 名@版本... [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 复装 项目 仓库 依赖.lock [--公钥 文件.qpub] [--索引摘要 SHA256]\nqimo 锁定|核包 项目 [--json]\nqimo 说明 [词条] [--en] [--json]  ·  qimo 自检  ·  qimo 版本 --json\n运行和测试使用隔离的 WASI 接口。原编成品是独立程序。窗口和 SQLite 应用请在 Windows 原生版构建。\n")
 		return nil
 	}
-	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明") {
+	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明" || argv[1] == "语言服务") {
 		argv = append(append([]string(nil), argv[1:]...), "--en")
 	}
 	cmd := argv[0]
@@ -556,7 +576,7 @@ func command(argv []string) error {
 			return fmt.Errorf("用法 qimo 版本 [--json] [E001]")
 		}
 		if len(argv) == 2 && argv[1] == "--json" {
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/portable/1", "version": "1.0.0", "target": runtime.GOOS + "-" + runtime.GOARCH, "compilerSHA256": fmt.Sprintf("%x", sha256.Sum256(front)), "execution": "WASI Preview 1", "isolation": isolation()})
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/portable/1", "version": "1.0.0", "build": "20261227", "target": runtime.GOOS + "-" + runtime.GOARCH, "compilerSHA256": fmt.Sprintf("%x", sha256.Sum256(front)), "execution": "WASI Preview 1", "isolation": isolation()})
 		}
 		fmt.Println("契墨 Qimo 1.0.0", runtime.GOOS, runtime.GOARCH, "· WASI")
 		return nil
@@ -578,6 +598,14 @@ func command(argv []string) error {
 	}
 	defer compiled.Close(ctx)
 	frontEnd := compiler{ctx, rt, compiled}
+	if cmd == "语言服务" {
+		if len(argv) > 2 || len(argv) == 2 && argv[1] != "--en" {
+			return fmt.Errorf("用法 qimo 语言服务 [--en] [E001]")
+		}
+		// The service can remain idle indefinitely. Each request has its own budget.
+		frontEnd.ctx = context.WithoutCancel(ctx)
+		return frontEnd.languageService(os.Stdin, os.Stdout, len(argv) == 2)
+	}
 	if cmd == "--内存源卷" && len(argv) == 1 {
 		return frontEnd.boxWorker()
 	}
