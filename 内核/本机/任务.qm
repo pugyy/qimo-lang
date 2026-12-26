@@ -395,6 +395,7 @@
     返回 workers
 }
 函数 批映射(fn,parallel) {
+    若 parallel==7 { 函排(fn); 返回 0 }
     令 g=全局()
     令 workers=0
     令 manual=parallel==5 或 parallel==6
