@@ -73,7 +73,7 @@ function packageChecks() {
     assert.equal(digest(pub),'35f310d41bc94b47099aec750a6bcc98b640b0effa19d2112426b63cd34f12e8')
     const catalog=JSON.parse(fs.readFileSync(path.join(registry,'index.json'),'utf8'))
     const items=catalog.Packages
-    assert.ok(items.length>=8)
+    assert.ok(items.length>=10)
     for(const p of items) {
         assert.match(p.BlobSHA,/^[0-9a-f]{64}$/)
         assert.match(p.Name,/^[\p{L}\p{N}_]+$/u)
@@ -82,6 +82,21 @@ function packageChecks() {
             assert.equal(digest(path.join('扩展',p.Name+'.qm')),p.SourceSHA)
     }
     assert.match(q('验库',registry,'--公钥',pub),/可用版本验测通过/)
+    const tutorial=fs.readFileSync('docs/逐笔核账.md','utf8')
+    const code=tutorial.match(/```qm\n([\s\S]*?)\n```/)[1]
+    const rows=tutorial.match(/```jsonl\n([\s\S]*?)\n```/)[1]
+    const dir=temp('核账')
+    save('核账/契墨.json',tutorial.match(/```json\n([\s\S]*?)\n```/)[1])
+    save('核账/主程序.qm',code)
+    const input=save('明细.jsonl',rows)
+    q('取包',dir,registry,'流式JSON@1.0.1','--公钥',pub)
+    q('锁定',dir)
+    q('核包',dir)
+    assert.match(q('测试',dir),/退款抵减/)
+    assert.match(q('沙箱',dir,'--带入',input,'--','明细.jsonl'),/2 笔，净额 1000分/)
+    const damaged=save('损坏.jsonl',rows.slice(0,-1))
+    fail('第 2 项','沙箱',dir,'--带入',damaged,'--','损坏.jsonl')
+    console.log('通过  从教程取包、核签锁定、分块核账与截断拒绝')
     const changed=temp('修改索引')
     save('修改索引/index.json',fs.readFileSync(registry+'/index.json','utf8')+' ')
     fs.copyFileSync(registry+'/index.qsig',path.join(changed,'index.qsig'))
@@ -448,7 +463,8 @@ async function adapter(trusted = false) {
 }
 
 function targets() {
-    const cases = ['docs/借书.qm', '示例/小书房', '示例/算法/两数之和.qm',
+    const cases = ['docs/借书.qm', '示例/小书房', '示例/整单出借.qm', '示例/批次核对.qm',
+        '示例/中文处理.qm', '示例/精确计费.qm', '扩展/流式JSON.qm', '示例/算法/两数之和.qm',
         '示例/算法/最长无重复.qm', '示例/算法/括号匹配.qm', '扩展/有序查找.qm']
     const runner = "const {WASI}=require('node:wasi');const w=new WASI({version:'preview1'});" +
         "const mod=new WebAssembly.Module(require('node:fs').readFileSync(process.argv[1]));" +
@@ -462,9 +478,15 @@ function targets() {
             assert.equal(actual,native,src + ' 跨目标输出不同\n' + actual + '\n' + native)
         }
     }
+    for(const src of ['工具/生成码表.qm','示例/进货核对.qm','示例/销售汇总.qm']){
+        const file=temp(path.basename(src)+'.wasm')
+        q('网编',src,file,'--测试')
+        const output=run(process.execPath,['--no-warnings','-e',runner,file])
+        assert.equal(output,q('测试',src).replace(/\s*测试完成$/, ''),src)
+    }
     fail('E305','网编','示例/借墨',temp('不可网编.wasm'))
     assert.ok(!fs.existsSync(temp('不可网编.wasm')))
-    console.log('通过  12 对原生与 WASI 实际输出、桌面专属权限拒绝')
+    console.log('通过 ',cases.length*2+3,'对原生与 WASI 实际输出、桌面专属权限拒绝')
 }
 
 function delivery() {

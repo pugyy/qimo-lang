@@ -200,6 +200,12 @@
                 dist=1+((2+(d & 1))<<k)+取位(s,k)
             }
             若 取(s+24) 或 dist>pos 或 pos+n>max { 返回 -1 }
+            # 回溯长度可以大于距离。只读已经产生的前缀，每次将它加倍，
+            # 避免依赖原生向前拷贝与 WebAssembly memory.copy 对重叠区域的不同语义。
+            当 n>dist {
+                搬(out+pos,out+pos-dist,dist)
+                pos=pos+dist; n=n-dist; dist=dist*2
+            }
             搬(out+pos,out+pos-dist,n)
             pos=pos+n
         }

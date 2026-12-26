@@ -31,7 +31,7 @@ function Test-LocalTool {
     }
     Write-Host "契墨 $($version.version) 自检 $($report.checks.Count) 项通过 $($version.toolSHA256)"
 }
-# 仅用于已公布摘要的旧种子。旧版的网端操作表没有第 294 项，先让它铸造
+# 仅用于已公布摘要的旧种子。旧版的网端操作表缺少第 294、295 项，先让它铸造
 # 一次过渡工具。两组运行库均从 .qm 生成，绝不把仓库里的生成文件当作信任根。
 function New-QimoBridge([string]$Folder) {
     $source = Join-Path $Folder '内核'

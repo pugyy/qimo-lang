@@ -35,6 +35,27 @@ function catalog(){
     rows.push('docs/借书.qm')
     return rows.sort()
 }
+// 对两路标准流分别核对。统一 Windows 换行，其他空白和最后一行是否有换行均保留。
+function entryResult(p,isTest) {
+    const r=spawnSync(tool,[isTest?'测试':'运行',p],{input:'',encoding:'utf8',timeout:95000,windowsHide:true,maxBuffer:16<<20})
+    if(r.error)throw r.error
+    const out=r.stdout.replaceAll('\r\n','\n')
+    const err=r.stderr.replaceAll('\r\n','\n')
+    const log=p+'\n'+out.slice(0,700)+'\n'+err.slice(0,700)
+    assert.equal(r.signal,null,log)
+    if(isTest&&p.endsWith('/反例.qm')){
+        assert.ok(r.status>0&&/E301/.test(out+err),log)
+        return {failure:'E301'}
+    }
+    assert.equal(r.status,0,log)
+    if(isTest)assert.match(out,/测试完成\n$/,log)
+    if(!isTest&&p==='示例/回收压力.qm'){
+        // 运行库和堆布局不同，检查业务结果与计数器的格式，把测量值单独保留。
+        assert.match(out,/^1088890\n\d+ \d+ \d+\n$/,log)
+        return {stdoutSHA256:digest('1088890\n'),stderrSHA256:digest(err),heap:out.trim().split('\n')[1]}
+    }
+    return {stdoutSHA256:digest(out),stderrSHA256:digest(err)}
+}
 function verifyCatalog() {
     const rows = []
     let built=0, excluded=0, tested=0
@@ -52,6 +73,7 @@ function verifyCatalog() {
             if(r.status!==0){
                 assert.ok(!r.signal&&log.includes('E305'),p+' '+name+'\n'+log)
                 assert.ok(cfg.advice.length>0)
+                assert.ok(!cfg.wasiPermissionsOK,p+' '+name+' 意外失去 WASI 支持\n'+log)
                 item.unavailable=log.trim().split('\n')[0]
                 excluded++
             }else{
@@ -60,18 +82,16 @@ function verifyCatalog() {
                 assert.ok(WebAssembly.validate(b),p)
                 item.wasmSHA256=digest(b)
                 built++
-                if(isTest&&!p.includes('/规则审稿/')&&!p.endsWith('/反例.qm')){
-                    assert.match(run(['测试',p]),/测试完成/)
-                    tested++
-                }
+                Object.assign(item,entryResult(p,isTest))
+                if(isTest&&!item.failure)tested++
             }
             rows.push(item)
         }
     }
-    const result={schema:'qimo/platform/1',built,excluded,tested,rows}
+    const result={schema:'qimo/platform/2',built,excluded,tested,rows}
     if(process.argv[3])fs.writeFileSync(process.argv[3],JSON.stringify(result,null,2)+'\n',{flag:'wx'})
-    assert.ok(built>=59&&tested>=25,'可用入口明显减少')
-    console.log('目标核对',built,'个 WASI 入口已编译，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
+    assert.ok(built>=98&&tested>=52,'可用入口明显减少')
+    console.log('目标核对',built,'个 WASI 入口已编译并执行，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
 }
 function diagnostics() {
     const chinese=JSON.parse(run(['说明','--json']))
@@ -106,8 +126,98 @@ function diagnostics() {
     console.log('中英文错误编号、原文、位置、权限分析和路径诊断一致')
 }
 
+function gzip(){
+    const z=require('node:zlib')
+    const inputs=[Buffer.alloc(0),Buffer.alloc(66001,0x58),Buffer.from('XY'.repeat(33000)),
+        Buffer.from('契墨\0🙂\n'.repeat(4100)),Buffer.from(Array.from({length:65537},(_,i)=>i%251))]
+    const modes=[{level:0},{level:9},{level:6,strategy:z.constants.Z_FIXED}]
+    const tests=[]
+    const b64=b=>b.toString('base64')
+    for(const b of inputs){
+        const fingerprint=digest(b)
+        for(const options of modes){
+            const wire=z.gzipSync(b,options)
+            tests.push('    检查包（“'+b64(wire)+'”，“'+fingerprint+'”）')
+        }
+        const wire=z.gzipSync(b)
+        const crc=Buffer.from(wire)
+        crc[crc.length-8]^=1
+        for(const invalid of [crc,wire.subarray(0,-1),Buffer.concat([wire,wire])])
+            tests.push('    拒绝（“'+b64(invalid)+'”）')
+    }
+    const src=material('互通/GZip.qm',`函数 拆包（串：文本） → 回执[字节串] {
+    接 包 = Base64解码（串）
+    返回 解压字节（包）
+}
+操作 检查包（串：文本，摘要：文本） 需要（终端） {
+    接 原 = 拆包（串） 否则 错 { 终止（错） }
+    断言 字节摘要（原） == 摘要
+    接 压 = 压缩字节（原） 否则 错 { 终止（错） }
+    输出（Base64编码（压））
+}
+操作 拒绝（串：文本） {
+    分辨 拆包（串） {
+        成功（值） → { 断言 假 }
+        失败（错） → { 断言 包含（错，“GZip”） }
+    }
+}
+`+tests.join('\n')+'\n')
+    const lines=run(['运行',src]).split('\n')
+    assert.equal(lines.length,inputs.length*modes.length)
+    for(const [i,line] of lines.entries())
+        assert.deepEqual(z.gunzipSync(Buffer.from(line,'base64')),inputs[Math.floor(i/modes.length)])
+    console.log('通过  GZip 与 zlib 双向互通、重叠回溯、校验、截断和多成员拒绝')
+}
+function pureTasks(){
+    const pure=material('闭包与任务.qm',`函数 看（数：列表[整数]） → 列表[整数] { 返回 数 }
+函数 加三（数：整数） → 整数 { 返回 数+3 }
+函数 核（数：整数） → 回执[整数] {
+    若 数 <= 0 { 返回 失败（“数值非正”） }
+    返回 成功（数）
+}
+
+令 可变 清单 = [1，2]
+令 偏 = 9
+令 变 = 函（数：整数） → 数 + 偏
+任务组 一 {
+    发起 甲 = 看（清单）
+    发起 乙 = 变（3）
+    清单[0] = 77
+    令 已回收 = 主动回收（）
+    任务组 二 {
+        发起 丙 = 加三（等待（乙））
+        断言 等待（丙） == 15
+        发起 丁 = 核（0）
+        分辨 等待（丁） { 成功（值） → { 断言 假 }；失败（错） → { 断言 错 == “数值非正” } }
+    }
+    令 可变 原 = 等待（甲）
+    断言 原 == [1，2]
+    原[1] = 44
+    断言 等待（甲） == [1，2] 且 等待（乙） == 12
+    发起 戊 = 核（1）
+}
+输出（JSON（清单），变（3））
+`)
+    assert.equal(run(['运行',pure]),'[77,2] 12')
+    const miss=material('遗漏回执.qm',`函数 退（） → 回执[整数] { 返回 失败（“退件”） }
+任务组 甲 { 发起 乙 = 退（） }
+`)
+    assert.match(run(['运行',miss],'E302'),/退件/)
+    const effect=material('有副作用的任务.qm',`操作 有效果（） → 整数 { 输出（“已执行”）；返回 1 }
+任务组 甲 { 发起 乙 = 有效果（）；输出（等待（乙）） }
+`)
+    run(['网编',effect,file('拒绝任务.wasm')],'E305')
+    assert.ok(!fs.existsSync(file('拒绝任务.wasm')))
+    assert.equal(run(['运行','示例/批次核对.qm']),'甲批合计 21件\n乙批退回 第 2 项  数量要大于零')
+    assert.match(run(['测试','示例/销售汇总.qm']),/不把未付款算入合计/)
+    console.log('通过  纯任务的值快照、闭包、嵌套、回收、重复等待、失败回执与副作用拒绝')
+}
 function main(){
     diagnostics()
+    pureTasks()
+    gzip()
+    assert.match(run(['测试','工具/生成码表.qm']),/所有补充平面标量/)
+    console.log('通过  136956 个正反向编码位置、补充平面、字节序、零字符与非法输入')
     const version=JSON.parse(run(['版本','--json']))
     const portable=version.schema==='qimo/portable/1'
     if(portable){

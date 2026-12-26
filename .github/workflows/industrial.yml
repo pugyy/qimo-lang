@@ -148,7 +148,7 @@ jobs:
           retention-days: 14
 
   consensus:
-    name: 逐入口比较四份 WebAssembly 产物
+    name: 逐入口比较四份 WebAssembly、标准流与反例
     needs: [native, portable]
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -170,7 +170,11 @@ jobs:
           const cc=fs.readFileSync('artifacts/qimo-native-windows-x64/qmcc.exe')
           assert.equal(require('node:crypto').createHash('sha256').update(cc).digest('hex'),proofs[0].seed.qmcc)
           console.log('四路种子和双重编译一致',proofs[0].seed)
-          const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305'])
+          for(const x of all){
+            assert.equal(x.schema,'qimo/platform/2')
+            assert.equal(x.rows.filter(r=>r.stdoutSHA256&&r.stderrSHA256||r.failure==='E301').length,x.built)
+          }
+          const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
-          console.log('四份编译结果一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
+          console.log('四份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
           JS
