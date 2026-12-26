@@ -14,23 +14,25 @@
 函数 典移除(i,key) {
     令 p=取(槽(i))
     若 非 长(p) { 返回 选值(0) }
-    令 index=取(键(p,key))
+    令 index=典位(p,key)
     若 非 index { 返回 选值(0) }
     p=独用(i)
-    令 b=桶(p,key)
+    令 b=0
+    若 取(p+56) { b=桶(p,key) }
     令 a=数据(p)
     令 result=取(a+index*8)
     令 last=长(p)-1
     # 移动最后一对以保持元素区紧凑，重建被打断的线性探测链。公开遍历始终按键排序。
     若 index!=last {
         令 tail=取(a+(last-1)*8)
-        存(桶(p,tail),index)
+        若 b { 存(桶(p,tail),index) }
         存(a+(index-1)*8,tail)
         存(a+index*8,取(a+last*8))
     }
     存(a+(last-1)*8,0)
     存(a+last*8,0)
     存(p+32,last-1)
+    若 非 b { 返回 选值(result) }
     存(b,0)
     令 table=取(p+56)
     令 mask=取(p+48)
@@ -90,7 +92,7 @@
         若 非 k { 存(s+32,排列(v,2)) }
         令 key=项(取(s+32),k)
         存(s+16,key)
-        存(s+24,项(v,取(键(v,key))))
+        存(s+24,项(v,典位(v,key)))
         存(s+8,数(k+1))
         返回 1
     }

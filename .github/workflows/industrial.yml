@@ -87,6 +87,8 @@ jobs:
         shell: pwsh
         run: |
           node 工具/同轮基准.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --baseline "$env:RUNNER_TEMP/seed/Qimo-1.0.0-Standalone/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --samples 11 --gate 20 --out "$env:RUNNER_TEMP/bench.json"
+          if ($LASTEXITCODE -ne 0) {throw '基础负载超过回退门槛'}
+          node 工具/同轮基准.cjs --trusted-suite 工具/基准/字典/bench.json --tool "$env:RUNNER_TEMP/native/qimo.exe" --baseline "$env:RUNNER_TEMP/seed/Qimo-1.0.0-Standalone/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --samples 7 --gate 20 --out "$env:RUNNER_TEMP/native/dictionary.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark
@@ -196,6 +198,16 @@ jobs:
           n=4096
           if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then n=100000; fi
           node --no-warnings 工具/语义差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/differential.json
+      - name: 从 SHA-512 锁和离线缓存分别生成可复现的 VSIX
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check 编辑器/VSCode/extension.cjs
+          node --check 编辑器/VSCode/bridge.cjs
+          python3 工具/编辑器封装.py out/Qimo-VSCode-1.0.0.vsix --cache "$RUNNER_TEMP/vsix-packages"
+          python3 工具/编辑器封装.py "$RUNNER_TEMP/repeat.vsix" --cache "$RUNNER_TEMP/vsix-packages" --offline
+          cmp out/Qimo-VSCode-1.0.0.vsix "$RUNNER_TEMP/repeat.vsix"
       - name: 核对两个后端的汇编指令模板
         if: runner.os == 'Linux'
         run: python3 工具/端码验证.py
