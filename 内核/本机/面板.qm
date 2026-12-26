@@ -1,0 +1,62 @@
+# 任务面板在通用控件上构建，用户仅需提供（动作、索引、输入）到面板的操作。
+函数 面板项(list,kind,key,label,x,y,w,h) {
+    令 control=二联(文(kind),key)
+    加(control,label); 加(control,数(x)); 加(control,数(y)); 加(control,数(w)); 加(control,数(h))
+    加(list,control)
+}
+函数 面板响应() {
+    弹()
+    令 key=弹(); 令 g=全局()
+    令 act=key; 令 list=控柄(2); 令 edit=控柄(0)
+    若 文串同(key,"窗口") { act=文("刷新") }
+    若 文串同(key,"清单") { act=文("选中") }
+    若 文串同(key,"输入") { act=文("新增") }
+    令 number=解析(key)
+    若 number { act=控读(控柄(4+还数(number)),2) }
+    令 index=消息(list,392,0,0)
+    令 add=文串同(act,"新增"); 令 reset=add 或 文串同(act,"改名")
+    压(act); 压数(index); 压(控读(edit,3))
+    派(取(g+416))
+    令 panel=弹()
+    令 status=项(panel,0); 令 titles=项(panel,1); 令 tags=项(panel,2); 令 actions=项(panel,3)
+    需(长(titles)==长(tags) 且 长(actions)<=10,"面板标题、状态数量须一致，每次最多十个动作")
+    消息(list,11,0,0); 消息(list,388,0,0)
+    令 i=0; 令 pad=文("      ")
+    当 i<长(titles) {
+        令 label=合(合(项(tags,i),pad),项(titles,i))
+        消息(list,384,0,宽(label)); i=i+1
+    }
+    若 add { index=长(titles)-1 }
+    消息(list,390,index,0); 消息(list,11,1,0)
+    派(系统(3,"InvalidateRect"),list,0,1)
+    若 非 长(status) { status=项(项(取(g+304),3),2) }
+    控写(控柄(3),1,status)
+    若 reset { 控写(edit,3,文("")) }
+    i=0
+    当 i<10 {
+        令 h=控柄(4+i)
+        若 i<长(actions) {
+            控写(h,2,项(actions,i)); 派(系统(3,"ShowWindow"),h,5)
+        } 否则 { 派(系统(3,"ShowWindow"),h,0) }
+        i=i+1
+    }
+    压(0)
+}
+函数 面板窗(fn) {
+    令 g=全局()
+    令 hint=弹()
+    令 list=列(); 令 blank=文("")
+    面板项(list,"输入框",文("输入"),blank,24,28,386,34)
+    面板项(list,"按钮",文("新增"),文("新增"),425,26,92,38)
+    面板项(list,"列表框",文("清单"),blank,24,88,493,258)
+    面板项(list,"标签",文("状态"),hint,24,360,493,42)
+    令 i=0
+    当 i<10 {
+        面板项(list,"按钮",数文(i),blank,20+100*(i%5),410+42*(i/5),92,36)
+        i=i+1
+    }
+    压数(540); 压数(510); 压(list)
+    存(g+416,fn)
+    开窗(入口(面板响应))
+    存(g+416,0)
+}

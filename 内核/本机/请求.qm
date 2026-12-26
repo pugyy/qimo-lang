@@ -1,0 +1,181 @@
+# WinHTTP 线程只写固定的通知区并唤醒等待方，托管数据始终由请求所属线程访问。
+# 在 HANDLE_CLOSING 到达前保留通知区和事件，读操作只使用本线程堆或常驻区域。
+函数 网通知(h,p,state,info,n) {
+    若 非 p { 返回 0 }
+    state=state & 4294967295
+    若 state==2048 { SetEvent(取(p+8)); 返回 0 }
+    若 state==4194304 或 state==131072 或 state==524288 或 state==2097152 {
+        存(p+16,state)
+        存(p+24,n & 4294967295)
+        若 state==2097152 且 info { 存(p+32,低字(info+8)) }
+        SetEvent(取(p))
+    }
+    返回 0
+}
+函数 网启通知(h) {
+    令 p=全局()+840
+    清(p,48)
+    令 next=CreateEventW(0,0,0,0)
+    若 非 next { 返回 0 }
+    令 done=CreateEventW(0,1,0,0)
+    若 非 done { CloseHandle(next); 返回 0 }
+    存(p,next); 存(p+8,done)
+    若 非 派(系统(7,"WinHttpSetOption"),h,45,址(p),8) 或 派(系统(7,"WinHttpSetStatusCallback"),h,入口(网通知),6949888,0)== -1 {
+        存(p,0); 存(p+8,0); CloseHandle(next); CloseHandle(done)
+        返回 0
+    }
+    返回 p
+}
+函数 网候(state,deadline) {
+    令 g=全局(); 令 p=g+840
+    当 1 {
+        检查取消()
+        令 wait=deadline-GetTickCount64()
+        若 wait<=0 { 返回 -1 }
+        若 取(g+368) 且 wait>25 { wait=25 }
+        令 rc=WaitForSingleObject(取(p),wait)
+        若 rc==0 {
+            若 取(p+16)==state { 返回 1 }
+            若 取(p+16)==2097152 且 取(p+32)==12002 { 返回 -1 }
+            返回 0
+        }
+        若 rc!=258 { 返回 0 }
+    }
+}
+函数 请求方式(v) {
+    返回 文串同(v,"GET") 或 文串同(v,"HEAD") 或 文串同(v,"POST") 或 文串同(v,"PUT") 或 文串同(v,"PATCH") 或 文串同(v,"DELETE") 或 文串同(v,"OPTIONS")
+}
+函数 回应头(h,err) {
+    令 q=系统(7,"WinHttpQueryHeaders")
+    令 len=0
+    派(q,h,22,0,0,址(len),0)
+    若 len<2 或 len>131072 或 len%2 { 返回 形错(err,"HTTP 响应头长度无效 [E113]") }
+    令 buf=数据(新文(0,len+2))
+    若 非 派(q,h,22,0,buf,址(len),0) { 返回 形错(err,"无法读取 HTTP 响应头 [E113]") }
+    令 lines=分(窄(buf),文("\r\n"))
+    返回 网头读(lines,1,err)
+}
+函数 网取头(h,k) {
+    令 j=取(键(h,文(k)))
+    若 j { 返回 项(h,j) }
+    返回 0
+}
+函数 网长度(v) {
+    若 非 长(v) 或 长(v)>19 { 返回 -1 }
+    令 i=0
+    当 i<长(v) {
+        令 c=字节(数据(v)+i)
+        若 c<48 或 c>57 { 返回 -1 }
+        i=i+1
+    }
+    令 n=解析(v)
+    若 非 n { 返回 -1 }
+    返回 还数(n)
+}
+函数 网取体(h,headers,max,deadline,err) {
+    令 lens=网取头(headers,"content-length")
+    令 size= -1
+    若 lens {
+        若 长(lens)!=1 或 网取头(headers,"transfer-encoding") { 返回 形错(err,"HTTP 响应长度声明不一致 [E113]") }
+        size=网长度(项(lens,0))
+        若 size<0 { 返回 形错(err,"HTTP 响应长度无效 [E113]") }
+        若 size>max { 返回 形错(err,"HTTP 响应超过字节上限 [E113]") }
+    }
+    令 get=系统(7,"WinHttpReadData")
+    令 eno=系统(0,"GetLastError")
+    令 b=缓冲(0)
+    若 size>0 { b=缓冲(size) }
+    当 1 {
+        检查取消()
+        若 GetTickCount64()>=deadline { 返回 形错(err,"HTTP 响应超时 [E113]") }
+        令 n=32768
+        若 n>max-长(b) { n=max-长(b) }
+        若 size>=0 且 n>size-长(b) { n=size-长(b) }
+        令 ctx=全局()+840
+        令 p=ctx+40
+        若 n {
+            若 长(b)+n>取(b+40) {
+                压(b); 压(headers)
+                安全点()
+                弹(); 弹()
+                b=预留(b,n)
+            }
+            p=数据(b)+长(b)
+        } 否则 { n=1 }
+        若 非 派(get,h,p,n,0) {
+            若 派(eno)==12002 { 返回 形错(err,"HTTP 响应超时 [E113]") }
+            返回 形错(err,"HTTP 正文读取失败或连接中断 [E113]")
+        }
+        令 ready=网候(524288,deadline)
+        若 ready<0 { 返回 形错(err,"HTTP 响应超时 [E113]") }
+        若 非 ready { 返回 形错(err,"HTTP 正文读取失败或连接中断 [E113]") }
+        令 got=取(ctx+24)
+        若 got>n { 返回 形错(err,"HTTP 正文长度错误 [E113]") }
+        若 非 got {
+            若 size>=0 且 长(b)!=size { 返回 形错(err,"HTTP 响应内容不完整 [E113]") }
+            存(b+72,9)
+            返回 b
+        }
+        若 p==ctx+40 { 返回 形错(err,"HTTP 响应超过字节上限或声明长度 [E113]") }
+        存(b+32,长(b)+got)
+    }
+}
+函数 网执行(h,head,body,deadline,max,empty) {
+    令 set=系统(7,"WinHttpSetOption"); 令 policy=0; 令 disable=7; 令 cap=65536
+    若 非 派(set,h,88,址(policy),4) 或 非 派(set,h,63,址(disable),4) 或 非 派(set,h,91,址(cap),4) { 返回 败("无法设置 HTTP 请求约束 [E113]") }
+    令 ptr=0; 令 hc=0
+    若 head 且 长(head) { ptr=宽(head); hc=长(head) }
+    令 p=0; 令 n=0
+    若 body 且 长(body) { p=数据(body); n=长(body) }
+    令 eno=系统(0,"GetLastError")
+    令 ctx=网启通知(h)
+    若 非 ctx { 返回 败("HTTP 异步通知初始化失败 [E113]") }
+    若 非 派(系统(7,"WinHttpSendRequest"),h,ptr,hc,p,n,n,ctx) {
+        若 派(eno)==12002 { 返回 败("HTTP 发送超时 [E113]") }
+        返回 败("HTTP 连接、证书或发送失败 [E113]")
+    }
+    令 sent=网候(4194304,deadline)
+    若 sent<0 { 返回 败("HTTP 发送超时 [E113]") }
+    若 非 sent { 返回 败("HTTP 连接、证书或发送失败 [E113]") }
+    若 非 派(系统(7,"WinHttpReceiveResponse"),h,0) {
+        若 派(eno)==12002 { 返回 败("HTTP 响应超时 [E113]") }
+        返回 败("HTTP 响应失败 [E113]")
+    }
+    令 ready=网候(131072,deadline)
+    若 ready<0 { 返回 败("HTTP 响应超时 [E113]") }
+    若 非 ready { 返回 败("HTTP 读取响应头失败 [E113]") }
+    令 status=0; 令 sz=4
+    若 非 派(系统(7,"WinHttpQueryHeaders"),h,536870931,0,址(status),址(sz),0) { 返回 败("读取 HTTP 状态失败 [E113]") }
+    令 err=0; 令 headers=回应头(h,址(err))
+    若 非 headers { 返回 二联(0,err) }
+    令 content=0
+    若 empty 或 status==204 或 status==304 或 status<200 { content=新原串(0,0) }
+    否则 { content=网取体(h,headers,max,deadline,址(err)) }
+    若 非 content { 返回 二联(0,err) }
+    令 res=对象(4,3)
+    存(res+48,文("网页响应 状态码 响应头 正文"))
+    加(res,数(status)); 加(res,headers); 加(res,content)
+    返回 成(res)
+}
+函数 网请求(args) {
+    令 kind=项(args,0); 令 url=项(args,1); 令 count=长(args)
+    若 非 请求方式(kind) { 返回 败("HTTP 方法需要 GET、HEAD、POST、PUT、PATCH、DELETE 或 OPTIONS [E113]") }
+    令 timeout=15000; 令 max=8388608; 令 head=0; 令 body=0; 令 err=0
+    若 count>2 {
+        head=网头写(项(args,2),址(err))
+        若 非 head { 返回 二联(0,err) }
+    }
+    若 count>3 { body=项(args,3) }
+    若 count>4 { timeout=还数(项(args,4)) }
+    若 count>5 { max=还数(项(args,5)) }
+    令 empty=文串同(kind,"HEAD")
+    若 body 且 长(body) 且 (empty 或 文串同(kind,"GET")) { 返回 败("GET 与 HEAD 不能带正文 [E113]") }
+    若 timeout<1 或 timeout>120000 或 max<0 或 max>67108864 { 返回 败("HTTP 超时应为 1 到 120000 毫秒，响应上限为 0 到 64 MiB [E113]") }
+    令 end=GetTickCount64()+timeout
+    令 h=网开(url,kind,timeout,268435456,址(err))
+    令 result=0
+    若 h { result=网执行(h,head,body,end,max,empty) }
+    否则 { result=二联(0,合(err,文(" [E113]"))) }
+    网关句()
+    返回 result
+}

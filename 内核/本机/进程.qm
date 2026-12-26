@@ -1,0 +1,472 @@
+# 控制台使用 UTF-16，重定向输入按 UTF-8 读取。主线程保留尚未消费的字节。
+函数 计时刻() {
+    令 freq=0; 令 ticks=0
+    需(派(系统(0,"QueryPerformanceFrequency"),址(freq)) 且 freq>0,"高精度时钟不可用")
+    派(系统(0,"QueryPerformanceCounter"),址(ticks))
+    返回 (ticks/freq)*1000000000+((ticks%freq)*1000000000)/freq
+}
+函数 程序路径() {
+    令 p=数据(新文(0,65536))
+    令 n=派(系统(0,"GetModuleFileNameW"),0,p,32768)
+    需(n>0 且 n<32768,"无法获取程序位置")
+    返回 窄(p)
+}
+函数 交互行() {
+    令 g=全局()
+    若 取(g+368) { 返回 败("子任务不能读取交互输入 [E302]") }
+    令 h=GetStdHandle(-10); 令 mode=0; 令 n=0; 令 done=0
+    令 v=缓冲(128)
+    若 派(系统(0,"GetConsoleMode"),h,址(mode)) {
+        令 line=缓冲(512); 令 buf=数据(新文(0,4096))
+        当 非 done {
+            n=0
+            若 非 派(系统(0,"ReadConsoleW"),h,buf,2048,址(n),0) 或 非 n { 返回 败("输入结束") }
+            若 半字(buf+n*2-2)==10 { done=1 }
+            line=续段(line,buf,2*n)
+            若 长(line)>16777216 { 返回 败("输入行过长") }
+        }
+        n=WideCharToMultiByte(65001,128,数据(line),长(line)/2,0,0,0,0)
+        若 非 n { 返回 败("输入包含无效字符") }
+        v=新文(0,n)
+        WideCharToMultiByte(65001,128,数据(line),长(line)/2,数据(v),n,0,0)
+    } 否则 {
+        若 非 取(g+424) { 存(g+424,分配(8208)) }
+        令 state=取(g+424); 令 b=state+16
+        当 非 done {
+            若 取(state)>=取(state+8) {
+                n=0
+                若 非 ReadFile(h,b,8192,址(n),0) 或 非 n {
+                    若 非 长(v) { 返回 败("输入结束") }
+                    done=1; n=0
+                }
+                存(state,0); 存(state+8,n)
+            }
+            令 i=取(state); 令 start=i
+            当 i<取(state+8) 且 字节(b+i)!=10 { i=i+1 }
+            v=续段(v,b+start,i-start)
+            若 i<取(state+8) { i=i+1; done=1 }
+            存(state,i)
+            若 长(v)>16777216 { 返回 败("输入行过长") }
+        }
+    }
+    n=长(v)
+    若 n 且 字节(数据(v)+n-1)==10 { n=n-1 }
+    若 n 且 字节(数据(v)+n-1)==13 { n=n-1 }
+    存(v+32,n); 存八(数据(v)+n,0)
+    若 n 且 非 MultiByteToWideChar(65001,8,数据(v),n,0,0) { 返回 败("标准输入需要 UTF-8") }
+    返回 成(v)
+}
+函数 环境文本(key) {
+    令 name=宽(key)
+    令 n=GetEnvironmentVariableW(name,0,0)
+    若 非 n 或 n>32768 { 返回 文("") }
+    令 buf=数据(新文(0,n*2))
+    令 got=GetEnvironmentVariableW(name,buf,n)
+    若 非 got 或 got>=n { 返回 文("") }
+    返回 窄(buf)
+}
+# 每个实参单独加双引号。反斜杠只在双引号或结尾前加倍，参数不交给命令解释器。
+函数 引参(b,v) {
+    令 p=数据(v); 令 end=p+长(v)
+    b=续字(b,34)
+    当 p<end {
+        令 k=0
+        当 p<end 且 字节(p)==92 { k=k+1; p=p+1 }
+        若 p==end 或 字节(p)==34 { k=k*2 }
+        当 k>0 { b=续字(b,92); k=k-1 }
+        若 p<end {
+            若 字节(p)==34 { b=续字(b,92) }
+            b=续字(b,字节(p)); p=p+1
+        }
+    }
+    返回 续字(b,34)
+}
+函数 参数串(exe,args) {
+    令 b=引参(缓冲(256),exe); 令 i=0
+    当 i<长(args) {
+        令 v=项(args,i)
+        若 长(v)>131072 或 长(b)>131072 或 长(v)!=串长(数据(v)) { 返回 0 }
+        b=引参(续字(b,32),v); i=i+1
+    }
+    若 MultiByteToWideChar(65001,8,数据(b),长(b),0,0)>=32767 { 返回 0 }
+    返回 b
+}
+# 启动时仅给子进程传入三条标准句柄，作业对象限制超时、异常退出后的子进程树。
+函数 关柄(p) {
+    令 h=取(p)
+    若 h 且 h!= -1 { CloseHandle(h) }
+    存(p,0)
+}
+函数 配标准(p,index,capture,read) {
+    令 h=0
+    若 capture 且 index==0 且 取(read) {
+        返回 派(系统(0,"DuplicateHandle"),-1,取(read),-1,p,0,1,2)
+    }
+    若 capture 且 index>0 {
+        若 非 派(系统(0,"CreatePipe"),read,p,0,8192) { 返回 0 }
+        返回 派(系统(0,"SetHandleInformation"),取(p),1,1)
+    }
+    若 非 capture { h=GetStdHandle(-10-index) }
+    若 h 且 h!= -1 且 派(系统(0,"DuplicateHandle"),-1,h,-1,p,0,1,2) { 返回 1 }
+    令 right=2147483648
+    若 index { right=1073741824 }
+    h=CreateFileW(宽(文("NUL")),right,3,0,3,128,0)
+    若 h== -1 { 返回 0 }
+    存(p,h)
+    返回 派(系统(0,"SetHandleInformation"),h,1,1)
+}
+函数 起子(s,exe,line,capture) {
+    令 info=s+64; 令 proc=s+176
+    令 i=0
+    当 i<3 {
+        若 非 配标准(info+80+i*8,i,capture==1,s+i*8) { 返回 0 }
+        i=i+1
+    }
+    令 size=0; 令 init=系统(0,"InitializeProcThreadAttributeList")
+    令 caps=取(s+56); 令 count=1
+    若 caps { count=2 }
+    派(init,0,count,0,址(size))
+    若 非 size 或 size>65536 { 返回 0 }
+    令 attr=数据(新文(0,size))
+    若 非 派(init,attr,count,0,址(size)) { 返回 0 }
+    存(info+104,attr)
+    若 非 派(系统(0,"UpdateProcThreadAttribute"),attr,0,131074,info+80,24,0,0) { 返回 0 }
+    若 caps 且 非 派(系统(0,"UpdateProcThreadAttribute"),attr,0,131081,caps,24,0,0) { 返回 0 }
+    令 job=派(系统(0,"CreateJobObjectW"),0,0)
+    若 非 job { 返回 0 }
+    存(s+24,job)
+    令 limit=数据(新文(0,144))
+    # 工作台启动的受信开发器需在主窗异常消失时回收临时程序和隔离配置。
+    # 实际应用仍在下一级设置关闭即终止的作业，沙箱继续核对令牌和资源限制。
+    若 非 取(s+48) { 存低字(limit+16,8192) }
+    若 caps {
+        存低字(limit+16,8192+256+8)
+        存低字(limit+40,1)
+        存(limit+112,268435456)
+    }
+    若 非 派(系统(0,"SetInformationJobObject"),job,9,limit,144) { 返回 0 }
+    存低字(info,112); 存低字(info+60,256)
+    令 flags=524292
+    若 capture { flags=flags+134217728 }
+    令 env=0
+    若 caps { flags=flags+1024; env=取(s+208) }
+    若 非 派(系统(0,"CreateProcessW"),宽(exe),宽(line),0,0,1,flags,env,取(s+32),info,proc) {
+        令 err=GetLastError()
+        若 caps { 存(s+224,err) }
+        返回 0
+    }
+    若 caps { 存(s+216,2) }
+    若 非 派(系统(0,"AssignProcessToJobObject"),job,取(proc)) 或 caps 且 非 已隔离(取(proc),取(caps)) 或 派(系统(0,"ResumeThread"),取(proc+8))==4294967295 {
+        派(系统(0,"TerminateProcess"),取(proc),1)
+        WaitForSingleObject(取(proc),5000)
+        返回 0
+    }
+    返回 1
+}
+函数 管取(h,b,limit) {
+    令 n=0; 令 got=0
+    若 非 派(系统(0,"PeekNamedPipe"),h,0,0,0,址(n),0) 或 非 n { 返回 b }
+    若 n+长(b)>limit { 返回 0 }
+    b=预留(b,n)
+    若 非 ReadFile(h,数据(b)+长(b),n,址(got),0) { 返回 0 }
+    存(b+32,长(b)+got)
+    返回 b
+}
+函数 真文本(v) {
+    若 非 长(v) { 返回 1 }
+    返回 MultiByteToWideChar(65001,8,数据(v),长(v),0,0)!=0
+}
+函数 等子(s,mode) {
+    令 proc=取(s+176); 令 start=GetTickCount64()
+    令 limit=1048576; 令 ms=10000
+    若 mode==2 { ms=120000; limit=4194304 }
+    若 mode==5 { ms=1000; limit=65536 }
+    若 mode==3 { ms=60000; limit=4194304 }
+    若 mode==4 { ms=取(s+40); limit=4194304 }
+    令 out=缓冲(1024); 令 err=缓冲(256)
+    令 tick=0; 令 ended=0
+    当 非 ended {
+        若 取(全局()+456) 且 WaitForSingleObject(取(全局()+456),0)!=258 { 返回 败("工作台已停止本次执行") }
+        若 取(全局()+768) 且 WaitForSingleObject(取(全局()+768),0)!=258 { 返回 败("工作台已关闭") }
+        令 more=0
+        若 mode {
+            令 prev=长(out)+长(err)
+            out=管取(取(s+8),out,limit)
+            err=管取(取(s+16),err,limit)
+            若 非 out 或 非 err { 返回 败("进程输出过大或管道错误") }
+            more=长(out)+长(err)>prev
+            若 GetTickCount64()-start>ms { 返回 败("进程运行超时") }
+        }
+        若 非 mode 且 取(s+56) 且 GetTickCount64()-start>取(s+40) { 返回 败("沙箱调试超时") }
+        若 tick==1 且 非 more { ended=1 }
+        否则 {
+            令 timeout=1
+            若 more { timeout=0 }
+            若 非 mode { timeout=100 }
+            令 wait=WaitForSingleObject(proc,timeout)
+            若 wait!=0 且 wait!=258 { 返回 败("等待进程失败") }
+            若 wait==0 { tick=1 }
+        }
+    }
+    令 code=0
+    若 非 派(系统(0,"GetExitCodeProcess"),proc,址(code)) { 返回 败("无法取得退出状态") }
+    若 非 真文本(out) 或 非 真文本(err) { 返回 败("进程需要输出 UTF-8 文本") }
+    令 row=二联(数文(code),out); 加(row,err)
+    返回 成(row)
+}
+函数 启动(exe,args,mode) {
+    若 长(exe)<5 或 长(exe)!=串长(数据(exe)) 或 非 文同(换字(绝对(exe),256),换字(exe,256)) {
+        返回 败("需要规范的可执行文件绝对路径")
+    }
+    令 lower=换字(exe,256)
+    若 非 同串(数据(lower)+长(lower)-4,".exe",4) { 返回 败("只支持 .exe 程序") }
+    令 line=参数串(exe,args)
+    若 非 line { 返回 败("参数过长或含零字节") }
+    令 s=数据(新文(0,208)); 令 ok=起子(s,exe,line,mode!=0)
+    清启动(s)
+    令 r=0
+    若 ok { r=等子(s,mode) } 否则 { r=败("无法启动程序，请检查路径和权限") }
+    收子(s)
+    返回 r
+}
+函数 运行工具(exe,args) {
+    令 list=分(环境文本(文("QIMO_TOOLS")),文(";"))
+    令 i=0; 令 allowed=0
+    当 i<长(list) {
+        若 长(项(list,i)) 且 文同(换字(项(list,i),256),换字(exe,256)) { allowed=1 }
+        i=i+1
+    }
+    若 非 allowed { 返回 败("请在 QIMO_TOOLS 中明确允许工具绝对路径") }
+    令 r=启动(exe,args,1); 令 row=项(r,0)
+    若 非 row { 返回 r }
+    若 非 文串同(项(row,0),"0") { 返回 二联(0,合(合(合(文("工具退出码 "),项(row,0)),文(" ")),项(row,2))) }
+    返回 成(项(row,1))
+}
+# 下列入口仅由「铸具」生成的本地工具使用。普通程序没有任意子进程执行能力。
+函数 暂跑(image,args,mode) {
+    令 raw=编解(image,0)
+    若 长(raw)<512 或 半字(数据(raw))!=23117 { 返回 败("编译结果不是可执行文件") }
+    令 base=数据(新文(0,65536))
+    令 n=派(系统(0,"GetTempPathW"),32768,base)
+    令 key=新文(0,16)
+    若 派(系统(6,"BCryptGenRandom"),0,数据(key),16,2)!=0 { 返回 败("临时目录命名失败") }
+    令 suffix=合(文("Qimo-"),编解(key,1))
+    令 dir=0; 令 w=0; 令 make=系统(0,"CreateDirectoryW")
+    若 n>0 且 n<31000 {
+        dir=绝对(合(窄(base),suffix))
+        w=宽(dir)
+        若 非 派(make,w,0) { w=0 }
+    }
+    若 非 w {
+        令 home=本机用户根()
+        若 非 home { 返回 败("系统临时目录和本机用户目录都不可用 [E312]") }
+        dir=绝对(合(合(home,文("\\")),suffix))
+        w=宽(dir)
+        若 非 派(make,w,0) { 返回 败("无法创建专用临时目录，请检查 TMP 和 TEMP [E312]") }
+    }
+    令 exe=合(dir,文("\\app.exe"))
+    若 非 写(exe,raw) {
+        派(系统(0,"RemoveDirectoryW"),w)
+        返回 败("无法写入临时程序")
+    }
+    令 r=启动(exe,args,mode)
+    令 count=0; 令 file=宽(exe)
+    当 count<8 且 非 派(系统(0,"DeleteFileW"),file) { Sleep(15); count=count+1 }
+    派(系统(0,"RemoveDirectoryW"),w)
+    若 count==8 且 文件属性(file)!=4294967295 { 返回 二联(0,合(文("临时程序未能清理 "),exe)) }
+    返回 r
+}
+# 文件以独占、只建新方式打开。在整批句柄都提交前失败，只撤销本次新建的文件。
+函数 交写(h,v) {
+    令 n=0
+    返回 WriteFile(h,数据(v),长(v),址(n),0) 且 n==长(v) 且 派(系统(0,"FlushFileBuffers"),h)
+}
+函数 撤写(h) {
+    若 h== -1 { 返回 1 }
+    令 flag=1
+    返回 派(系统(0,"SetFileInformationByHandle"),h,4,址(flag),1)
+}
+函数 同批(a,b) {
+    令 n=长(a)
+    若 n!=长(b) 或 n<2 或 n>3 { 返回 败("需要两件或三件同批文件") }
+    令 data=列(); 令 names=数据(新文(0,24)); 令 i=0
+    当 i<n {
+        令 path=项(a,i)
+        若 长(path)==0 或 长(path)!=串长(数据(path)) { 返回 败("文件名无效") }
+        令 raw=解档字节(项(b,i))
+        若 非 raw { 返回 败("需要十六进制字节") }
+        加(data,raw); 存(names+i*8,宽(path)); i=i+1
+    }
+    令 hs=分配(24); i=0
+    当 i<n {
+        令 h=CreateFileW(取(names+i*8),1073807360,0,0,1,128,0)
+        若 h== -1 { 存(hs+i*8,h); i=n }
+        否则 { 存(hs+i*8,h); i=i+1 }
+    }
+    令 ok=1; 令 undo=1
+    i=0
+    当 i<n {
+        令 g=取(hs+i*8)
+        若 非 g 或 g== -1 { ok=0 }
+        i=i+1
+    }
+    i=0
+    当 ok 且 i<n { ok=交写(取(hs+i*8),项(data,i)); i=i+1 }
+    i=0
+    当 i<n {
+        令 f=取(hs+i*8)
+        若 f 且 f!= -1 {
+            若 非 ok 且 非 撤写(f) { undo=0 }
+            CloseHandle(f)
+        }
+        i=i+1
+    }
+    释放(hs,24)
+    若 ok { 返回 成(6) }
+    若 非 undo { 返回 败("交付失败且新文件未能完整撤销，请检查目标目录") }
+    返回 败("无法同时提交新文件，请检查目标路径和权限，不覆盖已有文件")
+}
+# 同伴工具在各自的作业对象中运行。以非阻塞管道轮询，UI 线程不在子进程上等待。
+函数 清启动(s) {
+    若 取(s+168) { 派(系统(0,"DeleteProcThreadAttributeList"),取(s+168)); 存(s+168,0) }
+    关柄(s+144); 关柄(s+152); 关柄(s+160); 关柄(s+184)
+}
+函数 收子(s) {
+    关柄(s+24)
+    若 取(s+176) { WaitForSingleObject(取(s+176),5000) }
+    关柄(s+176); 关柄(s+8); 关柄(s+16); 关柄(s+48); 关柄(s+200)
+}
+函数 会话名(key) { 返回 宽(合(文("Local\\Qimo-IDE-"),key)) }
+函数 监听停止(key) {
+    令 parts=分(key,文("@"))
+    若 长(parts)!=2 { 返回 败("工作台会话不完整") }
+    key=项(parts,0)
+    令 id=解析(项(parts,1))
+    若 非 id 或 还数(id)<1 或 还数(id)>4294967295 { 返回 败("工作台进程号无效") }
+    若 长(key)!=32 或 取(全局()+456) { 返回 败("工作台会话无效") }
+    令 i=0
+    当 i<32 { 若 十六位(字节(数据(key)+i))<0 { 返回 败("工作台会话无效") }; i=i+1 }
+    令 e=派(系统(0,"OpenEventW"),1048576,0,会话名(key))
+    若 非 e { 返回 败("未找到工作台会话") }
+    令 parent=派(系统(0,"OpenProcess"),1048576,0,还数(id))
+    若 非 parent 或 WaitForSingleObject(parent,0)!=258 {
+        CloseHandle(e)
+        若 parent { CloseHandle(parent) }
+        返回 败("工作台已经关闭或无法确认状态")
+    }
+    存(全局()+456,e); 存(全局()+768,parent); 返回 成(6)
+}
+函数 后启(exe,args,dir) { 返回 启会话(exe,args,dir,0) }
+函数 启会话(exe,args,dir,doc) {
+    令 g=全局()
+    若 取(g+440) { 返回 败("已有任务在运行") }
+    若 长(exe)!=串长(数据(exe)) 或 长(dir)!=串长(数据(dir)) { 返回 败("路径无效") }
+    exe=绝对(exe)
+    若 长(exe)<5 或 非 同串(数据(换字(exe,256))+长(exe)-4,".exe",4) { 返回 败("只支持本机程序") }
+    令 nonce=新文(0,16)
+    若 派(系统(6,"BCryptGenRandom"),0,数据(nonce),16,2)!=0 { 返回 败("无法生成本次会话") }
+    令 token=编解(nonce,1)
+    令 pid=派(系统(0,"GetCurrentProcessId"))
+    令 work=二联(文("--工作台会话"),合(合(token,文("@")),数文(pid)))
+    令 j=0
+    当 j<长(args) { 加(work,项(args,j)); j=j+1 }
+    令 line=参数串(exe,work)
+    若 非 line { 返回 败("参数无效") }
+    令 raw=新文(0,232); 令 s=数据(raw)
+    令 evt=CreateEventW(0,1,0,会话名(token))
+    若 非 evt { 返回 败("无法创建工作台停止事件") }
+    存(s+48,evt)
+    若 长(dir) { 存(s+32,宽(绝对(dir))) }
+    令 live=doc 且 种(doc)==4
+    若 live {
+        若 长(doc)!=2 或 长(项(doc,1))>16777216 { 收子(s); 返回 败("调试文稿无效") }
+        令 mode=1
+        若 非 派(系统(0,"CreatePipe"),s,s+200,0,65536) 或 非 派(系统(0,"SetNamedPipeHandleState"),取(s+200),址(mode),0,0) {
+            关柄(s); 收子(s)
+            返回 败("无法建立调试输入通道")
+        }
+    }
+    若 doc 且 非 live {
+        若 长(doc)>16777216 { 收子(s); 返回 败("文稿超过 16 MiB") }
+        存(s,草稿句柄(doc))
+        若 非 取(s) { 收子(s); 返回 败("无法创建草稿输入") }
+    }
+    令 ok=起子(s,exe,line,1)
+    关柄(s)
+    清启动(s)
+    若 非 ok { 收子(s); 返回 败("无法启动工具，请检查同目录的程序和工作目录") }
+    令 state=二联(raw,缓冲(1024)); 加(state,缓冲(256))
+    若 live { 加(state,项(doc,1)) }
+    存(g+440,state); 存(s+40,GetTickCount64())
+    返回 成(6)
+}
+函数 结束后台() {
+    令 g=全局(); 令 t=取(g+440)
+    若 t {
+        令 s=数据(项(t,0))
+        若 WaitForSingleObject(取(s+176),0)==258 {
+            SetEvent(取(s+48))
+            若 WaitForSingleObject(取(s+176),1500)==258 { 派(系统(0,"TerminateJobObject"),取(s+24),130) }
+        }
+        收子(s)
+        存(g+440,0)
+    }
+}
+# 用非阻塞写分段提交调试命令。所有待发文本都有根，部分写入的偏移只存字节数。
+函数 调试发令(v) {
+    令 t=取(全局()+440)
+    若 非 t 或 长(t)!=4 { 返回 败("没有可交互的调试会话") }
+    令 s=数据(项(t,0))
+    若 长(项(t,3))>取(s+208) { 返回 败("上条命令尚未送达") }
+    若 长(v)>4096 或 长(v)!=串长(数据(v)) 或 寻(v,文("\n"),0)>=0 或 寻(v,文("\r"),0)>=0 { 返回 败("调试命令需要单行，不超过 4096 字节") }
+    存(数据(t)+24,合(v,文("\n"))); 存(s+208,0)
+    返回 成(6)
+}
+函数 调试传参(s,line) {
+    令 off=取(s+208)
+    若 off>=长(line) { 返回 1 }
+    令 n=长(line)-off
+    若 n>65536 { n=65536 }
+    令 wrote=0
+    若 非 WriteFile(取(s+200),数据(line)+off,n,址(wrote),0) {
+        令 code=GetLastError()
+        若 code==232 或 code==109 { 返回 1 }
+        返回 0
+    }
+    存(s+208,off+wrote)
+    返回 1
+}
+函数 后问(stop) {
+    令 state=取(全局()+440)
+    若 非 state { 返回 败("没有运行中的工具") }
+    令 s=数据(项(state,0))
+    若 stop==6 { 结束后台(); 返回 败("任务已停止") }
+    若 GetTickCount64()-取(s+40)>600000 { 结束后台(); 返回 败("运行已超过十分钟，请使用命令行执行长任务") }
+    若 长(state)==4 且 非 调试传参(s,项(state,3)) { 结束后台(); 返回 败("调试输入通道写入失败") }
+    令 out=项(state,1); 令 err=项(state,2)
+    令 i=0; 令 done=0
+    当 i<16 且 非 done {
+        令 wait=WaitForSingleObject(取(s+176),0)
+        若 wait!=0 且 wait!=258 { 结束后台(); 返回 败("无法等待工具") }
+        令 prev=长(out)+长(err)
+        out=管取(取(s+8),out,1048576)
+        err=管取(取(s+16),err,1048576)
+        若 非 out 或 非 err { 结束后台(); 返回 败("输出超过 1 MiB 或管道读取失败") }
+        若 长(out)+长(err)==prev { i=16; done=wait==0 }
+        i=i+1
+    }
+    若 非 done {
+        存(数据(state)+8,out); 存(数据(state)+16,err)
+        若 长(state)==4 且 长(out)+长(err)>取(s+216) 且 真文本(out) 且 真文本(err) {
+            存(s+216,长(out)+长(err))
+            令 now=二联(文(""),新文(数据(out),长(out))); 加(now,新文(数据(err),长(err)))
+            返回 成(now)
+        }
+        返回 成(列())
+    }
+    令 code=0; 令 ok=派(系统(0,"GetExitCodeProcess"),取(s+176),址(code))
+    结束后台()
+    若 非 ok 或 非 真文本(out) 或 非 真文本(err) { 返回 败("未取得退出状态或输出不是 UTF-8") }
+    令 row=二联(数文(code),out); 加(row,err)
+    返回 成(row)
+}

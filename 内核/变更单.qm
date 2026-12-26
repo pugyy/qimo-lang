@@ -1,0 +1,143 @@
+# 变更单只读取两版规则和用户指定的材料。交区按旧行、新行的源顺序编号，从 1 起。
+# 在两表都完整且无冲突的前提下，任意一条记录恰好属于一个旧行和一个新行。
+结构 变更区域（index：整数，kind：文本，condition：文本，witness：文本，before：文本，after：文本，oldReason：文本，newReason：文本，oldAt：文本，newAt：文本）
+结构 变更明细（record：整数，id：文本，region：整数）
+结构 变更来源（scope：文本，oldSHA256：文本，newSHA256：文本，specSHA256：文本，csvSHA256：文本）
+结构 变更计数（resultRegions：整数，reasonRegions：整数，records：整数，resultRecords：整数，reasonRecords：整数）
+结构 变更单（schema：文本，ok：布尔，gate：文本，name：文本，parameters：列表[文本]，source：变更来源，counts：变更计数，regions：列表[变更区域]，changes：列表[变更明细]，tests：文本）
+函数 变更处（位置：文本） → 文本 {
+    令 分段 = 分割（斜线（位置），"/"）
+    返回 分段[长度（分段）-1]
+}
+函数 变更键（前：整数，后：整数） → 文本 { 返回 文本（前） + “-” + 文本（后） }
+函数 代表调用（表：规表，段集：列表[数段]） → 文本 {
+    令 可变 点列：列表[数段] = []
+    遍历 段 在 段集 {
+        令 点 = 选点（段）
+        追加（点列，数段（点，点））
+    }
+    返回 快照式（表，点列）
+}
+操作 核对变更（旧：规表，新：规表，来源：变更来源，明细：文本，门槛：文本） → 变更单 {
+    核签（旧，新）
+    若 长度（旧.行）*长度（新.行） > 2097152 { 终止（“变更单的规则行对数超过 2097152，请拆分规则 [E203]”） }
+    令 可变 区：列表[变更区域] = []
+    令 可变 号：字典[整数] = 字典（）
+    令 可变 改 = 0
+    令 可变 量 = 0
+    令 可变 样：列表[文本] = []
+    令 可变 列名：列表[文本] = []
+    遍历 轴 在 新.轴 { 追加（列名，轴.名） }
+    遍历 i 在 范围（0，长度（旧.行）） {
+        令 甲 = 旧.行[i]
+        遍历 j 在 范围（0，长度（新.行）） {
+            令 乙 = 新.行[j]
+            若 甲.值 == 乙.值 且 甲.据文 == 乙.据文 { 继续 }
+            若 非 段相逢（甲.段，乙.段） { 继续 }
+            若 长度（区） >= 4096 { 终止（“变更区域超过 4096 个，请拆分规则 [E203]”） }
+            令 交 = 交域（甲.段，乙.段）
+            令 范 = 举例（新，交，真）
+            令 式 = 代表调用（新，交）
+            令 可变 类 = “reason”
+            若 甲.值 != 乙.值 { 类 = “result”
+                改 = 改+1 }
+            令 区号 = 长度（区）+1
+            令 项 = 变更区域（区号，类，范，式，显值（甲.值），显值（乙.值），甲.据文，乙.据文，变更处（甲.位置），变更处（乙.位置））
+            令 样本 = “    断言 ” + 式 + “ == ” + 快照值（新.输出型，乙.值） + "\n    断言 依据（" + 式 + “） == ” + 快照字（乙.据文）
+            量 = 量 + 字节长度（JSON（项）） + 字节长度（样本）
+            若 量 > 4194304 { 终止（“区域与样本超过 4 MiB，请拆分规则 [E203]”） }
+            记入（号，变更键（i，j），区号）
+            追加（区，项）
+            追加（样，样本）
+        }
+    }
+    令 可变 表 = 记录核对（0，0，0，[]）
+    令 可变 行列：列表[变更明细] = []
+    若 来源.csvSHA256 != “” {
+        表 = 核对记录（旧，新，明细）
+        遍历 录 在 表.各条 {
+            令 区号 = 取值（号，变更键（录.旧行，录.新行），0）
+            若 区号 < 1 { 终止（“明细与输入区域不符 [E203]”） }
+            追加（行列，变更明细（录.序号，录.编号，区号））
+        }
+    }
+    令 可变 代码 = “”
+    若 长度（样） > 0 {
+        代码 = “测试 ” + 快照字（新.名 + “ 变更样本”） + " {\n" + 拼接（样，"\n"） + "\n}\n"
+    }
+    令 计数 = 变更计数（改，长度（区）-改，表.总数，表.改值，表.改据）
+    令 通过 = 门槛 == “” 或 门槛 == “禁止改值” 且 改 == 0 或 门槛 == “禁止变化” 且 长度（区） == 0
+    返回 变更单（“qimo/change/1”，通过，门槛，新.名，列名，来源，计数，区，行列，代码）
+}
+函数 变更小结（单：变更单） → 文本 {
+    令 数 = 单.counts
+    令 可变 文 = “结果变化区域 ” + 文本（数.resultRegions） + “  仅依据变化区域 ” + 文本（数.reasonRegions）
+    若 单.source.csvSHA256 != “” { 文 = 文 + "\n" + 明细小结（数.records，数.resultRecords，数.reasonRecords） }
+    若 单.source.specSHA256 != “” { 文 = 文 + "\n新稿已通过外部约定全域核对" }
+    若 单.gate != “” {
+        若 单.ok { 文 = 文 + "\n通过  " + 单.gate }
+        否则 { 文 = 文 + "\n未通过  " + 单.gate + “ [E206]” }
+    }
+    返回 文
+}
+# 页面只用内联样式。项目数据只进入转义后的文本节点，锚点只用本工具产生的正整数。
+函数 变更页头（） → 文本 { 返回 "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n<title>契墨 · 变更单</title>\n<style>\n*{box-sizing:border-box}html{--paper:#f6f5f0;--box:#fffefa;--ink:#172f32;--light:#536665;--line:#d8ded7;--green:#106353;--red:#a24226;--tint:#e6f2eb}\nbody{background:var(--paper);color:var(--ink);font:16px/1.72 \"Microsoft YaHei UI\",\"PingFang SC\",system-ui,sans-serif;margin:0 auto;padding:32px 24px 56px;max-width:1000px;overflow-wrap:anywhere}\nheader,nav,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}\nheader{padding-bottom:18px;border-bottom:1px solid var(--line)}\nnav{margin-left:auto;font-size:14px}header strong{font-size:19px}i{background:#b2402d;color:white;padding:3px 5px;margin-right:7px;border-radius:6px;font:24px serif}\na{color:var(--green);text-underline-offset:4px}h1{font:650 clamp(30px,4.6vw,44px)/1.35 \"Songti SC\",SimSun,serif;margin:36px 0 8px}h2{font-size:21px;margin:32px 0 12px}h3{font-size:18px;margin:0}p{margin:5px 0 12px}small,footer,.muted,dt{color:var(--light);font-size:14px}\n.summary,article,details,.grid>div,.table,dl{border:1px solid var(--line);background:var(--box);padding:18px 22px;border-radius:11px}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:12px;margin-top:22px}\n.grid span{font-weight:650;font-size:34px;font-variant-numeric:tabular-nums;display:block;color:var(--green);line-height:1.25}\narticle{margin:14px 0;scroll-margin:12px}article:target{outline:3px solid var(--green)}\n.tag{display:inline-block;padding:1px 9px;border:1px solid;border-radius:6px;font-size:13px}\n.old,.fail{color:var(--red)}.new,.ok{color:var(--green)}.gate{padding:10px 16px;border-left:4px solid;background:var(--box);font-weight:600;margin:16px 0}\n.compare{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;margin:18px 0;padding-top:15px;border-top:1px solid var(--line)}\n.compare b{font-size:22px;display:block}.compare p,.compare b,td{white-space:pre-wrap;unicode-bidi:isolate}\n.sample{color:var(--green);background:var(--tint);padding:9px 13px;border-radius:7px}\n.table{padding:4px 16px;overflow:auto;max-height:420px}\ntable{width:100%;border-spacing:0;text-align:left}th{position:sticky;top:0;background:var(--box);font-size:14px;color:var(--light)}td,th{padding:9px 4px;border-bottom:1px solid var(--line)}td:first-child{width:18%}td:last-child{width:30%}\nsummary{font-weight:600;cursor:pointer}details{margin:16px 0}\ndl{display:grid;grid-template-columns:auto 1fr;gap:11px 18px}dd{margin:0}code,pre,dd{font:14px/1.7 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}\n@media(max-width:580px){body{padding:16px 14px 36px}nav{margin:0}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid>div,article,details,dl{padding:14px}.compare,dl{grid-template-columns:1fr}dl{gap:4px}dd{margin-bottom:6px}.row{gap:8px}th,td{font-size:13px}}\n@media(prefers-color-scheme:dark){html{--paper:#142120;--box:#1e2f2e;--ink:#f7f4e8;--light:#bccac8;--line:#405754;--green:#83ddbc;--red:#ffb099;--tint:#253e36}}\n@media print{html{--paper:white;--box:white;--ink:black;--line:#bbb;--green:#124e43;--red:#862508;--light:#344;--tint:white}body{font-size:11pt;padding:0}.table{max-height:none;overflow:visible}nav{display:none}th{position:static}article,table tr{break-inside:avoid}a{text-decoration:none}}\n</style></head><body>\n<header id=\"top\"><strong><i>契</i>契墨 · 变更单</strong><small>Qimo 1.0.0</small><nav><a href=\"#regions\">输入区域</a><a href=\"#records\">记录</a><a href=\"#tests\">测试</a><a href=\"#source\">核对来源</a></nav></header>" }
+函数 页文（原：文本） → 文本 {
+    返回 替换（替换（替换（原，"&"，"&amp;"），"<"，"&lt;"），">"，"&gt;"）
+}
+函数 页指标（名：文本，数：整数） → 文本 {
+    返回 "<div><span>" + 文本（数） + "</span><small>" + 名 + "</small></div>"
+}
+函数 页对列（类：文本，版：文本，值：文本，理由：文本，位置：文本） → 文本 {
+    令 可变 据 = 页文（理由）
+    若 据 == “” { 据 = "<span class=muted>未写依据</span>" }
+    返回 "<div><small>" + 版 + " · " + 页文（位置） + "</small><b class=" + 类 + ">" + 页文（值） + "</b><p>" + 据 + "</p></div>"
+}
+函数 页区域（项：变更区域） → 文本 {
+    令 可变 旗 = "<span class='tag new'>仅依据变化</span>"
+    若 项.kind == "result" { 旗 = "<span class='tag old'>结果变化</span>" }
+    令 号 = 文本（项.index）
+    令 两列 = 页对列（"old"，“原稿”，项.before，项.oldReason，项.oldAt） + 页对列（"new"，“新稿”，项.after，项.newReason，项.newAt）
+    返回 "<article id=r" + 号 + "><div class=row><small>#" + 号 + "</small>" + 旗 + "<h3>" + 页文（项.condition） + "</h3></div><div class=compare>" + 两列 + "</div><div class=sample>复测输入　<code>" + 页文（项.witness） + "</code></div></article>"
+}
+函数 写变更页（单：变更单） → 文本 {
+    令 数 = 单.counts
+    令 源 = 单.source
+    令 可变 页 = [变更页头（），"<main><h1>" + 页文（单.name） + " 的规则改动</h1><p class=muted>按 " + 页文（拼接（单.parameters，“、”）） + " 划分输入区域。以下仅比较这张表的返回值与依据。</p>"]
+    若 单.gate != “” {
+        若 单.ok { 追加（页，"<p class='gate ok'>通过检查　" + 页文（单.gate） + "</p>"） }
+        否则 { 追加（页，"<p class='gate fail'>未通过检查　" + 页文（单.gate） + " [E206]</p>"） }
+    }
+    追加（页，"<div class=grid>" + 页指标（“结果变化区域”，数.resultRegions） + 页指标（“仅依据变化区域”，数.reasonRegions））
+    若 源.csvSHA256 != “” {
+        追加（页，页指标（“核对记录”，数.records） + 页指标（“结果变化记录”，数.resultRecords） + 页指标（“仅依据变化记录”，数.reasonRecords））
+    }
+    追加（页，"</div><h2 id=regions>哪些输入会受影响</h2>"）
+    若 长度（单.regions） == 0 { 追加（页，"<p class=summary>在这张表的全部输入范围内，两版结果与依据均相同。</p>"） }
+    否则 {
+        追加（页，"<p class=muted>每个区域来自原稿和新稿中相交的两条规则。区域内任一输入都会遇到所列变化。结果和依据同时改变时，只计入结果变化。</p>"）
+        遍历 区 在 单.regions { 追加（页，页区域（区）） }
+    }
+    追加（页，"<h2 id=records>明细里有哪些记录</h2>"）
+    若 源.csvSHA256 == “” { 追加（页，"<p class=summary>本次未提供明细。上面的区域比较仍覆盖全部规则输入。</p>"） }
+    否则 若 长度（单.changes） == 0 { 追加（页，"<p class=summary>提交的明细中没有受影响的记录。</p>"） }
+    否则 {
+        追加（页，"<p class=muted>序号从表头后的第一条记录开始。选择区域编号可回看对应规则。分享前请确认记录编号可以披露。</p><div class=table><table><thead><tr><th>序号</th><th>记录编号</th><th>对应区域</th></tr></thead><tbody>"）
+        遍历 行 在 单.changes {
+            令 号 = 文本（行.region）
+            追加（页，"<tr><td>" + 文本（行.record） + "</td><td>" + 页文（JSON（行.id）） + "</td><td><a href=#r" + 号 + ">区域 #" + 号 + "</a></td></tr>"）
+        }
+        追加（页，"</tbody></table></div>"）
+    }
+    追加（页，"<h2 id=tests>怎样复测</h2>"）
+    若 单.tests == “” { 追加（页，"<p>没有变化区域，无需生成差异样本。</p>"） }
+    否则 {
+        追加（页，"<p class=muted>每个区域取一个代表点。下方断言取自新稿，生成时没有执行。确认改动符合意图后，可将这段代码放到能调用该规则的文件末尾，再运行 qimo 测试。</p><details open><summary>契墨测试代码</summary><pre>" + 页文（单.tests） + "</pre></details>"）
+    }
+    追加（页，"<h2 id=source>核对来源</h2><p class=muted>SHA-256 · " + 页文（源.scope） + "。摘要供比对输入，不能认证发布者身份。</p><dl><dt>原稿</dt><dd>" + 页文（源.oldSHA256） + "</dd><dt>新稿</dt><dd>" + 页文（源.newSHA256） + "</dd>"）
+    若 源.csvSHA256 != “” { 追加（页，"<dt>明细</dt><dd>" + 页文（源.csvSHA256） + "</dd>"） }
+    若 源.specSHA256 != “” { 追加（页，"<dt>人工约定</dt><dd>" + 页文（源.specSHA256） + " · 新稿已通过全域核对</dd>"） }
+    否则 { 追加（页，"<dt>人工约定</dt><dd>本次未核对</dd>"） }
+    追加（页，"</dl></main><footer><a href=#top>回到开头</a>　·　契墨 Qimo 1.0.0　·　静态比较，未运行项目代码</footer></body></html>"）
+    返回 拼接（页，"\n"）
+}

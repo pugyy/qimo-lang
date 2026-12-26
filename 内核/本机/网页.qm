@@ -1,0 +1,118 @@
+# 只走 WinHTTP 的 HTTP(S) 客户端。TLS 沿用系统证书验证和默认安全策略。
+函数 宽段(ptr,n) {
+    令 tmp=数据(新文(0,2*n+2))
+    若 n { 搬(tmp,ptr,n*2) }
+    返回 tmp
+}
+函数 网页正文(h,strict) {
+    令 status=0; 令 size=4
+    若 非 派(系统(7,"WinHttpQueryHeaders"),h,536870931,0,址(status),址(size),0) {
+        返回 败("读取 HTTP 状态失败")
+    }
+    若 status<200 或 status>=300 或 strict 且 status!=200 { 返回 二联(0,合(文("HTTP "),数文(status))) }
+    令 get=系统(7,"WinHttpReadData")
+    令 ticks=系统(0,"GetTickCount64")
+    令 start=派(ticks)
+    令 sum=0; 令 parts=列()
+    令 buf=数据(新文(0,32768))
+    当 1 {
+        若 派(ticks)-start>15000 { 返回 败("HTTP 响应超时") }
+        令 got=0
+        若 非 派(get,h,buf,32768,址(got)) { 返回 败("读取 HTTP 内容失败") }
+        若 非 got {
+            令 p=连(parts,文(""))
+            若 sum>0 且 非 MultiByteToWideChar(65001,8,数据(p),sum,0,0) { 返回 败("HTTP 内容需要 UTF-8") }
+            若 非 strict 且 sum>=3 且 同串(数据(p),"﻿",3) { p=新文(数据(p)+3,sum-3) }
+            返回 成(p)
+        }
+        sum=sum+got
+        若 sum>8388608 { 返回 败("HTTP 内容超过 8 MiB") }
+        加(parts,新文(buf,got))
+    }
+}
+函数 网页发送(h,body,mime,strict) {
+    若 strict {
+        令 policy=0
+        若 非 派(系统(7,"WinHttpSetOption"),h,88,址(policy),4) { 返回 败("无法禁止重定向") }
+    }
+    令 headers=0; 令 hlen=0; 令 buf=0; 令 n=0
+    若 body {
+        若 非 长(mime) 或 长(mime)>256 或 寻(mime,文("/"),0)<=0 { 返回 败("HTTP 内容类型无效") }
+        令 i=0
+        当 i<长(mime) {
+            令 c=字节(数据(mime)+i)
+            若 c<32 或 c>=127 { 返回 败("HTTP 内容类型包含非法字符") }
+            i=i+1
+        }
+        headers=宽(合(文("Content-Type: "),mime))
+        hlen= -1
+        n=长(body)
+        buf=数据(body)
+    }
+    若 非 派(系统(7,"WinHttpSendRequest"),h,headers,hlen,buf,n,n,0) { 返回 败("HTTP 请求发送失败") }
+    若 非 派(系统(7,"WinHttpReceiveResponse"),h,0) { 返回 败("HTTP 连接、证书或读取失败") }
+    返回 网页正文(h,strict)
+}
+# 每个线程同一时间只处理一个请求。关闭时等待异步句柄的最后一条通知。
+函数 网关句() {
+    令 p=全局()+832
+    当 p>=全局()+816 {
+        令 h=取(p)
+        若 h { 存(p,0); 派(系统(7,"WinHttpCloseHandle"),h) }
+        若 p==全局()+832 且 取(全局()+840) {
+            令 events=全局()+840
+            WaitForSingleObject(取(events+8),4294967295)
+            CloseHandle(取(events)); CloseHandle(取(events+8))
+            清(events,48)
+        }
+        p=p-8
+    }
+}
+函数 网开(url,method,timeout,flagsOpen,err) {
+    若 非 长(url) 或 长(url)>32767 { 返回 形错(err,"HTTP 地址无效") }
+    令 i=0
+    当 i<长(url) {
+        令 c=字节(数据(url)+i)
+        若 c<32 或 c==127 或 c==92 { 返回 形错(err,"HTTP 地址含控制字符或反斜杠") }
+        i=i+1
+    }
+    若 非 MultiByteToWideChar(65001,8,数据(url),长(url),0,0) { 返回 形错(err,"HTTP 地址编码错误") }
+    令 uc=数据(新文(0,104))
+    存低字(uc,104)
+    存低字(uc+16,-1); 存低字(uc+32,-1)
+    存低字(uc+48,-1); 存低字(uc+64,-1)
+    存低字(uc+80,-1); 存低字(uc+96,-1)
+    若 非 派(系统(7,"WinHttpCrackUrl"),宽(url),0,0,uc) { 返回 形错(err,"只支持 HTTP/HTTPS") }
+    令 scheme=低字(uc+20)
+    若 (scheme!=1 且 scheme!=2) 或 非 低字(uc+32) 或 低字(uc+48) 或 低字(uc+64) { 返回 形错(err,"只支持不含账号的 HTTP/HTTPS 地址") }
+    令 host=宽段(取(uc+24),低字(uc+32))
+    令 path=窄(宽段(取(uc+72),低字(uc+80)))
+    若 非 长(path) { path=文("/") }
+    令 extra=窄(宽段(取(uc+88),低字(uc+96)))
+    令 frag=寻(extra,文("#"),0)
+    若 frag>=0 { extra=新文(数据(extra),frag) }
+    令 flags=0
+    若 scheme==2 { flags=8388608 }
+    令 g=全局()
+    令 session=派(系统(7,"WinHttpOpen"),宽(文("Qimo/1.0")),0,0,0,flagsOpen)
+    若 非 session { 返回 形错(err,"启动 HTTP 客户端失败") }
+    存(g+816,session)
+    若 非 派(系统(7,"WinHttpSetTimeouts"),session,timeout,timeout,timeout,timeout) { 返回 形错(err,"HTTP 超时设置失败") }
+    令 conn=派(系统(7,"WinHttpConnect"),session,host,半字(uc+36),0)
+    若 非 conn { 返回 形错(err,"无法连接 HTTP 主机") }
+    存(g+824,conn)
+    令 req=派(系统(7,"WinHttpOpenRequest"),conn,宽(method),宽(合(path,extra)),0,0,0,flags)
+    若 非 req { 返回 形错(err,"无法创建 HTTP 请求") }
+    存(g+832,req)
+    返回 req
+}
+函数 网页(url,body,mime,strict) {
+    令 method=文("GET")
+    若 body { method=文("POST") }
+    令 err=0; 令 req=网开(url,method,15000,0,址(err))
+    令 result=0
+    若 req { result=网页发送(req,body,mime,strict) }
+    否则 { result=二联(0,err) }
+    网关句()
+    返回 result
+}

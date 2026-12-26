@@ -1,0 +1,74 @@
+# 单次扫描在进程锁内完成选择与提交。超时、关闭和取消路径不会消费任何未选消息。
+# 进程 +1080/1088 是择收、择发条件变量，+1096/1104 是各自的等待者数。
+函数 管择(args,send,typed) {
+    令 n=长(args)-1-send
+    令 limit=还数(项(args,长(args)-1))
+    若 n<2 或 n>32 或 limit<0 或 limit>60000 { 返回 败("择收或择发需要 2 至 32 个通道和 0 至 60000 毫秒等待时限 [E302]") }
+    令 ids=数据(新文(0,n*8)); 令 i=0
+    当 i<n {
+        令 id=还数(项(args,i+send))
+        令 j=0
+        当 j<i {
+            若 取(ids+8*j)==id { 返回 败("同一通道不能重复参加选择 [E302]") }
+            j=j+1
+        }
+        存(ids+8*i,id)
+        i=i+1
+    }
+    令 g=全局(); 令 lock=进程()+1032
+    令 signal=进程()+1080+8*send
+    令 turn=g+944+8*send
+    令 start=GetTickCount64()
+    管预备(g)
+    令 msg=0
+    若 send {
+        令 val=项(args,0)
+        若 typed { msg=造信(val) } 否则 { msg=管文封(val) }
+        若 非 msg { 返回 管错("通道消息超过内存限额 [E302]",1) }
+    }
+    当 1 {
+        检查取消()
+        AcquireSRWLockExclusive(lock)
+        令 open=0; 令 pick= -1; 令 slot=0
+        i=0
+        当 i<n {
+            令 ix=(取(turn)+i)%n
+            令 q=管槽(取(ids+8*ix))
+            若 非 q 或 (取(q+40) & 2)!=typed {
+                ReleaseSRWLockExclusive(lock)
+                返回 管错("候选通道已释放或类型不符 [E302]",1)
+            }
+            令 live=非 (取(q+40) & 1)
+            若 live { open=1 }
+            若 pick<0 且 (非 send 且 取(q+32) 或 send 且 live 且 取(q+32)<取(q+16)) {
+                pick=ix; slot=q
+            }
+            i=i+1
+        }
+        若 pick>=0 {
+            存(turn,(pick+1)%n)
+            若 send {
+                管入列(slot,msg,g)
+                ReleaseSRWLockExclusive(lock)
+                返回 成(数(pick))
+            }
+            msg=管出列(slot,g)
+            ReleaseSRWLockExclusive(lock)
+            令 value=管开封(msg,typed)
+            令 packet=对象(4,2)
+            存(packet+48,文("到件 序号 内容"))
+            加(packet,数(pick)); 加(packet,value)
+            返回 成(packet)
+        }
+        若 非 open { ReleaseSRWLockExclusive(lock); 返回 管错("全部通道已关闭 [E302]",1) }
+        令 remain=limit-(GetTickCount64()-start)
+        若 remain<=0 { ReleaseSRWLockExclusive(lock); 返回 管错("通道等待超时 [E302]",1) }
+        若 取(g+368) 且 remain>12 { remain=12 }
+        存(signal+16,取(signal+16)+1)
+        令 ok=派(取(g+648),signal,lock,remain,0)
+        令 last=GetLastError()
+        存(signal+16,取(signal+16)-1)
+        ReleaseSRWLockExclusive(lock)
+        若 非 ok 且 last!=1460 { 返回 管错("通道等待失败 [E302]",1) }
+    }
+}

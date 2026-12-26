@@ -1,0 +1,123 @@
+# 行号状态按控件分配。0 暂停行、8 断点数、16 点击行、24 后存放至多 128 个断点。
+函数 号记录(id) {
+    令 o=窗录()
+    若 非 o 或 非 取(o+240) 或 id<1 或 id>长(取(全局()+304)) { 返回 0 }
+    返回 取(取(o+240)+8*id)
+}
+函数 号销毁(o,n) {
+    若 非 取(o+240) { 返回 0 }
+    令 i=1
+    当 i<=n {
+        释放(号记录(i),1048)
+        i=i+1
+    }
+    释放(取(o+240),(n+1)*8)
+}
+函数 号编辑(target) {
+    令 rows=取(全局()+304); 令 i=0
+    当 i<长(rows) {
+        令 row=项(rows,i)
+        若 文同(项(row,1),target) 且 是码框(项(row,0)) { 返回 控柄(i) }
+        i=i+1
+    }
+    返回 0
+}
+函数 号调(h,m,w,l,id,ref) {
+    若 m==513 {
+        令 rec=号记录(id)
+        若 rec {
+            令 code=号编辑(项(项(取(全局()+304),id-1),2))
+            若 code {
+                令 y=(l>>16) & 65535; 令 pt=y<<32
+                令 line=0
+                若 彩框(code) {
+                    令 first=消息(code,1063,0,址(pt))
+                    line=消息(code,1078,0,first)
+                } 否则 { line=(消息(code,215,0,y<<16)>>16) & 65535 }
+                若 line>=0 且 line<消息(code,186,0,0) {
+                    令 index=消息(code,187,line,0)
+                    若 彩框(code) {
+                        消息(code,1062,址(pt),index)
+                        若 y>=(pt>>32)+实像(25) { 返回 0 }
+                    }
+                    存(rec+16,line+1)
+                    派(系统(3,"PostMessageW"),取(全局()+296),32877,id,h)
+                }
+            }
+        }
+        返回 0
+    }
+    若 m==130 { 派(系统(5,"RemoveWindowSubclass"),h,入口(号调),id) }
+    返回 派(系统(5,"DefSubclassProc"),h,m,w,l)
+}
+函数 点标(dc,rec,line,y,ink) {
+    若 非 rec { 返回 0 }
+    令 stop=取(rec)==line
+    令 i=0; 令 found=0
+    当 i<取(rec+8) 且 非 found {
+        若 取(rec+24+i*8)==line { found=1 }
+        i=i+1
+    }
+    若 非 stop 且 非 found { 返回 0 }
+    令 color=ink
+    若 窗色(窗录()) {
+        color=2705084
+        若 stop { color=6121216 }
+    }
+    令 stock=系统(4,"GetStockObject"); 令 sel=系统(4,"SelectObject")
+    派(sel,dc,派(stock,19)); 派(sel,dc,派(stock,18))
+    派(系统(4,"SetDCPenColor"),dc,color); 派(系统(4,"SetDCBrushColor"),dc,color)
+    若 stop { 派(系统(4,"RoundRect"),dc,实像(2),y+实像(5),实像(7),y+实像(20),实像(3),实像(3)) }
+    若 found { 派(系统(4,"Ellipse"),dc,实像(10),y+实像(8),实像(18),y+实像(16)) }
+}
+函数 编辑光标词(h,k) {
+    若 k!=10 且 k!=3 且 k!=4 且 k!=11 且 k!=12 { 返回 文("") }
+    令 start=0; 令 end=0
+    消息(h,176,址(start),址(end))
+    令 n=派(系统(3,"GetWindowTextLengthW"),h)
+    若 n<1 或 n>4194304 或 end>n 或 start>end 或 end-start>2048 { 返回 文("") }
+    令 a=0; 令 b=end+256
+    若 start>256 { a=start-256 }
+    若 b>n { b=n }
+    令 buf=0
+    若 彩框(h) {
+        buf=数据(新文(0,(b-a)*2+4))
+        n=彩片(h,buf,a,b)
+        start=start-a; end=end-a
+    } 否则 {
+        buf=数据(新文(0,n*2+2))
+        n=派(系统(3,"GetWindowTextW"),h,buf,n+1)
+    }
+    若 n<end { 返回 文("") }
+    若 start==end {
+        当 start>0 且 彩名(半字(buf+start*2-2)) 且 end-start<256 { start=start-1 }
+        当 end<n 且 彩名(半字(buf+end*2)) 且 end-start<256 { end=end+1 }
+    }
+    存十六(buf+end*2,0)
+    返回 窄(buf+start*2)
+}
+函数 编辑功能(op,a,b,c) {
+    需(窗录() 且 取(全局()+296),"未打开窗口")
+    令 h=窗找(a); 令 id=派(系统(3,"GetDlgCtrlID"),h)
+    需(id>0 且 id<=长(取(全局()+304)),"控件序号无效")
+    令 k=控型(项(项(取(全局()+304),id-1),0))
+    若 op==235 {
+        需(k==10 或 k==11 或 k==4,"需要多行文本控件")
+        消息(h,177,-1,-1)
+        消息(h,277,7,0)
+        返回 0
+    }
+    若 op==236 { 返回 编辑光标词(h,k) }
+    令 rec=号记录(id)
+    需(k==13 且 rec,"需要行号栏控件")
+    需(长(b)<=128 且 还数(c)>=0,"行号标记无效或超过 128 项")
+    令 i=0
+    当 i<长(b) {
+        令 v=还数(项(b,i))
+        需(v>0,"断点行号从一开始")
+        存(rec+24+i*8,v); i=i+1
+    }
+    存(rec,还数(c)); 存(rec+8,i)
+    派(系统(3,"InvalidateRect"),h,0,0)
+    返回 0
+}

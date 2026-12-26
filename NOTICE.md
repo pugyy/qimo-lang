@@ -1,13 +1,17 @@
 # 契墨 Qimo · 版权与第三方声明
 
-**© 2026 DXK（[pugyy](https://github.com/pugyy)）**　·　[官方仓库](https://github.com/pugyy/qimo-lang)　·　[项目许可](LICENSE)
+**© 2026 DXK（[pugyy](https://github.com/pugyy)）**　·　[官方仓库](https://github.com/pugyy/qimo-lang)　·　[版权与许可协议](LICENSE)
 
-契墨公开源码供个人非商业学习、教学、研究和评估。项目许可只适用于作者享有权利的部分。下列材料由各自权利人授权，具体以所附声明为准。精简包只包含其中适用的部分。
+本项目源码公开，供个人按协议非商业学习、教学、研究和评估。作者仅就自己享有权利的部分授予许可。原有第三方许可和版权声明继续有效。
 
-| 材料 | 在契墨中的用途 | 来源与许可 |
-|---|---|---|
-| pinyin-data 0.16.2 | 中文拼音数据，每字取首个读音 | [来源与原始摘要](compiler/pinyin/source.txt) · [MIT 声明](compiler/pinyin/LICENSE) |
-| Go 运行时、wasm_exec.js | 完整前端与网页研习台 | [Go 许可证](web/Go-LICENSE.txt)，离线研习台也可在「版权与许可」中阅读 |
-| bflat 8.0.2 及随附组件 | Windows 完整包的可选原生构建工具 | [上游项目](https://github.com/bflattened/bflat) · 完整包内的 工具/bflat/LICENSE.TXT 和 THIRD-PARTY-NOTICES.TXT |
+## 汉字读音
 
-欢迎直接分享[项目主页](https://github.com/pugyy/qimo-lang)或[官方发布页](https://github.com/pugyy/qimo-lang/releases)。请保留原作者和项目出处，未经书面许可请勿另行上传安装包、镜像或修改版。
+`第三方/pinyin-data` 随附 [pinyin-data](https://github.com/mozillazg/pinyin-data) 0.16.2 的 [MIT 许可原文](第三方/pinyin-data/LICENSE)和[来源及原始文件摘要](第三方/pinyin-data/source.txt)。契墨按汉字保留第一个读音，共 44,440 条。多音字的读音不会随上下文改变。
+
+完整包中的 `内核/字音表.qm` 包含读音数据和许可文本。浏览器研习台可从「版权与许可」查看。使用读音表的本机程序可用 `--qimo-licenses` 显示声明。
+
+## 版本范围
+
+[协议第七条](LICENSE)同时涵盖早期版本曾使用的第三方材料。这份 V1.0.0 的 Windows 开发包和离线研习台已移除 Go 运行时、wasm_exec.js 和 bflat 工具包。早期制品仍需查阅其随附声明。原生程序使用 Windows 提供的系统组件。
+
+欢迎分享[官方发布页](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)。请保留作者署名和项目出处，未经书面许可请勿重新上传安装包、镜像或修改版。

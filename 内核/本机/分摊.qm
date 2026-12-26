@@ -1,0 +1,121 @@
+# 先分配绝对金额的整数刻度，再按余数从大到小补足尾差。归并相等时取左，
+# 保证同一输入总是先补靠前的行。负金额在完成分配后统一恢复符号。
+函数 权数字(n,p) {
+    令 k=0
+    当 n { 存八(p+k,n%10); k=k+1; n=n/10 }
+    返回 k
+}
+函数 位累加(a,b,n) {
+    令 i=0; 令 carry=0
+    当 i<n 或 carry {
+        令 sum=字节(a+i)+carry
+        若 i<n { sum=sum+字节(b+i) }
+        存八(a+i,sum%10)
+        carry=sum/10
+        i=i+1
+    }
+}
+函数 余在前(p,q) {
+    返回 定绝比(p+56,字节(p+88),q+56,字节(q+88))>=0
+}
+函数 余排序(base,count,bonus) {
+    令 a=base+96*count; 令 b=a+8*count
+    令 i=0
+    当 i<count { 存(a+8*i,base+96*i); i=i+1 }
+    令 width=1
+    当 width<count {
+        检查取消()
+        令 start=0
+        当 start<count {
+            令 mid=start+width; 令 end=mid+width
+            若 mid>count { mid=count }
+            若 end>count { end=count }
+            令 left=start; 令 right=mid
+            令 k=start
+            当 k<end {
+                若 right==end 或 left<mid 且 余在前(取(a+8*left),取(a+8*right)) {
+                    存(b+8*k,取(a+8*left)); left=left+1
+                } 否则 { 存(b+8*k,取(a+8*right)); right=right+1 }
+                k=k+1
+            }
+            start=end
+        }
+        令 swap=a; a=b; b=swap
+        width=width*2
+    }
+    i=0
+    当 i<bonus { 存八(取(a+8*i)+89,1); i=i+1 }
+}
+# 上限 65536 个非负 int64 权重，和至多 24 位，余数总和至多 29 位。
+# 每个商不超过总金额的绝对刻度（38+18 位），乘积最多 75 位。
+函数 份商(base,w,buf,na,nb) {
+    令 input=buf; 令 total=buf+64; 令 digits=buf+96
+    令 product=buf+128; 令 rem=buf+224; 令 q=buf+256; 令 all=buf+352
+    令 i=0
+    当 i<长(w) {
+        若 (i & 1023)==0 { 检查取消() }
+        令 row=base+96*i
+        令 nw=权数字(还数(项(w,i)),digits)
+        若 nw {
+            清(product,224)
+            定积位(input,na,digits,nw,product)
+            令 nr=定商位(product,na+nw,total,nb,q,rem)
+            令 nq=有效宽(q,na+nw)
+            需(nq<=56 且 nr<=24,"分摊中间结果超出范围 [E510]")
+            存八(row+88,nr); 存八(row+90,nq)
+            搬(row,q,nq); 搬(row+56,rem,nr)
+            位累加(all,rem,nr)
+        }
+        i=i+1
+    }
+    清(rem,128)
+    令 n=有效宽(all,32)
+    需(非 定商位(all,n,total,nb,q,rem),"分摊余数不守恒 [E510]")
+    令 count=0
+    当 n { n=n-1; count=count*10+字节(q+n) }
+    需(count>=0 且 count<长(w),"尾差计数异常 [E510]")
+    返回 count
+}
+函数 份表(base,count,scale,sign,integer,unit) {
+    令 result=对象(4,count); 令 i=0
+    当 i<count {
+        令 row=base+96*i
+        令 n=字节(row+90)
+        若 字节(row+89) { n=定进(row,n,sign,6,0) }
+        令 val=定归(row,n,scale,sign)
+        若 非 val { 返回 败("有份额超出定点表示范围 [E111]") }
+        若 integer { val=解析(定文(val,0)); 需(val,"分摊整数转换失败 [E510]") }
+        若 unit { val=单位值(val,unit) }
+        加(result,val); i=i+1
+    }
+    返回 成(result)
+}
+函数 分摊值(value,w,places) {
+    令 count=长(w)
+    若 count<1 或 count>65536 { 返回 败("分摊需要 1 至 65536 个权重 [E111]") }
+    令 unit=0
+    若 种(value)==6 { unit=项(value,1) }
+    令 integer=种(原数(value))==1
+    令 val=定数(value)
+    令 s=字节(数据(val)+1)
+    若 places<s 或 places>18 { 返回 败("小数位应在 0 至 18，分摊前请先舍入到指定精度 [E111]") }
+    令 buf=定缓()
+    令 den=buf+64
+    令 i=0
+    当 i<count {
+        令 weight=还数(项(w,i))
+        若 weight<0 { 返回 败("分摊权重不能为负 [E111]") }
+        位累加(den,buf+96,权数字(weight,buf+96))
+        i=i+1
+    }
+    令 nb=有效宽(den,32)
+    若 非 nb { 返回 败("分摊权重不能全为零 [E111]") }
+    搬(buf+places-s,数据(val)+2,长(val)-2)
+    令 na=长(val)-2+places-s
+    令 work=分配(count*112)
+    令 bonus=份商(work,w,buf,na,nb)
+    若 bonus { 余排序(work,count,bonus) }
+    令 ret=份表(work,count,places,字节(数据(val)),integer,unit)
+    释放(work,count*112)
+    返回 ret
+}

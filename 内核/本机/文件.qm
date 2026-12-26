@@ -1,0 +1,97 @@
+# 使用 Windows CNG 计算标准摘要和 HMAC，结果始终为小写十六进制。
+函数 摘要(text,key) {
+    令 provider=0; 令 flags=0
+    令 secret=0; 令 n=0
+    若 key { secret=数据(key); n=长(key); flags=8 }
+    需(派(系统(6,"BCryptOpenAlgorithmProvider"),址(provider),宽(文("SHA256")),0,flags)==0,"摘要服务不可用")
+    令 out=新文(0,32)
+    令 rc=派(系统(6,"BCryptHash"),provider,secret,n,数据(text),长(text),数据(out),32)
+    派(系统(6,"BCryptCloseAlgorithmProvider"),provider,0)
+    需(rc==0,"摘要计算失败")
+    令 hex=编解(out,1)
+    令 i=0
+    当 i<64 {
+        令 x=数据(hex)+i
+        若 字节(x)>=65 { 存八(x,字节(x)+32) }
+        i=i+1
+    }
+    返回 hex
+}
+函数 文件属性(w) { 返回 派(系统(0,"GetFileAttributesW"),w) & 4294967295 }
+# 精简的服务环境可能没有 TEMP。退回系统登记的 LocalAppData，绝不往当前目录写临时程序。
+函数 本机用户根() {
+    令 guid=编解(文("8527B3F1BA6FCF4F9D557B8E7F157091"),0)
+    令 addr=0; 令 ret=0
+    令 hr=派(系统(14,"SHGetKnownFolderPath"),数据(guid),0,0,址(addr))
+    若 addr {
+        若 hr==0 { ret=窄(addr) }
+        派(系统(13,"CoTaskMemFree"),addr)
+    }
+    返回 ret
+}
+函数 文件临时() {
+    令 dir=数据(新文(0,65536))
+    令 n=派(系统(0,"GetTempPathW"),32768,dir)
+    令 p=数据(新文(0,524))
+    令 make=系统(0,"GetTempFileNameW"); 令 prefix=宽(文("qmo"))
+    若 n>0 且 n<=246 且 派(make,dir,prefix,0,p) { 返回 成(窄(p)) }
+    令 home=本机用户根()
+    若 home 且 长(home)<246 且 派(make,宽(home),prefix,0,p) { 返回 成(窄(p)) }
+    返回 败("临时目录不可用或过长")
+}
+函数 确保目录(w) {
+    令 attr=文件属性(w)
+    若 attr!=4294967295 { 返回 attr & 16 }
+    若 派(系统(0,"CreateDirectoryW"),w,0) { 返回 1 }
+    attr=文件属性(w)
+    返回 attr!=4294967295 且 (attr & 16)!=0
+}
+函数 创建目录(p) {
+    若 非 长(p) { 返回 败("目录不能为空") }
+    令 w=数据(新文(0,65536))
+    令 n=派(系统(0,"GetFullPathNameW"),宽(p),32768,w,0)
+    若 n==0 或 n>=32768 { 返回 败("目录名无效") }
+    令 i=3
+    若 半字(w)==92 且 半字(w+2)==92 {
+        令 parts=0
+        i=2
+        当 i<n 且 parts<2 {
+            若 半字(w+2*i)==92 { parts=parts+1 }
+            i=i+1
+        }
+    }
+    当 i<n {
+        若 半字(w+2*i)==92 {
+            存十六(w+2*i,0)
+            若 非 确保目录(w) { 返回 败("无法创建上级目录") }
+            存十六(w+2*i,92)
+        }
+        i=i+1
+    }
+    若 非 确保目录(w) { 返回 败("无法创建目录") }
+    返回 成(窄(w))
+}
+函数 拼路径(p,q) {
+    若 非 长(p) { 返回 q }
+    若 非 长(q) { 返回 p }
+    令 t=数据(q)
+    若 字节(t)==47 或 字节(t)==92 或 长(q)>1 且 字节(t+1)==58 { 返回 q }
+    令 c=字节(数据(p)+长(p)-1)
+    若 c==47 或 c==92 或 c==58 { 返回 合(p,q) }
+    返回 合(合(p,文("\\")),q)
+}
+函数 文件操作(op,a,b) {
+    若 op==70 或 op==71 { 返回 摘要(a,b) }
+    若 op==72 { 返回 真值(文件属性(宽(a))!=4294967295) }
+    若 op==73 { 返回 文件临时() }
+    若 op==74 {
+        若 派(系统(0,"MoveFileW"),宽(a),宽(b)) { 返回 成(6) }
+        返回 败("改名失败，请检查源路径、权限或目标重名")
+    }
+    若 op==75 {
+        若 派(系统(0,"DeleteFileW"),宽(a)) { 返回 成(6) }
+        返回 败("删除失败或文件不存在")
+    }
+    若 op==76 { 返回 创建目录(a) }
+    返回 拼路径(a,b)
+}

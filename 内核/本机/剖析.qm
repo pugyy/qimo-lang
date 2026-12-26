@@ -1,0 +1,125 @@
+# 剖析构建才会链接。每线程的调用栈和桶不共享，只在退出线程时合并。
+# 记录为 后继、程序内名称地址、次数、自身时钟、含子调用时钟、直接分配字节。
+函数 剖时() {
+    令 tick=0
+    派(取(进程()+1128),址(tick))
+    返回 tick
+}
+函数 开剖析() {
+    令 g=进程()
+    令 freq=0
+    需(派(系统(0,"QueryPerformanceFrequency"),址(freq)) 且 freq>0,"剖析时钟不可用 [E319]")
+    存(g+1128,系统(0,"QueryPerformanceCounter"))
+    存(g+1136,freq)
+    令 agg=HeapAlloc(GetProcessHeap(),8,32800)
+    需(agg,"无法启动剖析 [E319]")
+    存(g+1112,agg)
+    存(g+1144,剖时())
+    返回 0
+}
+函数 剖位(t,name) {
+    令 idx=((name>>4) ^ (name>>13)) & 2047
+    令 b=t+16416+idx*8
+    当 取(b) 且 取(取(b)+8)!=name { b=取(b) }
+    返回 b
+}
+函数 剖入(g,name) {
+    令 t=取(g+968)
+    若 非 t {
+        t=HeapAlloc(GetProcessHeap(),8,32800)
+        需(t,"无法分配剖析栈 [E319]")
+        存(g+968,t)
+    }
+    若 非 name { name="匿名调用" }
+    令 cell=剖位(t,name); 令 item=取(cell)
+    若 非 item {
+        item=HeapAlloc(GetProcessHeap(),8,48)
+        需(item,"无法分配剖析条目 [E319]")
+        存(item+8,name); 存(cell,item)
+    }
+    令 d=取(t+8)
+    令 now=剖时()
+    令 parent=取(g+976)
+    若 parent { 存(parent+24,取(parent+24)+now-取(t)) }
+    令 frame=t+32+16*d
+    存(frame,item); 存(frame+8,now)
+    存(item+16,取(item+16)+1)
+    存(t,now); 存(t+8,d+1); 存(g+976,item)
+}
+函数 剖出(g,now) {
+    令 t=取(g+968)
+    若 非 t 或 非 取(t+8) { 返回 0 }
+    令 d=取(t+8)-1
+    令 frame=t+32+d*16
+    令 item=取(frame)
+    存(item+24,取(item+24)+now-取(t))
+    存(item+32,取(item+32)+now-取(frame+8))
+    存(t,now); 存(t+8,d)
+    若 d { 存(g+976,取(frame-16)) } 否则 { 存(g+976,0) }
+}
+函数 剖合(g) {
+    令 t=取(g+968); 令 agg=取(进程()+1112)
+    若 非 t 或 非 agg { 返回 0 }
+    令 now=剖时()
+    当 取(t+8) { 剖出(g,now) }
+    存(g+968,0); 存(g+976,0)
+    令 heap=GetProcessHeap(); 令 lock=进程()+1120
+    AcquireSRWLockExclusive(lock)
+    存(agg,取(agg)+1)
+    若 取(g+56)>取(agg+8) { 存(agg+8,取(g+56)) }
+    存(agg+16,取(agg+16)+取(g+32))
+    存(agg+24,取(agg+24)+取(g+664))
+    令 i=0
+    当 i<2048 {
+        令 p=取(t+16416+8*i)
+        当 p {
+            令 next=取(p)
+            令 cell=剖位(agg,取(p+8)); 令 item=取(cell)
+            若 非 item { 存(p,0); 存(cell,p) }
+            否则 {
+                令 k=16
+                当 k<48 { 存(item+k,取(item+k)+取(p+k)); k=k+8 }
+                HeapFree(heap,0,p)
+            }
+            p=next
+        }
+        i=i+1
+    }
+    ReleaseSRWLockExclusive(lock)
+    HeapFree(heap,0,t)
+}
+函数 剖列(b,n) { 返回 续值(续字(b,9),数文(n)) }
+函数 剖打印(b) {
+    需(发(-12,数据(b),长(b)),"无法写剖析记录 [E319]")
+    存(b+32,0)
+}
+函数 剖结束() {
+    令 g=进程(); 令 agg=取(g+1112)
+    若 非 agg { 返回 0 }
+    令 duration=剖时()-取(g+1144)
+    剖合(g)
+    存(g+1112,0)
+    令 b=续串(缓冲(65536),"QIMOPROF1")
+    b=剖列(剖列(b,取(g+1136)),duration)
+    b=剖列(剖列(剖列(剖列(b,取(agg)),取(agg+8)),取(agg+16)),取(agg+24))
+    b=续字(b,10)
+    令 heap=GetProcessHeap(); 令 i=0; 令 n=0
+    当 i<2048 {
+        令 item=取(agg+16416+8*i)
+        当 item {
+            令 next=取(item)
+            b=续串(b,取(item+8))
+            b=剖列(剖列(b,取(item+16)),取(item+24))
+            b=续字(剖列(剖列(b,取(item+32)),取(item+40)),10)
+            n=n+1
+            HeapFree(heap,0,item)
+            若 长(b)>49152 { 剖打印(b) }
+            若 (n & 255)==0 { 压(b); 安全点(); 弹() }
+            item=next
+        }
+        i=i+1
+    }
+    b=续字(剖列(续串(b,"QIMOEND1"),n),10)
+    剖打印(b)
+    HeapFree(heap,0,agg)
+}

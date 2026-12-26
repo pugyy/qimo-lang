@@ -1,0 +1,70 @@
+# 判表只读索引。每个轴存种类、区段数和本轴数据字节数。
+# 等距整数档位和布尔直接定位，非等距边界二分，枚举按 UTF-8 名称二分。
+函数 命中轴(p,v) {
+    令 tag=低字(p); 令 count=低字(p+4); 令 a=p+12
+    若 count==1 { 返回 0 }
+    若 tag==1 { 返回 v==6 }
+    令 left=0; 令 right=count
+    若 tag==2 {
+        right=低字(a)
+        当 left<right {
+            令 mid=(left+right)/2
+            令 x=a+低字(a+4+mid*4)
+            令 n=低字(x+4)
+            令 i=0; 令 j=长(v)
+            若 j>n { j=n }
+            令 b=数据(v)
+            当 i<j 且 字节(b+i)==字节(x+8+i) { i=i+1 }
+            令 d=长(v)-n
+            若 i<j { d=字节(b+i)-字节(x+8+i) }
+            若 非 d { 返回 低字(x) }
+            若 d<0 { right=mid } 否则 { left=mid+1 }
+        }
+        错("判表枚举值无效 [E204]")
+    }
+    令 value=还数(原数(v))
+    若 tag==3 {
+        若 value<取(a) { 返回 0 }
+        若 value>=取(a+8) { 返回 count-1 }
+        返回 1+(value-取(a))/取(a+16)
+    }
+    当 left+1<right {
+        令 mid=(left+right)/2
+        若 value<取(a+8*mid) { right=mid } 否则 { left=mid }
+    }
+    返回 left
+}
+# 交换表从值栈栈顶向下按槽数寻址，不再求值，也不复制所引用的容器。
+函数 换实参(p) {
+    令 s=取(全局()+88)
+    令 n=字节(p); p=p+1
+    当 n {
+        令 a=s-字节(p)*8
+        令 b=s-字节(p+1)*8
+        令 t=取(a)
+        存(a,取(b)); 存(b,t)
+        n=n-1; p=p+2
+    }
+}
+函数 选支(p) {
+    令 x=命中轴(p,弹())
+    需(x>=0 且 x<低字(p+4),"分支索引无效 [E204]")
+    返回 x
+}
+函数 判表取值(p) {
+    令 n=低字(p); 令 cells=低字(p+4); 令 kind=低字(p+8)
+    令 i=0; 令 scale=1; 令 idx=0
+    p=p+12
+    当 i<n {
+        令 digit=命中轴(p,取(槽(i)))
+        idx=idx+scale*digit
+        scale=scale*低字(p+4)
+        p=p+12+低字(p+8); i=i+1
+    }
+    需(idx>=0 且 idx<cells,"判表索引无效 [E203]")
+    令 item=p+低字(p+idx*4)
+    若 kind==0 { 压数(取(item)); 返回 0 }
+    若 kind==1 { 压数(取(item)); 压单位(item+8); 返回 0 }
+    若 kind==2 { 压真(取(item)); 返回 0 }
+    压文(item)
+}

@@ -1,0 +1,444 @@
+# 进程静态区 992 为 TLS 槽号加一，1000 是活跃线程上限锁，1008 是计数。
+# 每个工作线程独占一套值栈、对象链、回收器与句柄表。跨堆值只在握手或线程结束后复制。
+# g+360 是当前任务组，368 指向本线程的任务，376 防止错误清理重入，400 记录未收取任务。
+# 组布局为前组、首任务、尾任务、取消、父级取消链、累计数、子任务截止时间。
+# 任务布局为下一项、所属组、入口、参数地址、实参数、握手事件、线程、独立堆、线程上下文、
+# 结果、错误、取消、批处理、错误地址、父堆中的结果、已收取、父堆中的错误文本、握手时的函数值。
+# 一次任务交接共享一张源地址到新对象的表。表中的地址只在发出握手前有效。
+# 深层容器改为显式工作栈。副本只指向自己的堆，在写入前仍遵守值语义。
+函数 迁头(s,v) {
+    若 非 v 或 (v & 3)!=0 { 返回 v }
+    令 k=取(v+72)
+    令 cell=值对槽(s,v,0)
+    若 取(cell) { 返回 共享(取(cell+8)) }
+    令 p=0
+    若 k==1 { p=数(取(v+64)) }
+    若 k==7 { p=浮(取(v+64)) }
+    若 k==3 { p=新文(数据(v),长(v)) }
+    若 k==9 { p=新原串(数据(v),长(v)) }
+    若 k==12 { p=对象(12,长(v)); 存(p+32,长(v)); 搬(数据(p),数据(v),长(v)) }
+    若 非 p {
+        需(k>=4 且 k<=6 或 k==10 或 k==11,"任务值类型无效 [E302]")
+        令 n=长(v)
+        令 size=n
+        若 size<1 { size=1 }
+        p=对象(k,size)
+        存(p+32,n)
+        若 n { 值对压(s,v,p) }
+    }
+    存(cell,v); 存(cell+8,p)
+    若 k==4 且 取(v+48)!= -1 { 存(p+48,迁头(s,取(v+48))) }
+    若 k==11 { 存(p+48,取(v+48)); 存(p+56,取(v+56)) }
+    返回 p
+}
+函数 迁值(s,v) {
+    令 root=迁头(s,v)
+    令 count=0
+    当 取(s+32) {
+        令 n=取(s+32)
+        令 frame=取(s+24)+24*(n-1)
+        令 a=取(frame); 令 b=取(frame+8); 令 i=取(frame+16)
+        若 i>=长(a) { 存(s+32,n-1) }
+        否则 {
+            存(frame+16,i+1)
+            令 x=迁头(s,取(数据(a)+i*8))
+            存(数据(b)+i*8,共享(x))
+        }
+        count=count+1
+        若 (count & 16383)==0 { 检查取消() }
+    }
+    返回 root
+}
+函数 完成迁移(s) {
+    释放(取(s),取(s+8)*16)
+    释放(取(s+24),取(s+40)*24)
+    释放(s,48)
+}
+函数 跨堆值(v) {
+    若 非 v 或 (v & 3)!=0 { 返回 v }
+    令 s=分配(48)
+    令 r=迁值(s,v)
+    完成迁移(s)
+    返回 r
+}
+函数 组根(group) {
+    当 group {
+        令 job=取(group+8)
+        当 job {
+            标灰(取(job+112))
+            标灰(取(job+128))
+            job=取(job)
+        }
+        group=取(group)
+    }
+}
+函数 启用线程() {
+    令 loc=进程()+992
+    若 非 取(loc) {
+        令 idx=TlsAlloc()
+        需(idx<4294967295 且 TlsSetValue(idx,进程()),"无法建立线程上下文 [E302]")
+        存(loc,idx+1)
+    }
+}
+函数 入组() {
+    启用线程()
+    令 g=全局()
+    令 prev=取(g+360)
+    令 group=分配(56)
+    存(group,prev)
+    令 outer=prev
+    若 非 outer 且 取(g+368) { outer=取(取(g+368)+8) }
+    存(group+32,outer)
+    存(g+360,group)
+    压数(group)
+}
+函数 设置取消(id) {
+    令 group=取(全局()+360)
+    当 group {
+        若 group==id { 存(group+24,1); 返回 0 }
+        group=取(group)
+    }
+    错("任务组已离开作用域 [E302]")
+}
+函数 检查取消() {
+    令 g=全局()
+    令 job=取(g+368)
+    若 非 job 或 取(g+376) { 返回 0 }
+    令 group=取(job+8)
+    当 group {
+        若 取(group+24) 或 取(group+48) 且 GetTickCount64()>=取(group+48) { 终结任务(0,1) }
+        group=取(group+32)
+    }
+}
+函数 调线程数(delta) {
+    令 lock=进程()+1000
+    AcquireSRWLockExclusive(lock)
+    令 n=取(lock+8)+delta
+    若 n<=32 { 存(lock+8,n) }
+    ReleaseSRWLockExclusive(lock)
+    返回 n
+}
+函数 终结任务(err,cancel) {
+    令 g=全局()
+    存(g+376,1)
+    令 job=取(g+368)
+    若 job {
+        存(job+80,err)
+        存(job+88,cancel)
+        存(job+104,取(g+72))
+        若 取(job+40) { SetEvent(取(job+40)) }
+    }
+    伴用(入组) { 当 取(g+360) { 存(取(g+360)+24,1); 出组() } }
+    清资源()
+    若 job { 调线程数(-1); ExitThread(0) }
+}
+# 0 为普通映射，1 为筛选，2 加首下标为收集回执的映射。
+函数 串行应用(fn,筛,cb) {
+    令 g=全局()
+    令 list=取(取(g+88)-8)
+    若 cb { 压(cb) }
+    令 out=列()
+    压(out)
+    令 i=0
+    当 i<长(list) {
+        若 cb { 置前参(cb) }
+        压(共享(项(list,i)))
+        派(fn)
+        令 y=弹()
+        若 筛>=2 {
+            令 why=项(y,1)
+            若 长(why) {
+                令 index=i+筛-2
+                令 msg=合(合(合(文("第 "),数文(index+1)),文(" 项  ")),why)
+                若 cb { 弹() }
+                弹(); 弹(); 压(二联(0,msg)); 返回 0
+            }
+            加(out,项(y,0))
+        } 否则 {
+            若 筛 { 若 y==6 { 加(out,项(list,i)) } } 否则 { 加(out,y) }
+        }
+        i=i+1
+    }
+    若 cb { 弹() }
+    弹(); 弹()
+    若 筛>=2 { 压(成(out)) } 否则 { 压(out) }
+}
+函数 子线程(job) {
+    令 g=取(job+64)
+    若 非 TlsSetValue(取(进程()+992)-1,g) {
+        存(job+80,"无法设置线程上下文 [E302]")
+        SetEvent(取(job+40))
+        调线程数(-1)
+        返回 1
+    }
+    存(g+368,job)
+    初始化堆(g,取(job+56))
+    令 bridge=分配(48)
+    存(g+64,迁值(bridge,取(进程()+64)))
+    令 src=取(job+24)
+    令 count=取(job+32)
+    令 i=0
+    令 kind=取(job+96)
+    若 kind==1 或 kind>=3 {
+        令 input=列()
+        当 i<count { 加(input,迁值(bridge,取(src+8*i))); i=i+1 }
+        压(input)
+    } 否则 {
+        当 i<count { 压(迁值(bridge,取(src+8*i))); i=i+1 }
+    }
+    令 cb=迁值(bridge,取(job+136))
+    完成迁移(bridge)
+    令 event=取(job+40)
+    存(job+40,0)
+    SetEvent(event)
+    检查取消()
+    若 kind==1 或 kind>=3 { 串行应用(取(job+16),kind-1,cb) }
+    否则 { 派(取(job+16)) }
+    存(job+72,弹())
+    终结任务(0,0)
+    返回 0
+}
+函数 回收任务(job,keep) {
+    若 取(job+120) { 返回 0 }
+    令 h=取(job+48)
+    需(WaitForSingleObject(h,4294967295)==0,"等待子线程失败 [E302]")
+    存(job+120,1)
+    CloseHandle(h)
+    存(job+48,0)
+    令 g=全局()
+    存(g+400,取(g+400)-1)
+    令 reason=取(job+80)
+    令 error=0
+    若 reason 且 非 取(g+376) {
+        error=文(reason)
+        若 取(job+104) { error=合(合(合(文("子任务 "),文(取(job+104))),文("  ")),error) }
+        error=调用踪(取(job+64),error)
+    }
+    若 非 keep 且 取(job+96)==2 且 非 reason 且 非 取(job+88) 且 非 取(g+376) {
+        令 why=项(取(job+72),1)
+        若 长(why) { error=合(文("未接收的子任务失败回执 [E302]  "),新文(数据(why),长(why))) }
+    }
+    若 keep 且 非 reason 且 非 取(job+88) {
+        存(job+112,跨堆值(取(job+72)))
+    }
+    HeapDestroy(取(job+56))
+    存(job+56,0)
+    若 error {
+        存(job+80,0)
+        存(job+128,error)
+        返回 error
+    }
+    返回 0
+}
+# 只返回当前线程仍拥有的任务，绝不解引用用户给出的代号。
+函数 找任务(id) {
+    令 group=取(全局()+360)
+    当 group {
+        令 job=取(group+8)
+        当 job {
+            若 job==id { 返回 job }
+            job=取(job)
+        }
+        group=取(group)
+    }
+    错("等待的任务已离开作用域 [E302]")
+}
+# 诊断模式下错误已携带源文件位置，收取任务的内部位置不能覆盖它。
+函数 上交失败(reason) {
+    令 g=全局()
+    若 取(g+488) { 存(g+72,0) }
+    错(数据(reason))
+}
+函数 等候任务(id) {
+    令 job=找任务(id)
+    回收任务(job,1)
+    令 error=取(job+128)
+    若 error { 上交失败(error) }
+    需(非 取(job+88),"任务已取消 [E302]")
+    返回 共享(取(job+112))
+}
+函数 限时选(job,other,n) {
+    令 first=取(job+48)
+    若 非 first 或 WaitForSingleObject(first,0)==0 { 返回 0 }
+    令 many=0
+    令 wait=0
+    若 other 且 other!=job {
+        令 second=取(other+48)
+        若 非 second { 返回 1 }
+        many=数据(新文(0,16))
+        存(many,first); 存(many+8,second)
+        wait=系统(0,"WaitForMultipleObjects")
+    }
+    令 start=GetTickCount64()
+    当 1 {
+        检查取消()
+        令 left=n-(GetTickCount64()-start)
+        若 left<0 { left=0 }
+        若 left>12 且 取(全局()+368) { left=12 }
+        令 status=0
+        若 many { status=派(wait,2,many,0,left) }
+        否则 { status=WaitForSingleObject(first,left) }
+        若 status==0 或 status==1 { 返回 status }
+        需(status==258,"等待子线程失败 [E302]")
+        若 GetTickCount64()-start>=n { 返回 -1 }
+    }
+}
+函数 限时任务(op,a,b,c) {
+    若 op==191 {
+        令 group=取(全局()+360)
+        需(group 且 group==还数(a),"任务组已离开作用域 [E302]")
+        令 ms=还数(b)
+        需(ms>=0 且 ms<=60000,"任务组时限需要 0 至 60000 毫秒 [E302]")
+        存(group+48,GetTickCount64()+ms)
+        返回 0
+    }
+    令 job=找任务(还数(a))
+    若 op==190 { 若 限时选(job,0,0)==0 { 返回 6 }; 返回 2 }
+    令 other=0
+    令 limit=还数(b)
+    若 op==189 { other=找任务(还数(b)); limit=还数(c) }
+    若 limit<0 或 limit>60000 { 返回 败("等待时限需要 0 至 60000 毫秒 [E302]") }
+    令 ready=限时选(job,other,limit)
+    若 ready<0 { 返回 败("任务等待超时 [E302]") }
+    若 other { 返回 成(数(ready)) }
+    回收任务(job,1)
+    若 取(job+128) { 返回 二联(0,取(job+128)) }
+    若 取(job+88) { 返回 败("任务已取消 [E302]") }
+    若 op==192 { 返回 成(6) }
+    若 op==227 { 返回 共享(取(job+112)) }
+    返回 成(共享(取(job+112)))
+}
+函数 出组() {
+    令 g=全局()
+    令 group=取(g+360)
+    需(group,"没有任务组")
+    令 job=取(group+8)
+    令 first=0
+    当 job {
+        令 error=回收任务(job,0)
+        若 error 且 非 first { first=error; 存(group+24,1) }
+        令 next=取(job)
+        存(group+8,next)
+        释放(job,144)
+        job=next
+    }
+    存(g+360,取(group))
+    释放(group,56)
+    若 first 且 非 取(g+376) { 上交失败(first) }
+}
+函数 新任务(fn,src,n,batch,cb) {
+    令 g=全局()
+    令 group=取(g+360)
+    需(group 且 取(group+40)<4096,"需要任务组且每组至多发起 4096 次 [E302]")
+    需(取(g+400)<128,"请先等待已有任务 [E302]")
+    令 job=分配(144)
+    令 heap=HeapCreate(0,0,0)
+    需(heap,"无法建立任务堆 [E302]")
+    令 state=HeapAlloc(heap,8,2048)
+    令 event=CreateEventW(0,1,0,0)
+    若 非 state 或 非 event 或 调线程数(1)>32 {
+        若 event { CloseHandle(event) }
+        HeapDestroy(heap)
+        错("最多同时运行 32 个任务，或系统资源不足 [E302]")
+    }
+    存(job+8,group); 存(job+16,fn); 存(job+24,src)
+    存(job+32,n); 存(job+40,event); 存(job+56,heap)
+    存(job+64,state); 存(job+96,batch); 存(job+136,cb)
+    令 h=CreateThread(0,0,入口(子线程),job,0,0)
+    若 非 h {
+        调线程数(-1)
+        CloseHandle(event)
+        HeapDestroy(heap)
+        错("无法发起工作线程 [E302]")
+    }
+    存(job+48,h)
+    若 取(group+16) { 存(取(group+16),job) } 否则 { 存(group+8,job) }
+    存(group+16,job)
+    存(group+40,取(group+40)+1)
+    存(g+400,取(g+400)+1)
+    # 子任务在发信号前复制了所有实参。此后调用者可以立即改写自己的容器。
+    需(WaitForSingleObject(event,4294967295)==0,"线程握手失败 [E302]")
+    CloseHandle(event)
+    存(job+136,0)
+    返回 job
+}
+函数 启任务(fn,n) {
+    令 g=全局()
+    令 kind=0
+    若 n>=4096 { n=n-4096; kind=2 }
+    若 非 fn { 令 cb=摊参(n); fn=取(cb+48); n=n+长(cb) }
+    令 stack=取(g+88)-8*n
+    需(stack>=取(g+104),"任务实参不足")
+    令 job=新任务(fn,stack,n,kind,0)
+    存(g+88,stack)
+    压数(job)
+}
+# 环境变量只影响自动选择。调用者可以明确指定较低的并发上限。
+函数 建议并发() {
+    令 info=数据(新文(0,64))
+    派(系统(0,"GetSystemInfo"),info)
+    令 workers=低字(info+32)
+    若 workers>8 { workers=8 }
+    若 workers<1 { workers=1 }
+    令 n=GetEnvironmentVariableW(宽(文("QIMO_JOBS")),info,16)
+    若 n {
+        令 x=半字(info)-48
+        需(n==1 且 x>=1 且 x<=8,"QIMO_JOBS 需要 1 至 8 [E302]")
+        若 x<workers { workers=x }
+    }
+    返回 workers
+}
+函数 批映射(fn,parallel) {
+    令 g=全局()
+    令 workers=0
+    令 manual=parallel==5 或 parallel==6
+    若 manual {
+        workers=还数(弹())
+        需(workers>=1 且 workers<=8,"并行执行的并发上限应为 1 至 8 [E302]")
+        若 parallel==5 { parallel=1 } 否则 { parallel=4 }
+    }
+    令 cb=0
+    若 非 fn {
+        cb=弹()
+        需(种(cb)==11 且 取(cb+56)==1,"映射签名不符 [E510]")
+        fn=取(cb+48)
+    }
+    令 list=取(取(g+88)-8)
+    需(种(list)==4,"映射需要列表")
+    令 mode=0
+    若 parallel==2 { mode=1 }
+    若 parallel>=3 { mode=2 }
+    若 manual {
+        若 非 长(list) { 串行应用(fn,mode,cb); 返回 0 }
+        若 workers>长(list) { workers=长(list) }
+    } 否则 {
+        若 (parallel!=1 且 parallel!=4) 或 长(list)<4096 或 取(g+368) { 串行应用(fn,mode,cb); 返回 0 }
+        workers=建议并发()
+        若 workers<2 { 串行应用(fn,mode,cb); 返回 0 }
+    }
+    入组(); 弹()
+    令 i=0
+    当 i<workers {
+        令 start=长(list)*i/workers
+        令 end=长(list)*(i+1)/workers
+        令 kind=1
+        若 parallel==4 { kind=3+start }
+        新任务(fn,数据(list)+8*start,end-start,kind,cb)
+        i=i+1
+    }
+    令 out=列()
+    令 job=取(取(g+360)+8)
+    当 job {
+        令 part=等候任务(job)
+        若 parallel==4 {
+            若 长(项(part,1)) { 出组(); 弹(); 压(part); 返回 0 }
+            part=项(part,0)
+        }
+        令 j=0
+        当 j<长(part) { 加(out,项(part,j)); j=j+1 }
+        job=取(job)
+    }
+    出组()
+    弹()
+    若 parallel==4 { 压(成(out)) } 否则 { 压(out) }
+}

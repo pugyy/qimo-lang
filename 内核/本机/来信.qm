@@ -1,0 +1,142 @@
+# 适合本机工具的单次 HTTP/1.x 交换。每条连接处理一个请求，使用固定长度正文，不接收升级。
+函数 网首段(h,end,err) {
+    令 b=缓冲(32768)
+    令 p=数据(b); 令 i=0; 令 fn=系统(2,"recv"); 令 ef=系统(2,"WSAGetLastError")
+    当 i<32768 {
+        若 GetTickCount64()>=end { 返回 形错(err,"HTTP 请求头超时 [E113]") }
+        令 n=网步(h,fn,ef,p+i,32768-i,2,end)
+        若 n<=0 { 返回 形错(err,"HTTP 请求头读取失败或超时 [E113]") }
+        令 j=i; 令 done=0
+        当 j<i+n 且 非 done {
+            令 c=字节(p+j)
+            若 (c<32 且 c!=9 且 c!=10 且 c!=13) 或 c>=127 { 返回 形错(err,"HTTP 请求头需要 ASCII [E113]") }
+            若 c==10 且 (非 j 或 字节(p+j-1)!=13) 或 j 且 字节(p+j-1)==13 且 c!=10 { 返回 形错(err,"HTTP 换行应为 CRLF [E113]") }
+            j=j+1
+            若 j>=4 且 低字(p+j-4)==168626701 { done=1 }
+        }
+        若 网全(h,p+i,j-i,0,end)!=1 { 返回 形错(err,"HTTP 请求头不完整或超时 [E113]") }
+        i=j
+        若 done { 存(b+32,i-4); 存八(p+i-4,0); 返回 b }
+    }
+    返回 形错(err,"HTTP 请求头超过 32 KiB [E113]")
+}
+函数 网键值(out,key,x) {
+    令 at=取(键(out,key)); 令 a=0
+    若 非 at { a=列(); 记(out,key,a) } 否则 { a=项(out,at) }
+    加(a,x)
+}
+函数 网参数(target,q,err) {
+    令 out=对象(5,8)
+    若 q<0 或 q+1==长(target) { 返回 out }
+    令 entries=分(新文(数据(target)+q+1,长(target)-q-1),文("&"))
+    若 长(entries)>1024 { 返回 形错(err,"HTTP 查询参数超过 1024 项 [E113]") }
+    令 i=0
+    当 i<长(entries) {
+        令 item=项(entries,i)
+        若 长(item) {
+            令 eq=寻(item,文("="),0)
+            令 key=item; 令 val=文("")
+            若 eq>=0 {
+                key=新文(数据(item),eq)
+                val=新文(数据(item)+eq+1,长(item)-eq-1)
+            }
+            令 k=项(网址还(key),0); 令 v=项(网址还(val),0)
+            若 非 k 或 非 v { 返回 形错(err,"查询项包含无效百分号编码 [E113]") }
+            网键值(out,k,v)
+        }
+        i=i+1
+    }
+    返回 out
+}
+函数 来信目标(v) {
+    若 非 长(v) 或 长(v)>8192 或 字节(数据(v))!=47 { 返回 0 }
+    令 i=0
+    当 i<长(v) {
+        令 c=字节(数据(v)+i)
+        若 c<=32 或 c==35 或 c==92 或 c>=127 { 返回 0 }
+        若 c==37 {
+            若 i+2>=长(v) 或 十六位(字节(数据(v)+i+1))<0 或 十六位(字节(数据(v)+i+2))<0 { 返回 0 }
+            i=i+2
+        }
+        i=i+1
+    }
+    返回 1
+}
+函数 来信首(headers,one,err) {
+    令 host=网取头(headers,"host")
+    若 (one 且 非 host) 或 (host 且 (长(host)!=1 或 非 长(项(host,0)))) { 返回 形错(err,"Host 头缺失或重复 [E113]") }
+    若 host {
+        令 v=项(host,0); 令 i=0
+        当 i<长(v) {
+            令 c=字节(数据(v)+i)
+            若 c<=32 或 c==44 或 c==64 或 c==35 或 c==47 或 c==63 或 c==92 { 返回 形错(err,"Host 头格式无效 [E113]") }
+            i=i+1
+        }
+    }
+    若 网取头(headers,"transfer-encoding") 或 网取头(headers,"upgrade") 或 网取头(headers,"expect") 或 网取头(headers,"trailer") {
+        返回 形错(err,"本机接口只接受一次固定长度请求，不支持分块传入、升级或预检等待 [E113]")
+    }
+    返回 1
+}
+函数 网来(args) {
+    令 h=查柄(项(args,0),3,0)
+    若 非 h { 返回 败("连接已关闭") }
+    令 timeout=10000; 令 limit=8388608
+    若 长(args)>1 { timeout=还数(项(args,1)) }
+    若 长(args)>2 { limit=还数(项(args,2)) }
+    若 timeout<1 或 timeout>120000 或 limit<0 或 limit>67108864 { 返回 败("HTTP 超时应为 1 到 120000 毫秒，正文上限为 0 到 64 MiB [E113]") }
+    令 end=GetTickCount64()+timeout
+    令 err=0; 令 raw=网首段(h,end,址(err))
+    若 非 raw { 返回 二联(0,err) }
+    令 lines=分(raw,文("\r\n"))
+    令 line=分(项(lines,0),文(" "))
+    若 长(line)!=3 或 非 请求方式(项(line,0)) 或 非 来信目标(项(line,1)) { 返回 败("HTTP 请求方法或路径无效 [E113]") }
+    令 one=文串同(项(line,2),"HTTP/1.1")
+    若 非 one 且 非 文串同(项(line,2),"HTTP/1.0") { 返回 败("只接受 HTTP/1.0 或 HTTP/1.1 [E113]") }
+    令 headers=网头读(lines,1,址(err))
+    若 非 headers 或 非 来信首(headers,one,址(err)) { 返回 二联(0,err) }
+    令 size=0; 令 lens=网取头(headers,"content-length")
+    若 lens {
+        若 长(lens)!=1 { 返回 败("Content-Length 重复 [E113]") }
+        size=网长度(项(lens,0))
+        若 size<0 或 size>limit { 返回 败("Content-Length 无效或超过正文上限 [E113]") }
+    }
+    若 size 且 (文串同(项(line,0),"GET") 或 文串同(项(line,0),"HEAD")) { 返回 败("GET 与 HEAD 不能带正文 [E113]") }
+    令 target=项(line,1); 令 path=target; 令 q=寻(target,文("?"),0)
+    若 q>=0 { path=新文(数据(target),q) }
+    令 params=网参数(target,q,址(err))
+    若 非 params { 返回 二联(0,err) }
+    令 body=新原串(0,size)
+    若 size 且 网全(h,数据(body),size,0,end)!=1 { 返回 败("HTTP 请求正文不完整或读取超时 [E113]") }
+    令 v=对象(4,6)
+    存(v+48,文("网页来信 方法 目标 路径 参数 请求头 正文"))
+    加(v,项(line,0)); 加(v,target); 加(v,path); 加(v,params); 加(v,headers); 加(v,body)
+    返回 成(v)
+}
+函数 网答(args) {
+    令 h=查柄(项(args,0),3,0)
+    若 非 h { 返回 败("连接已关闭") }
+    令 mail=项(args,1)
+    令 status=还数(项(args,2))
+    令 timeout=10000
+    若 长(args)>5 { timeout=还数(项(args,5)) }
+    若 timeout<1 或 timeout>120000 或 status<200 或 status>599 { 返回 败("HTTP 超时应为 1 到 120000 毫秒，最终状态码应为 200 到 599 [E113]") }
+    令 body=项(args,4); 令 n=长(body)
+    若 (status==204 或 status==205 或 status==304) 且 n { 返回 败("该状态不能附带正文 [E113]") }
+    令 err=0; 令 headers=网头写(项(args,3),址(err))
+    若 非 headers { 返回 二联(0,err) }
+    令 line=续值(续串(缓冲(256),"HTTP/1.1 "),数文(status))
+    若 status==200 { line=续串(line," OK") } 否则 { line=续字(line,32) }
+    line=续值(续串(line,"\r\nConnection: close\r\n"),headers)
+    若 status!=204 且 status!=304 {
+        line=续串(续值(续串(line,"Content-Length: "),数文(n)),"\r\n")
+    }
+    line=续串(line,"\r\n")
+    若 文串同(项(mail,0),"HEAD") { n=0 }
+    令 end=GetTickCount64()+timeout
+    若 网全(h,数据(line),长(line),1,end)!=1 或 (n 且 网全(h,数据(body),n,1,end)!=1) {
+        返回 败("发送 HTTP 回复失败或超时，可能已发送部分内容 [E113]")
+    }
+    派(系统(2,"shutdown"),h,1)
+    返回 成(数(n))
+}

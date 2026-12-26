@@ -1,0 +1,193 @@
+# 主题是应用主动选用的系统控件外观。操作系统启用高对比度时保留系统配色。
+函数 窗高对比() {
+    令 hc=分配(16); 存低字(hc,16)
+    令 high=派(系统(3,"SystemParametersInfoW"),66,16,hc,0) 且 (低字(hc+4) & 1)
+    释放(hc,16)
+    返回 high
+}
+函数 窗色(o) { 返回 o 且 取(o+136) }
+函数 窗式名(name) {
+    若 文串同(name,"普通") { 返回 0 }
+    若 文串同(name,"主按钮") { 返回 1 }
+    若 文串同(name,"警告") { 返回 2 }
+    若 文串同(name,"导航") { 返回 3 }
+    若 文串同(name,"选中") { 返回 4 }
+    若 文串同(name,"标题") { 返回 5 }
+    若 文串同(name,"说明") { 返回 6 }
+    若 文串同(name,"强调") { 返回 7 }
+    若 文串同(name,"底栏") { 返回 8 }
+    若 文串同(name,"面板") { 返回 9 }
+    若 文串同(name,"小标题") { 返回 10 }
+    错("未知控件样式")
+}
+函数 配色操作(op,a,b) {
+    令 g=全局(); 令 o=窗录()
+    若 op==228 {
+        需(非 o,"必须在开窗前选择窗口主题")
+        需(文串同(a,"青黛") 或 文串同(a,"系统"),"窗口主题可选青黛或系统")
+        存(g+760,文串同(a,"青黛"))
+        返回 0
+    }
+    需(o 且 取(g+296),"未打开窗口")
+    令 h=窗找(a)
+    若 op==230 { 派(系统(3,"ShowWindow"),h,5*(b==6)); 返回 0 }
+    令 style=窗式名(b)
+    若 非 窗色(o) { 返回 0 }
+    令 id=派(系统(3,"GetDlgCtrlID"),h)
+    需(id>0 且 id<=长(取(g+304)),"控件序号无效")
+    存(取(o+136)+id*8,style)
+    令 font=取(o+40)
+    若 style==1 或 style==4 或 style==7 或 style==10 { font=取(o+144) }
+    若 style==5 { font=取(o+152) }
+    若 style==6 或 style==8 { font=取(o+208) }
+    若 font { 消息(h,48,font,1) }
+    派(系统(3,"InvalidateRect"),h,0,1)
+    返回 0
+}
+函数 主题字体(name,size,weight) {
+    返回 派(系统(4,"CreateFontW"),0-实像(size),0,0,0,weight,0,0,0,1,0,0,5,0,宽(文(name)))
+}
+函数 装配色(o,n) {
+    若 非 取(全局()+760) 或 取(o+232) { 返回 0 }
+    若 非 取(o+40) {
+        派(系统(3,"SetProcessDPIAware"))
+        存(o+72,求刻度())
+        存(o+40,字形("Microsoft YaHei UI",15))
+    }
+    存(o+136,分配((n+1)*8))
+    存(o+144,主题字体("Microsoft YaHei UI",15,600))
+    存(o+152,主题字体("Microsoft YaHei UI",23,700))
+    存(o+160,派(系统(4,"CreateSolidBrush"),15987951))
+    存(o+168,派(系统(4,"CreateSolidBrush"),16777215))
+    存(o+176,派(系统(4,"CreateSolidBrush"),6121216))
+    存(o+184,派(系统(4,"CreateSolidBrush"),16448504))
+    存(o+192,派(系统(4,"CreateSolidBrush"),15002067))
+    存(o+200,字形("Consolas",14))
+    存(o+208,字形("Microsoft YaHei UI",13))
+    存(o+216,字形("Microsoft YaHei UI",16))
+}
+函数 收配色(o,n) {
+    若 非 窗色(o) { 返回 0 }
+    令 i=144
+    当 i<=216 {
+        若 取(o+i) { 派(系统(4,"DeleteObject"),取(o+i)) }
+        i=i+8
+    }
+    释放(取(o+136),(n+1)*8)
+}
+函数 窗底色(hwnd,msg,dc,h) {
+    令 o=窗录()
+    若 非 窗色(o) { 返回 0 }
+    若 msg==20 {
+        令 buf=分配(16)
+        派(系统(3,"GetClientRect"),hwnd,buf)
+        派(系统(3,"FillRect"),dc,buf,取(o+160))
+        释放(buf,16)
+        返回 1
+    }
+    若 msg!=307 且 msg!=308 且 msg!=309 且 msg!=312 { 返回 0 }
+    令 id=派(系统(3,"GetDlgCtrlID"),h)
+    若 id<1 或 id>长(取(全局()+304)) { 返回 0 }
+    令 style=取(取(o+136)+id*8)
+    令 k=控型(项(项(取(全局()+304),id-1),0))
+    令 ink=3617819; 令 back=15987951; 令 brush=取(o+160)
+    若 msg==307 或 msg==308 或 k==11 或 k==12 或 style==9 {
+        back=16777215; brush=取(o+168)
+    }
+    若 k==11 { back=16448504; brush=取(o+184) }
+    若 k==12 或 style==6 { ink=6711634 }
+    若 style==2 { ink=2573747 }
+    若 style==5 或 style==7 { ink=6121216 }
+    若 style==8 { ink=16777215; back=6121216; brush=取(o+176) }
+    派(系统(4,"SetTextColor"),dc,ink)
+    派(系统(4,"SetBkColor"),dc,back)
+    返回 brush
+}
+函数 窗钮(o,h,dc,rc,id,state) {
+    令 style=取(取(o+136)+8*id)
+    令 fg=4342298; 令 bg=16777215; 令 edge=14146506
+    若 style==1 { fg=16777215; bg=6121216; edge=bg }
+    若 style==2 { fg=2441133 }
+    若 style==3 { fg=5592635; bg=15987951; edge=bg }
+    若 style==4 { fg=5134592; bg=15002067; edge=bg }
+    若 state & 1 { bg=14015421; edge=7437568; fg=3751687 }
+    若 state & 16 { edge=7437568 }
+    若 state & 4 { fg=10264459; bg=15461859; edge=bg }
+    令 width=低字(rc+8); 令 height=低字(rc+12)
+    令 stock=系统(4,"GetStockObject"); 令 select=系统(4,"SelectObject")
+    派(系统(3,"FillRect"),dc,rc,取(o+160))
+    派(select,dc,派(stock,18)); 派(select,dc,派(stock,19))
+    派(系统(4,"SetDCPenColor"),dc,edge); 派(系统(4,"SetDCBrushColor"),dc,bg)
+    派(系统(4,"RoundRect"),dc,0,0,width,height,实像(9),实像(9))
+    令 font=消息(h,49,0,0)
+    若 font { 派(select,dc,font) }
+    派(系统(4,"SetBkMode"),dc,1); 派(系统(4,"SetTextColor"),dc,fg)
+    令 text=分配(1024)
+    令 n=派(系统(3,"GetWindowTextW"),h,text,512)
+    令 pos=分配(16); 搬(pos,rc,16)
+    令 flags=34853
+    若 style==3 或 style==4 { 存低字(pos,实像(11)); flags=34852 }
+    派(系统(3,"DrawTextW"),dc,text,n,pos,flags)
+    若 state & 16 且 (state & 512)==0 {
+        派(系统(3,"InflateRect"),pos,-3,-3)
+        派(系统(3,"DrawFocusRect"),dc,pos)
+    }
+    释放(pos,16); 释放(text,1024)
+}
+函数 画行号(o,target,dc,rc,id) {
+    令 h=号编辑(target)
+    令 rec=号记录(id)
+    令 brush=6; 令 ink=派(系统(3,"GetSysColor"),8)
+    若 窗色(o) { brush=取(o+168); ink=8751476 }
+    派(系统(3,"FillRect"),dc,rc,brush)
+    若 非 h { 返回 0 }
+    若 取(o+200) { 派(系统(4,"SelectObject"),dc,取(o+200)) }
+    派(系统(4,"SetBkMode"),dc,1)
+    令 pos=分配(16); 令 text=分配(32)
+    令 i=消息(h,206,0,0); 令 lines=消息(h,186,0,0)
+    令 start=0
+    消息(h,176,址(start),0)
+    令 active=消息(h,201,start,0)
+    令 rich=彩框(h); 令 y=0; 令 limit=i+1024
+    当 i<lines 且 i<limit 且 y<低字(rc+12) {
+        令 first=消息(h,187,i,0)
+        令 pt=0
+        若 rich { 消息(h,1062,址(pt),first); y=pt>>32 }
+        否则 { y=消息(h,214,first,0)<<32>>48 }
+        点标(dc,rec,i+1,y,ink)
+        令 color=ink
+        若 窗色(o) 且 active==i { color=6121216 }
+        派(系统(4,"SetTextColor"),dc,color)
+        令 n=i+1; 令 k=12
+        当 n>0 { k=k-1; 存十六(text+2*k,n%10+48); n=n/10 }
+        存低字(pos+4,y+实像(1)); 存低字(pos+8,低字(rc+8)-实像(8)); 存低字(pos+12,y+实像(24))
+        派(系统(3,"DrawTextW"),dc,text+k*2,12-k,pos,2086)
+        i=i+1
+    }
+    释放(text,32); 释放(pos,16)
+}
+函数 更新行号() {
+    令 g=全局(); 令 rows=取(g+304); 令 i=0
+    若 非 rows 或 非 取(g+296) 或 非 取(窗录()+224) { 返回 0 }
+    当 i<长(rows) {
+        若 文串同(项(项(rows,i),0),"行号栏") 且 控柄(i) {
+            派(系统(3,"InvalidateRect"),控柄(i),0,0)
+        }
+        i=i+1
+    }
+}
+函数 窗绘(w,p) {
+    令 o=窗录()
+    若 非 o 或 非 p 或 非 w 或 非 取(全局()+304) { 返回 0 }
+    令 rows=取(全局()+304)
+    若 w<1 或 w>长(rows) 或 非 控柄(w-1) 或 取(p+24)!=控柄(w-1) { 返回 0 }
+    令 item=项(rows,w-1); 令 k=控型(项(item,0))
+    若 k!=13 且 (k!=2 或 非 窗色(o)) { 返回 0 }
+    令 dc=取(p+32)
+    令 state=派(系统(4,"SaveDC"),dc)
+    若 非 state { 返回 0 }
+    若 k==13 { 画行号(o,项(item,2),dc,p+40,w) }
+    若 k==2 { 窗钮(o,取(p+24),dc,p+40,w,低字(p+16)) }
+    派(系统(4,"RestoreDC"),dc,state)
+    返回 1
+}

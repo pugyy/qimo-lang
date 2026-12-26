@@ -1,0 +1,41 @@
+# UTF-8 按码点排序的只读首音表，程序有转拼音调用时才会链接一次。
+函数 音项(table,p,n) {
+    令 lo=数据(table); 令 hi=lo+长(table)
+    当 lo<hi {
+        令 start=(lo+hi)/2
+        当 start>lo 且 字节(start-1)!=124 { start=start-1 }
+        令 d=0; 令 i=0
+        当 i<n 且 d==0 { d=字节(p+i)-字节(start+i); i=i+1 }
+        若 d==0 { 返回 start+n }
+        若 d<0 { hi=start } 否则 {
+            当 字节(start)!=124 { start=start+1 }
+            lo=start+1
+        }
+    }
+    返回 0
+}
+函数 拼音(v,table) {
+    令 p=数据(v); 令 end=p+长(v); 令 last=0
+    令 out=缓冲(长(v))
+    当 p<end {
+        令 n=1
+        当 p+n<end 且 (字节(p+n) & 192)==128 { n=n+1 }
+        令 x=0
+        若 n>=3 { x=音项(table,p,n) }
+        若 x {
+            若 last { out=续字(out,32) }
+            令 y=x
+            当 字节(y)!=124 { y=y+1 }
+            out=续段(out,x,y-x)
+        } 否则 { out=续段(out,p,n) }
+        last=x; p=p+n
+    }
+    返回 out
+}
+函数 许可提示(文本) {
+    令 args=取(全局()+64)
+    若 长(args)==1 且 文同(项(args,0),文("--qimo-licenses")) {
+        发(-11,数据(文本),长(文本)); 发(-11,"\n",1); 退出()
+    }
+    返回 0
+}

@@ -1,0 +1,294 @@
+# 共享字符串、内联文字、稀疏行列。只读取工作簿指定的首张工作表。
+函数 正索(v) {
+    若 非 v 或 非 长(v) 或 长(v)>9 { 返回 -1 }
+    令 n=0; 令 p=数据(v); 令 end=p+长(v)
+    当 p<end {
+        若 非 十进(字节(p)) { 返回 -1 }
+        n=n*10+字节(p)-48; p=p+1
+    }
+    返回 n
+}
+函数 列索(v,row) {
+    令 a=数据(v); 令 end=a+长(v); 令 n=0; 令 line=0
+    当 a<end 且 字节(a)>=65 且 字节(a)<=90 {
+        n=n*26+字节(a)-64; a=a+1
+        若 n>1024 { 返回 -1 }
+    }
+    当 a<end {
+        若 非 十进(字节(a)) { 返回 -1 }
+        line=line*10+字节(a)-48; a=a+1
+        若 line>50000 { 返回 -1 }
+    }
+    若 line!=row { 返回 -1 }
+    返回 n-1
+}
+函数 表元型(v) {
+    若 非 v 或 文串同(v,"n") 或 文串同(v,"d") 或 文串同(v,"str") { 返回 1 }
+    若 文串同(v,"inlineStr") { 返回 2 }
+    若 文串同(v,"s") { 返回 3 }
+    若 文串同(v,"b") { 返回 4 }
+    返回 0
+}
+函数 表元值(v,t,dict) {
+    若 t==3 {
+        令 k=正索(v)
+        若 k<0 或 k>=长(dict) { 返回 0 }
+        返回 项(dict,k)
+    }
+    若 t==4 {
+        若 文串同(v,"1") 或 文串同(v,"true") { 返回 文("真") }
+        若 文串同(v,"0") 或 文串同(v,"false") { 返回 文("假") }
+        返回 0
+    }
+    返回 v
+}
+函数 表错(line,msg) { 返回 二联(0,合(合(文("第 "),数文(line)),文(msg))) }
+函数 解页(xml,dict) {
+    令 x=开页(xml)
+    若 非 x { 返回 败("无法读取工作表，部件过大、损坏或编码错误") }
+    令 rows=列(); 令 row=0; 令 v=0; 令 t=0; 令 width=0; 令 line=0
+    令 seen=0; 令 reading=0; 令 size=0; 令 blank=文(""); 令 values=0
+    令 ev=下一签(x)
+    当 ev {
+        令 d=取(x+48)
+        若 ev==1 {
+            若 d==1 且 非 标签(x,"worksheet") { 返回 败("工作表根元素无效") }
+            若 d==2 且 标签(x,"sheetData") {
+                若 seen { 返回 败("重复的工作表内容") }
+                seen=1; reading=1
+            }
+            若 reading 且 d==3 {
+                若 非 标签(x,"row") { 返回 败("工作表内容需要行") }
+                令 addr=属值(x,"r"); line=长(rows)+1
+                若 addr { line=正索(addr) }
+                若 line<=长(rows) 或 line>50000 或 line*width>250000 { 返回 败("行号重复或工作表超出容量") }
+                当 长(rows)<line-1 { 加(rows,列()) }
+                row=列()
+            }
+            若 row 且 d==4 且 标签(x,"c") {
+                令 addr=属值(x,"r"); 令 col=长(row)
+                若 addr { col=列索(addr,line) }
+                若 col<长(row) 或 col>=1024 { 返回 表错(line," 行的列号重复、地址不符或越界") }
+                若 col+1>width { width=col+1 }
+                若 line*width>250000 { 返回 败("工作表超过 25 万格") }
+                当 长(row)<col { 加(row,blank) }
+                t=表元型(属值(x,"t"))
+                若 非 t { 返回 表错(line," 行存在错误或不支持的单元格，请先转为值") }
+                v=缓冲(16); values=0
+            }
+            若 v 且 标签(x,"f") { 返回 表错(line," 行存在公式，请先转为值") }
+            若 v 且 d==5 且 (标签(x,"v") 或 标签(x,"is")) {
+                若 values 或 (t==2)!=标签(x,"is") { 返回 表错(line," 行单元格类型错误或值重复") }
+                values=1
+            }
+        }
+        若 ev==3 且 v 且 (d==5 且 父签(x,5,"v") 或 t==2 且 父签(x,5,"is") 且 富文本(x,5)) {
+            令 part=正文段(x)
+            若 非 part 或 长(v)+长(part)>131068 { 返回 表错(line," 行单元格过长或转义错误") }
+            v=续值(v,part)
+        }
+        若 ev==2 且 reading {
+            若 d==3 且 v 且 标签(x,"c") {
+                令 cell=表元值(v,t,dict)
+                若 非 cell { 返回 表错(line," 行的布尔值或共享字符串索引无效") }
+                size=size+长(cell)
+                若 size>16000000 { 返回 败("工作表文本超过上限") }
+                加(row,cell); v=0
+            }
+            若 d==2 且 row { 加(rows,row); row=0 }
+            若 d==1 { reading=0 }
+        }
+        ev=下一签(x)
+    }
+    若 取(x+16) { 返回 败(取(x+16)) }
+    若 非 seen { 返回 败("缺少工作表内容") }
+    令 i=0
+    当 i<长(rows) {
+        令 r=项(rows,i)
+        当 长(r)<width { 加(r,blank) }
+        i=i+1
+    }
+    返回 成(rows)
+}
+函数 载簿(path) {
+    令 file=读原(path)
+    若 非 file { 返回 败("工作簿无法打开") }
+    令 dir=压目录(file)
+    若 非 dir { 返回 败("工作簿 ZIP 目录有误、已加密或超过 32 MiB") }
+    令 ident=取关系(取部件(file,dir,文("xl/workbook.xml")),0)
+    若 非 ident { 返回 败("没有可读取的工作表，或工作簿声明无效") }
+    令 name=取关系(取部件(file,dir,文("xl/_rels/workbook.xml.rels")),ident)
+    若 非 name { 返回 败("工作表关系不合法或引用了外部文件") }
+    令 dict=列(); 令 shared=文("xl/sharedStrings.xml")
+    若 找项(dir,shared) {
+        dict=表字典(取部件(file,dir,shared))
+        若 非 dict { 返回 败("共享字符串无效或过大") }
+    }
+    返回 解页(取部件(file,dir,name),dict)
+}
+函数 同行(a,b) {
+    若 长(a)!=长(b) { 返回 0 }
+    令 i=0
+    当 i<长(a) {
+        若 非 文同(项(a,i),项(b,i)) { 返回 0 }
+        i=i+1
+    }
+    返回 1
+}
+函数 汇簿(paths,out) {
+    若 长(paths)<1 或 长(paths)>100 { 返回 败("请提供 1 到 100 本工作簿") }
+    令 i=0; 令 size=0; 令 cells=0
+    当 i<长(paths) {
+        安全点()
+        令 path=项(paths,i); 令 r=载簿(path); 令 rows=项(r,0)
+        若 非 rows { 返回 二联(0,合(合(path,文("  ")),项(r,1))) }
+        若 非 长(rows) 或 非 长(项(rows,0)) { 返回 败("缺少表头") }
+        若 i 且 非 同行(项(rows,0),项(out,0)) { 返回 二联(0,合(path,文(" 表头不同"))) }
+        令 j=i!=0
+        当 j<长(rows) {
+            令 row=项(rows,j); 令 k=0
+            当 k<长(row) { size=size+长(项(row,k)); k=k+1 }
+            cells=cells+长(row)
+            若 长(out)>=50000 或 cells>250000 或 size>16000000 { 返回 败("合并超出容量") }
+            加(out,row); j=j+1
+        }
+        i=i+1
+    }
+    返回 成(out)
+}
+函数 栏文(v) {
+    令 p=0; 令 n=0
+    当 v>0 {
+        v=v-1; 存八(址(p)+3-n,65+v%26); n=n+1; v=v/26
+    }
+    返回 新文(址(p)+4-n,n)
+}
+函数 存单元(b,v) {
+    令 a=数据(v); 令 p=a; 令 end=a+长(v); 令 units=0
+    当 p<end {
+        令 q=p
+        令 c=下字(址(p),end)
+        若 非 XML字符(c) { 返回 0 }
+        units=units+1+(c>65535)
+        若 units>32767 { 返回 0 }
+        若 c==38 或 c==60 或 c==62 或 c==13 {
+            b=续段(b,a,q-a)
+            若 c==38 { b=续串(b,"&amp;") }
+            若 c==60 { b=续串(b,"&lt;") }
+            若 c==62 { b=续串(b,"&gt;") }
+            若 c==13 { b=续串(b,"&#13;") }
+            a=p
+        }
+    }
+    返回 续段(b,a,p-a)
+}
+函数 写簿(path,rows) {
+    若 非 长(rows) 或 长(rows)>50000 { 返回 败("工作表需要 1 到 50000 行") }
+    令 width=长(项(rows,0))
+    若 非 width 或 width>1024 或 width*长(rows)>250000 { 返回 败("工作表列数或容量超限") }
+    令 cols=列()
+    当 长(cols)<width { 加(cols,栏文(长(cols)+1)) }
+    令 body=续串(缓冲(4096),"<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><sheetData>")
+    令 i=0
+    当 i<长(rows) {
+        若 (i & 63)==0 { 检查取消() }
+        令 row=项(rows,i); 令 line=数文(i+1)
+        若 长(row)!=width { 返回 表错(i+1," 行列数不符") }
+        body=续串(续值(续串(body,"<row r='"),line),"'>")
+        令 j=0
+        当 j<width {
+            body=续值(续值(续串(body,"<c r='"),项(cols,j)),line)
+            body=续串(body,"' t='inlineStr'><is><t xml:space='preserve'>")
+            body=存单元(body,项(row,j))
+            若 非 body { 返回 表错(i+1," 行存在过长内容或非法字符") }
+            body=续串(body,"</t></is></c>")
+            若 长(body)>16000000 { 返回 败("工作表超过 16000000 字节") }
+            j=j+1
+        }
+        body=续串(body,"</row>"); i=i+1
+    }
+    body=续串(body,"</sheetData></worksheet>")
+    令 dir=缓冲(1024)
+    令 zip=缓冲(4096)
+    zip=置部件(zip,dir,"[Content_Types].xml",文("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Default Extension='xml' ContentType='application/xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>"))
+    zip=置部件(zip,dir,"_rels/.rels",文("<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' Target='xl/workbook.xml'/></Relationships>"))
+    zip=置部件(zip,dir,"xl/workbook.xml",文("<workbook xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'><sheets><sheet name='契墨' sheetId='1' r:id='rId1'/></sheets></workbook>"))
+    zip=置部件(zip,dir,"xl/_rels/workbook.xml.rels",文("<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet' Target='worksheets/sheet1.xml'/></Relationships>"))
+    zip=置部件(zip,dir,"xl/worksheets/sheet1.xml",body)
+    zip=封卷(zip,dir,5)
+    若 非 写(path,zip) { 返回 败("无法新建工作簿，请检查路径并使用新文件名") }
+    返回 成(6)
+}
+函数 表头索(head,key) {
+    令 i=0
+    当 i<长(head) {
+        若 文同(项(head,i),key) { 返回 i }
+        i=i+1
+    }
+    返回 -1
+}
+函数 排在前(a,b,mode) {
+    若 mode==0 { 返回 不晚(a,b) }
+    令 x=还数(项(a,2)); 令 y=还数(项(b,2))
+    若 x==y { 返回 比(项(a,0),项(b,0))<=0 }
+    返回 (x>y)==(mode==2)
+}
+函数 汇总(a) {
+    令 rows=项(a,0)
+    若 长(rows)<1 { 返回 败("缺少表头") }
+    令 head=项(rows,0); 令 i=0; 令 keys=对象(5,8)
+    当 i<长(head) {
+        令 key=项(head,i)
+        若 找项(keys,key) { 返回 败("表头重复") }
+        记(keys,key,6); i=i+1
+    }
+    令 filter=表头索(head,项(a,1)); 令 group=表头索(head,项(a,3))
+    令 amount=表头索(head,项(a,4))
+    若 非 长(项(a,1)) { filter= -1 }
+    若 filter<0 且 长(项(a,1)) 或 group<0 或 amount<0 { 返回 败("表头中找不到筛选、分组或金额列") }
+    令 entries=对象(5,8); 令 items=列(); i=1
+    当 i<长(rows) {
+        令 row=项(rows,i)
+        若 长(row)!=长(head) { 返回 表错(i+1," 行列数不符") }
+        若 filter<0 或 文同(项(row,filter),项(a,2)) {
+            令 key=项(row,group); 令 entry=找项(entries,key)
+            若 非 entry {
+                entry=二联(key,数(0)); 加(entry,数(0))
+                记(entries,key,entry); 加(items,entry)
+            }
+            令 money=分额(项(row,amount))
+            若 非 money { 返回 表错(i+1," 行金额不合法或未精确到分") }
+            令 before=还数(项(entry,2)); 令 value=还数(money)
+            令 sum=before+value
+            若 value>0 且 sum<before 或 value<0 且 sum>before { 返回 表错(i+1," 行金额合计溢出") }
+            存(数据(entry)+8,数(还数(项(entry,1))+1))
+            存(数据(entry)+16,数(sum))
+        }
+        i=i+1
+    }
+    令 ordered=排序列(items,1,1+(项(a,5)==6))
+    令 result=列(); 令 first=二联(项(a,3),文("笔数"))
+    加(first,文("合计（元）")); 加(first,文("平均（元）")); 加(result,first)
+    i=0
+    当 i<长(ordered) {
+        令 item=项(ordered,i)
+        令 n=还数(项(item,1)); 令 sum=还数(项(item,2))
+        令 avg=sum/n; 令 rem=(sum%n)*2
+        若 rem>=n { avg=avg+1 }
+        若 rem<= -n { avg=avg-1 }
+        令 row=二联(项(item,0),数文(n))
+        加(row,元文(sum)); 加(row,元文(avg)); 加(result,row)
+        i=i+1
+    }
+    返回 成(result)
+}
+函数 工作簿(op,a,b) {
+    若 op==108 { 返回 载簿(a) }
+    若 op==110 { 返回 写簿(a,b) }
+    若 op==111 { 返回 汇总(a) }
+    令 out=列()
+    压(a); 压(out)
+    令 r=汇簿(a,out)
+    弹(); 弹()
+    返回 r
+}

@@ -1,0 +1,47 @@
+契墨 Qimo V1.0.0   ·   Windows x64
+一门用中文表达程序逻辑、把约定写进代码的静态类型编程语言
+© 2026 DXK（pugyy）    https://github.com/pugyy/qimo-lang
+
+首次使用
+
+  将压缩包完整解压到一个新目录。只运行来自可信渠道的程序和测试。
+  双击「契墨工作台.exe」，打开 docs\借书.qm。
+  按 F6 检查、F5 运行、F7 测试。借出三册，应该还剩 7 册。
+  试着把 3册 改成 11册，查看第 4 行的「要求」。
+
+在 qimo.exe 所在目录打开 PowerShell
+
+  .\qimo.exe 自检
+  .\qimo.exe 新建 书房 规则
+  .\qimo.exe 运行 书房
+  .\qimo.exe 测试 书房
+  .\qimo.exe 反推 书房 借期 7天
+  .\qimo.exe 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --报告 借期.html
+  .\qimo.exe 构建 书房 书房.exe
+  .\书房.exe
+
+  双击「借期.html」，核对教师借普通书由 45 天延长到 60 天的那笔记录 J002。
+  先试查词「.\qimo.exe 说明 分摊」或「.\qimo.exe 帮助 调试」。
+  再次生成目录或输出文件时请换用未占用的名称。
+
+工具和手册
+
+  qimo.exe           开发命令、测试、检查、构建、调试与验收
+  qmcc.exe           自举编译器，可单独执行 .\qmcc.exe docs/借书.qm 借书.exe
+  契墨工作台.exe      原生编辑器。请把三份程序放在同一目录。
+  docs\语言手册.md   语法、运行示例和学习路径
+  docs\命令参考.md   命令与选项
+  docs\验证.md       本次工具摘要和验证范围
+
+  完整包另有内核源码和「契墨研习台.html」。双击 HTML 可离线练习。
+  在完整包内执行 .\qimo.exe 自举 重建 可以从源码重建工具，详见 BUILDING.md。
+  精简包如需自举，请另取同一提交的完整内核源码。
+
+  旧版也显示 1.0.0。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
+  3657bed4fcefc488cb0eb59cd7160ec71e3ea40714e7dfeddead36b16a5f3062
+
+  在线练习    https://pugyy.github.io/qimo-lang/#borrow
+  发布页      https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0
+
+请先阅读 LICENSE 和 NOTICE.md。个人非商业学习、教学、研究和评估请遵守协议。
+参与开发、修改、再分发及商业用途须事先取得书面许可。

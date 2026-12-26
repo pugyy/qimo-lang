@@ -1,55 +1,53 @@
-# 从源码构建契墨
+# 用契墨重建契墨
 
-请先查阅[版权与许可](LICENSE)。个人可按许可进行非商业学习和验证，参与开发需事先获得书面许可。
+**适用本次 V1.0.0 的 Windows x64 工具和源码。** 自举从一个受信的 `qimo.exe` 开始。内核、工作台和两套代码生成器都随源码提供。重建不需要 Go、.NET SDK、bflat、Python、Node、C 编译器或外部汇编器。
 
-直接体验请用 [研习台](https://pugyy.github.io/qimo-lang/#borrow) 或 [Windows 开发包](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0)。本页适用于 Git 克隆的源码目录。
+## 取得同一套输入
 
-## 单独重建 qmcc.exe
+- 最简单的方式是下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Windows-x64.zip)。先核对[发布摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-SHA256.txt)，再解压到新目录。
+- 也可取[对应标签的源码](https://github.com/pugyy/qimo-lang/tree/v1.0.0)，把本次[精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0/Qimo-Standalone-Windows-x64.zip)中的 `qimo.exe` 放在源码根目录。GitHub 自动生成的源码压缩包不带可执行种子。
+- 早先使用相同版本名的工具与本次不同。请将 `.\qimo.exe 版本 --json` 的 `toolSHA256` 与[验证记录](docs/验证.md)对照。不要把不同版的内核、网页素材和种子混放。
 
-有本地 Windows x64 种子时，用 PowerShell 执行 .\重建内核.ps1 新目录。只需 qmcc.exe 和内核下的契墨源码。以下工具链要求仅适用于重建完整兼容包。
+## 从三行命令开始
 
-## Windows x64 完整兼容包
-
-需要 PowerShell、Go 1.25 或更高版本，以及 .NET Framework 4.x 的 64 位 C# 编译器。脚本使用 Windows 目录中的 Microsoft.NET\Framework64\v4.0.30319\csc.exe。当前测试环境为 PowerShell 7、Go 1.27.5、.NET Framework 4.8。首次构建直接使用仓库中的运行库基座，无需下载 qmcc.exe。
-
-~~~powershell
-git clone https://github.com/pugyy/qimo-lang.git
-cd qimo-lang
-.\从源码构建.ps1
-.\qmcc.exe 试判 示例/中文规则.qm 运费 会员 50元
-.\qimo.exe 测试 示例/中文规则.qm
-~~~
-
-Go 没有放在 PATH 里时，用「.\从源码构建.ps1 -GoExe D:\go\bin\go.exe」指定位置。建议在干净的克隆中执行。脚本会更新根目录下的三个工具和 compiler 中的构建产物，保留 rebuild 下的中间结果。
-
-1. 在独立暂存目录中用 C# 生成运行器，用 Go 构建只用于启动的完整前端。此时自主编译器的嵌入位置为空。
-2. 用 QVM 执行内核/编译器.qm，编译该编译器自身，生成第一个 qmcc.exe。
-3. 再由 qmcc 连续编译三代。比对摘要后，将自举结果嵌入完整工具并重建。两套前端都要通过免邮规则的严格约定检查。
-
-上面的兼容构建使用随附的 [基座.qm](内核/基座.qm) 生成种子，随后从契墨本机层源码重新生成基座。详见[运行库维护](docs/自铸.md)。
-
-## 单独验证
+在根目录打开 PowerShell。每次选择尚不存在的新目录。路径里有空格时请加引号。
 
 ~~~powershell
-.\自验内核.ps1
-python qa/front.py
-python qa/ink.py
-.\web\重建.ps1
+.\qimo.exe 自检
+.\qimo.exe 自举 重建
+.\重建\qimo.exe 自检
 ~~~
 
-后面三条还需要 Python 3。网页重建使用 Go 工具链的 wasm_exec.js。离线网页测试运行「node qa/web.cjs」，需要 Node.js、playwright-core 和 Microsoft Edge。完整包中的「复测.ps1」还会校验工作台、应用、预置包和运行器功能，具体环境见 [验证记录](docs/验证.md)。
+自举复制受信的 `.qm` 源码和图标到新目录，忽略现成的 `基座.qm` 与 `网基.qm`。它从[本机层](内核/本机)重建两套运行库，以新编译器继续编译下一代，并比较两代的编译器、运行库、开发命令、网页运行库和工作台。中间文件保存在 `重建/复核`。输入目录里的工具保持原样。
 
-## 选择后端
+`自举通过` 表示两代产物稳定。要复现这次分发的字节，还需检查是否显示「重建的开发命令与当前工具逐字节一致」。如果源码已变，即使只改注释，嵌入程序的源码摘要也可能不同。
 
-| 入口 | 用途 | 依赖 |
-|---|---|---|
-| qmcc.exe | 规则、自举、控制台、窗口、SQLite、同步 TCP | Windows x64 |
-| qimo.exe 构建 | 完整语言，默认 QVM | Windows .NET Framework |
-| qimo.exe 构建 --自主 | 完整前端预检，使用嵌入的 qmcc 生成 EXE | 仅支持自主子集 |
-| qimo.exe 构建 --原生 | 包括 GUI 在内的原生应用 | bflat 8.0.2 与 NativeAOT，完整包随附。源码目录可把 QIMO_BFLAT 设置为 bflat.exe 绝对路径 |
+## 复核三个程序和离线网页
 
-[自主前端](docs/自主前端.md) · [应用开发](docs/应用开发.md) · [原生路径](docs/原生与工程.md)
+以下从完整包根目录继续。只从 Git 源码和一个种子开始时，请将各文件摘要与[记录](docs/验证.md)对照。
 
-## 文档中的路径
+~~~powershell
+.\重建\qimo.exe 研习台 研习台 重建\契墨研习台.html
+foreach ($名 in 'qimo.exe','qmcc.exe','契墨工作台.exe','契墨研习台.html') {
+    $原 = (Get-FileHash -LiteralPath $名 -Algorithm SHA256).Hash
+    $新 = (Get-FileHash -LiteralPath (Join-Path '重建' $名) -Algorithm SHA256).Hash
+    if ($新 -ne $原) { throw "产物有差异 $名" }
+    "一致  $名  $新"
+}
+~~~
 
-部分手册以完整离线包为工作目录。原生成品、预置的本地包索引以及第三方工具在下载包中。源码仓库保存示例和重建工具，未提交生成的 EXE、DLL 和离线安装包。
+`研习台` 的输入还包括素材目录上层的 `LICENSE`。HTML 打包器会把网页编译器、练习、界面、运行脚本和许可文本放入同一文件。用浏览器直接打开并试一次「借 11 册」。只需要网页编译器时，用 `.\重建\qimo.exe 研习台 研习台 重建\编译器.wasm`。
+
+## 使用另一份受信的源码
+
+`自举` 默认从执行文件旁边找 `内核`，也能显式指定。开发命令本身已包含编译能力，普通用户只编译应用时不需要内核目录。
+
+~~~powershell
+.\qimo.exe 自举 从源码复建 --内核 .\内核
+.\从源码复建\qmcc.exe docs/借书.qm 复建借书.exe
+.\复建借书.exe
+~~~
+
+单独复建图标、字表或运行库时参阅[自铸与生成文件](docs/自铸.md)。只对可信的编译器源码和素材执行这些命令。自举会运行新生成的编译器。两代字节相等可以检查复现性，不能单独证明初始种子安全或程序行为正确。
+
+[前端](docs/自主前端.md) · [原生内核](docs/自主内核.md) · [WebAssembly 与刻印](docs/独立编译.md) · [参与和授权](CONTRIBUTING.md)

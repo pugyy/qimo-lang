@@ -1,0 +1,131 @@
+# 仅供自主工具链运行临时成品。空能力 AppContainer，进程令牌核对后才能恢复首线程。
+函数 已隔离(process,expected) {
+    令 handle=0
+    若 非 派(系统(12,"OpenProcessToken"),process,8,址(handle)) { 返回 0 }
+    令 state=0; 令 got=0; 令 query=系统(12,"GetTokenInformation")
+    令 data=数据(新文(0,256))
+    令 ok=派(query,handle,29,址(state),4,址(got)) 且 state==1
+    若 ok { ok=派(query,handle,31,data,256,址(got)) 且 取(data) 且 派(系统(12,"EqualSid"),取(data),expected) }
+    若 ok { ok=派(query,handle,30,data,256,址(got)) 且 低字(data)==0 }
+    CloseHandle(handle)
+    返回 ok
+}
+函数 箱位置(sid) {
+    令 str=0; 令 path=0
+    若 非 派(系统(12,"ConvertSidToStringSidW"),sid,址(str)) { 返回 0 }
+    令 ok=派(系统(11,"GetAppContainerFolderPath"),str,址(path))==0
+    LocalFree(str)
+    若 非 ok 或 非 path { 返回 0 }
+    令 folder=窄(path)
+    派(系统(13,"CoTaskMemFree"),path)
+    若 非 长(folder) { 返回 0 }
+    返回 folder
+}
+函数 箱变量(out,key,value) {
+    令 v=合(文(key),value)
+    令 w=宽(v); 令 n=0
+    当 半字(w+n) { n=n+2 }
+    返回 续段(out,w,n+2)
+}
+函数 箱环境(work,allow) {
+    令 win=数据(新文(0,65536))
+    令 n=派(系统(0,"GetWindowsDirectoryW"),win,32768)
+    若 非 n 或 n>=32768 { 返回 0 }
+    令 w=窄(win)
+    令 env=缓冲(4096)
+    env=箱变量(env,"APPDATA=",work)
+    env=箱变量(env,"LOCALAPPDATA=",work)
+    env=箱变量(env,"QIMO_ALLOW=",allow)
+    env=箱变量(env,"SystemRoot=",w)
+    env=箱变量(env,"TEMP=",work)
+    env=箱变量(env,"TMP=",work)
+    env=箱变量(env,"USERPROFILE=",work)
+    env=箱变量(env,"WINDIR=",w)
+    env=续字(续字(env,0),0)
+    返回 数据(env)
+}
+# 带入仅复制普通文件，通过原句柄核对文件种类和大小。目标不使用用户传来的目录前缀。
+函数 复制带入(path,work,left) {
+    令 start=0; 令 i=0; 令 p=数据(path)
+    当 i<长(path) {
+        令 c=字节(p+i)
+        若 c==92 或 c==47 { start=i+1 }
+        若 c<32 或 c==58 且 i!=1 { 返回 0 }
+        i=i+1
+    }
+    若 start==i 或 字节(p+i-1)==46 或 字节(p+i-1)==32 { 返回 0 }
+    令 file=新文(p+start,i-start)
+    若 寻(file,文(":"),0)>=0 或 长(file)>228 { 返回 0 }
+    令 h=CreateFileW(宽(path),2147483648,1,0,3,2097152,0)
+    若 h== -1 { 返回 0 }
+    令 info=数据(新文(0,64)); 令 len=0; 令 read=0
+    令 ok=派(系统(0,"GetFileType"),h)==1 且 派(系统(0,"GetFileInformationByHandle"),h,info) 且 非 (低字(info) & 1040)
+    若 ok { ok=派(系统(0,"GetFileSizeEx"),h,址(len)) 且 len>=0 且 len<=取(left) }
+    令 raw=0
+    若 ok { raw=新文(0,len); ok=ReadFile(h,数据(raw),len,址(read),0) 且 read==len }
+    CloseHandle(h)
+    若 非 ok { 返回 0 }
+    存(left,取(left)-len)
+    返回 写(拼路径(work,file),raw)
+}
+函数 箱运行(caps,raw,args,files,allow,ms,live) {
+    令 home=箱位置(取(caps))
+    若 非 home { 返回 败("无法取得 AppContainer 目录 [E305]") }
+    令 work=拼路径(home,文("Work"))
+    若 非 派(系统(0,"CreateDirectoryW"),宽(work),0) { 返回 败("无法创建隔离工作区 [E305]") }
+    令 exe=拼路径(home,文("QimoApp.exe"))
+    若 非 写(exe,raw) { 返回 败("无法创建隔离程序 [E305]") }
+    令 i=0; 令 left=16777216
+    当 i<长(files) {
+        若 非 复制带入(项(files,i),work,址(left)) { 返回 败("带入文件不可用、同名或总量超过 16 MiB [E305]") }
+        i=i+1
+    }
+    令 line=参数串(exe,args)
+    若 非 line { 返回 败("隔离参数不合法 [E305]") }
+    令 s=数据(新文(0,240))
+    存(s+32,宽(work)); 存(s+40,ms); 存(s+56,caps)
+    存(s+208,箱环境(work,allow))
+    若 非 取(s+208) { 返回 败("无法生成隔离环境 [E305]") }
+    令 ok=起子(s,exe,line,1+live)
+    清启动(s)
+    令 r=0
+    若 ok { r=等子(s,4*(1-live)) }
+    否则 {
+        令 stage=取(s+216)
+        若 stage==2 { r=败("AppContainer 令牌或作业限制核对失败 [E305]") }
+        否则 { r=二联(0,合(文("无法启动 AppContainer [E305] 系统码 "),数文(取(s+224)))) }
+    }
+    收子(s)
+    返回 r
+}
+函数 隔离程序(image,opts,ms) {
+    令 live=0
+    若 长(opts)==4 且 取(全局()+456) 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"调试") {
+        令 i=0
+        当 i<3 {
+            若 派(系统(0,"GetFileType"),GetStdHandle(-10-i))!=3 { 返回 败("沙箱调试只接受工作台提供的输入输出管道 [E305]") }
+            i=i+1
+        }
+        live=1
+    }
+    若 长(opts)!=3+live 或 长(项(opts,2))!=2 或 ms<100 或 ms>120000+live*480000 或 长(项(opts,1))>64 { 返回 败("隔离选项不正确 [E305]") }
+    令 mask=还数(解析(项(项(opts,2),0)))
+    若 mask<0 或 (mask & 43)!=mask { 返回 败("沙箱只支持文件、终端、时钟和数据库 [E305]") }
+    权限闸(mask)
+    令 raw=编解(image,0)
+    若 长(raw)<512 或 半字(数据(raw))!=23117 { 返回 败("编译结果不是可执行文件 [E305]") }
+    令 nonce=新文(0,16)
+    若 派(系统(6,"BCryptGenRandom"),0,数据(nonce),16,2)!=0 { 返回 败("无法创建随机隔离标识 [E305]") }
+    令 name=宽(合(文("Qimo.Box."),编解(nonce,1)))
+    令 caps=数据(新文(0,24))
+    令 hr=派(系统(11,"CreateAppContainerProfile"),name,name,name,0,0,caps)
+    若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
+    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live)
+    派(系统(12,"FreeSid"),取(caps))
+    令 tries=0
+    当 tries<8 {
+        若 派(系统(11,"DeleteAppContainerProfile"),name)==0 { 返回 r }
+        Sleep(50); tries=tries+1
+    }
+    返回 二联(0,合(文("AppContainer 清理不完整 [E305] "),窄(name)))
+}

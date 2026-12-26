@@ -1,0 +1,48 @@
+# 返回拥有独立元素区的列表，子容器沿用原有写时复制规则。
+函数 容列(n) {
+    需(n>=0 且 n<=16777216,"列表结果超过 16777216 项 [E110]")
+    令 cap=n
+    若 cap<4 { cap=4 }
+    令 v=对象(4,cap)
+    存(v+32,n)
+    返回 v
+}
+函数 拷项(dst,begin,src,start,count) {
+    若 count {
+        搬(数据(dst)+begin*8,数据(src)+start*8,count*8)
+        令 end=begin+count
+        当 begin<end {
+            共享(取(数据(dst)+begin*8))
+            begin=begin+1
+        }
+    }
+}
+函数 铺列(rows) {
+    令 i=0; 令 n=0
+    当 i<长(rows) {
+        令 row=项(rows,i)
+        需(种(row)==4,"铺开要求嵌套列表")
+        n=n+长(row)
+        i=i+1
+    }
+    令 r=容列(n)
+    i=0; n=0
+    当 i<长(rows) {
+        令 row=项(rows,i)
+        拷项(r,n,row,0,长(row))
+        n=n+长(row)
+        i=i+1
+    }
+    返回 r
+}
+函数 子列(rows,start,n) {
+    需(start>=0 且 start<=长(rows) 且 n>=0 且 n<=长(rows)-start,"子列范围越界 [E110]")
+    令 r=容列(n)
+    拷项(r,0,rows,start,n)
+    返回 r
+}
+函数 拼列(a,b) {
+    令 r=容列(长(a)+长(b))
+    拷项(r,0,a,0,长(a)); 拷项(r,长(a),b,0,长(b))
+    返回 r
+}

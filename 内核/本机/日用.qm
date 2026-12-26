@@ -1,12 +1,20 @@
+# 显式长度保留嵌入的 U+0000。路径、窗口标题等零结尾的系统参数仍经「宽」检查。
 函数 换字(p,flag) {
-    若 长(需文(p))==0 { 返回 p }
+    令 n=长(需文(p))
+    若 非 n { 返回 p }
+    令 s=数据(新文(0,n*2))
+    令 m=MultiByteToWideChar(65001,8,数据(p),n,s,n)
+    需(m>0,"文本编码失败")
     令 fn=系统(0,"LCMapStringW")
-    令 s=宽(p)
-    令 n=派(fn,127,flag,s,-1,0,0)
-    需(n>0,"字符转换失败")
-    令 b=数据(新文(0,n*2))
-    需(派(fn,127,flag,s,-1,b,n),"字符转换失败")
-    返回 窄(b)
+    令 count=派(fn,127,flag,s,m,0,0)
+    需(count>0,"字符转换失败")
+    令 b=数据(新文(0,count*2))
+    需(派(fn,127,flag,s,m,b,count)==count,"字符转换失败")
+    令 size=WideCharToMultiByte(65001,128,b,count,0,0,0,0)
+    需(size>0,"转换后的字符编码无效")
+    令 out=新文(0,size)
+    需(WideCharToMultiByte(65001,128,b,count,数据(out),size,0,0)==size,"字符编码失败")
+    返回 out
 }
 函数 词字(c) { 返回 c>=48 且 c<=57 或 c>=65 且 c<=90 或 c>=97 且 c<=122 或 c==95 }
 函数 词组(p,words) {
@@ -47,18 +55,24 @@
         }
         ok=派(next,handle,info)
     }
-    令 err=派(系统(0,"GetLastError"))
+    令 err=GetLastError()
     派(系统(0,"FindClose"),handle)
     若 err!=18 { 返回 败("目录枚举失败") }
     返回 成(l)
 }
-函数 替写(p,v) {
+函数 安存(p,v) {
     令 id=派(系统(0,"GetCurrentProcessId"))
-    令 t=合(合(p,文(".qimo.")),合(数文(id),文(".tmp")))
-    需(写(t,v),"不能写入临时文件")
+    令 tid=派(系统(0,"GetCurrentThreadId"))
+    令 t=合(合(合(合(p,文(".qimo.")),数文(id)),文(".")),合(数文(tid),文(".tmp")))
+    若 非 写(t,v) { 返回 败("不能写入临时文件") }
     若 非 派(系统(0,"MoveFileExW"),宽(t),宽(p),9) {
         派(系统(0,"DeleteFileW"),宽(t))
-        错("不能替换目标文件")
+        返回 败("不能替换目标文件")
     }
+    返回 成(6)
+}
+函数 替写(p,v) {
+    令 r=安存(p,v)
+    需(项(r,0),数据(项(r,1)))
     返回 0
 }

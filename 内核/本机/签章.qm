@@ -1,0 +1,94 @@
+# 工具链签名。托管区内不保留明文私钥，密钥导出后立刻交给当前用户的 Windows DPAPI。
+函数 开签机() {
+    令 p=0
+    若 派(系统(6,"BCryptOpenAlgorithmProvider"),址(p),宽(文("ECDSA_P256")),0,0)!=0 { 返回 0 }
+    返回 p
+}
+函数 钥文(key,priv) {
+    令 kind=宽(文("ECCPUBLICBLOB")); 令 n=72
+    若 priv { kind=宽(文("ECCPRIVATEBLOB")); n=104 }
+    令 tmp=分配(n)
+    令 written=0; 令 out=0
+    若 派(系统(6,"BCryptExportKey"),key,0,kind,tmp,n,址(written),0)==0 且 written==n {
+        若 priv {
+            令 pair=数据(新文(0,32)); 存(pair,n); 存(pair+8,tmp)
+            若 派(系统(8,"CryptProtectData"),pair,0,0,0,0,1,pair+16) {
+                令 size=低字(pair+16); 令 buf=取(pair+24)
+                若 size>0 且 size<=8192 { out=编解(新文(buf,size),1) }
+                LocalFree(buf)
+            }
+        } 否则 { out=编解(新文(tmp,n),1) }
+    }
+    清(tmp,n); 释放(tmp,n)
+    返回 out
+}
+函数 制钥() {
+    令 provider=开签机(); 令 key=0
+    若 非 provider { 返回 败("系统未提供签名算法 [E312]") }
+    令 pub=0; 令 priv=0
+    若 派(系统(6,"BCryptGenerateKeyPair"),provider,址(key),256,0)==0 {
+        若 派(系统(6,"BCryptFinalizeKeyPair"),key,0)==0 {
+            pub=钥文(key,0); priv=钥文(key,1)
+        }
+        派(系统(6,"BCryptDestroyKey"),key)
+    }
+    派(系统(6,"BCryptCloseAlgorithmProvider"),provider,0)
+    若 非 pub 或 非 priv { 返回 败("生成或保护签名密钥失败 [E312]") }
+    令 pair=列(); 加(pair,pub); 加(pair,priv)
+    返回 成(pair)
+}
+函数 签节(src,n) {
+    若 长(src)<2 或 长(src)>16384 或 长(src)%2!=0 或 n 且 长(src)!=n*2 { 返回 0 }
+    令 i=0
+    当 i<长(src) {
+        若 十六位(字节(数据(src)+i))<0 { 返回 0 }
+        i=i+1
+    }
+    返回 编解(src,0)
+}
+函数 开钥(provider,blob,priv) {
+    令 key=0; 令 n=长(blob); 令 p=数据(blob)
+    若 非 priv {
+        若 n!=72 或 非 同串(p,"ECS1",4) 或 低字(p+4)!=32 { 返回 0 }
+        若 派(系统(6,"BCryptImportKeyPair"),provider,0,宽(文("ECCPUBLICBLOB")),址(key),p,n,0)!=0 { 返回 0 }
+        返回 key
+    }
+    令 pair=数据(新文(0,32)); 存(pair,n); 存(pair+8,p)
+    若 非 派(系统(8,"CryptUnprotectData"),pair,0,0,0,0,1,pair+16) { 返回 0 }
+    n=低字(pair+16); p=取(pair+24)
+    若 n==104 且 同串(p,"ECS2",4) 且 低字(p+4)==32 {
+        若 派(系统(6,"BCryptImportKeyPair"),provider,0,宽(文("ECCPRIVATEBLOB")),址(key),p,n,0)!=0 { key=0 }
+    }
+    清(p,n); LocalFree(p)
+    返回 key
+}
+函数 签章操作(op,a,b,c) {
+    若 op==123 { 返回 制钥() }
+    令 private=op==124
+    令 sig=0
+    若 非 private {
+        sig=签节(c,64)
+        若 非 sig { 返回 败("签名格式不正确 [E312]") }
+    }
+    令 blob=签节(a,0)
+    若 非 blob { 返回 败("密钥格式不正确 [E312]") }
+    令 hash=编解(摘要(合(文("QIMO-RECEIPT-P256-SHA256-v1\n"),b),0),0)
+    令 provider=开签机()
+    若 非 provider { 返回 败("系统未提供签名算法 [E312]") }
+    令 key=开钥(provider,blob,private)
+    令 ok=0
+    若 key {
+        若 private {
+            sig=新文(0,64); 令 len=0
+            ok=派(系统(6,"BCryptSignHash"),key,0,数据(hash),32,数据(sig),64,址(len),0)==0 且 len==64
+        } 否则 {
+            ok=派(系统(6,"BCryptVerifySignature"),key,0,数据(hash),32,数据(sig),64,0)==0
+        }
+        派(系统(6,"BCryptDestroyKey"),key)
+    }
+    派(系统(6,"BCryptCloseAlgorithmProvider"),provider,0)
+    若 非 key { 返回 败("密钥无效，或私钥不属于当前 Windows 用户 [E312]") }
+    若 非 ok { 返回 败("签名失败或签名与公钥、契单不符 [E312]") }
+    若 private { 返回 成(编解(sig,1)) }
+    返回 成(6)
+}

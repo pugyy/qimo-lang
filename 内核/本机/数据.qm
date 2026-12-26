@@ -2,6 +2,7 @@
 # 192..239 模块缓存。256 处是句柄表，项为 (代号、种类、系统句柄)。
 函数 系统(类,名) {
     令 b=全局()+192+类*8
+    若 类>=6 { b=全局()+512+类*8 }
     若 非 取(b) {
         令 文件="kernel32.dll"
         若 类==1 { 文件="winsqlite3.dll" }
@@ -9,6 +10,15 @@
         若 类==3 { 文件="user32.dll" }
         若 类==4 { 文件="gdi32.dll" }
         若 类==5 { 文件="comctl32.dll" }
+        若 类==6 { 文件="bcrypt.dll" }
+        若 类==7 { 文件="winhttp.dll" }
+        若 类==8 { 文件="crypt32.dll" }
+        若 类==9 { 文件="comdlg32.dll" }
+        若 类==10 { 文件="shlwapi.dll" }
+        若 类==11 { 文件="userenv.dll" }
+        若 类==12 { 文件="advapi32.dll" }
+        若 类==13 { 文件="ole32.dll" }
+        若 类==14 { 文件="shell32.dll" }
         存(b,LoadLibraryExW(宽(文(文件)),0,2048))
         需(取(b),文件)
     }
@@ -58,49 +68,187 @@
     若 派(系统(1,"sqlite3_exec"),db,"PRAGMA foreign_keys=ON",0,0,0) {
         令 msg=库错(db); 派(系统(1,"sqlite3_close"),db); 返回 msg
     }
+    若 取(全局()+368) { 派(系统(1,"sqlite3_progress_handler"),db,1000,入口(库求停),全局()) }
     返回 成(登(1,db))
 }
-函数 步进(db,stmt,args,查) {
-    若 种(args)!=4 或 派(系统(1,"sqlite3_bind_parameter_count"),stmt)!=长(args) { 返回 败("SQL 参数数目不符") }
-    令 i=0
-    当 i<长(args) {
-        令 v=需文(项(args,i))
-        若 派(系统(1,"sqlite3_bind_text"),stmt,i+1,数据(v),长(v),-1) { 返回 库错(db) }
-        i=i+1
+# 所有绑定均使用 SQLite 的参数接口。空文本、零长度 BLOB 和 SQL NULL 保持可区分。
+函数 绑一列(stmt,i,v) {
+    若 种(v)==10 {
+        若 非 长(v) { 返回 派(系统(1,"sqlite3_bind_null"),stmt,i) }
+        v=项(v,0)
     }
-    令 n=派(系统(1,"sqlite3_column_count"),stmt)
-    若 查 且 n==0 或 非 查 且 n!=0 { 返回 败("请区分查询SQL和执行SQL") }
-    令 cols=列(); 令 见=对象(5,8)
+    v=原数(v)
+    令 k=种(v)
+    若 k==1 { 返回 派(系统(1,"sqlite3_bind_int64"),stmt,i,还数(v)) }
+    若 k==2 { 返回 派(系统(1,"sqlite3_bind_int64"),stmt,i,v==6) }
+    若 k==7 { 返回 派实三(系统(1,"sqlite3_bind_double"),stmt,i,数据(v)) }
+    若 k==9 { 返回 派(系统(1,"sqlite3_bind_blob"),stmt,i,数据(v),长(v),-1) }
+    若 k==12 { v=定文(v,-1) }
+    需文(v)
+    返回 派(系统(1,"sqlite3_bind_text"),stmt,i,数据(v),长(v),-1)
+}
+函数 取列调用() {
+    令 p=全局()+704
+    若 非 取(p) {
+        存(p,系统(1,"sqlite3_column_type"))
+        存(p+8,系统(1,"sqlite3_column_int64"))
+        存(p+16,系统(1,"sqlite3_column_double"))
+        存(p+24,系统(1,"sqlite3_column_blob"))
+        存(p+32,系统(1,"sqlite3_column_text"))
+        存(p+40,系统(1,"sqlite3_column_bytes"))
+    }
+    返回 p
+}
+函数 文本列(api,stmt,i,err) {
+    令 src=派(取(api+32),stmt,i)
+    令 n=派(取(api+40),stmt,i)
+    若 非 src 或 n<0 或 n>67108864 { 返回 形错(err," 文本读取失败或超过 64 MiB") }
+    若 n 且 非 MultiByteToWideChar(65001,8,src,n,0,0) { 返回 形错(err," 文本不是合法 UTF-8") }
+    返回 新文(src,n)
+}
+函数 实列(api,stmt,i,tag,spec,err) {
+    令 k=字节(数据(spec))
+    若 tag==5 { 返回 形错(err," 不接受 NULL，请声明可选字段") }
+    若 k==35 {
+        若 tag!=3 { 返回 形错(err," 定点列必须以 TEXT 保存，避免数值亲和性改变精度 [E111]") }
+        令 raw=文本列(api,stmt,i,err)
+        若 非 raw { 返回 0 }
+        返回 配定(raw,spec,err)
+    }
+    若 k==104 {
+        若 tag!=4 { 返回 形错(err," 需要 BLOB") }
+        令 src=派(取(api+24),stmt,i)
+        令 n=派(取(api+40),stmt,i)
+        若 (非 src 且 n) 或 n<0 或 n>67108864 { 返回 形错(err," 二进制列超过 64 MiB 或读取失败") }
+        返回 新原串(src,n)
+    }
+    若 tag==1 {
+        令 x=派(取(api+8),stmt,i)
+        若 k==98 {
+            若 x==0 或 x==1 { 返回 真值(x) }
+            返回 形错(err," 布尔列只接受整数 0 或 1")
+        }
+        返回 配值(数(x),spec,err)
+    }
+    若 tag==2 {
+        令 bits=派取实(取(api+16),stmt,i)
+        若 ((bits>>52) & 2047)==2047 { 返回 形错(err," 小数超出有限范围") }
+        返回 配值(浮(bits),spec,err)
+    }
+    若 tag==3 {
+        令 text=文本列(api,stmt,i,err)
+        若 非 text { 返回 0 }
+        返回 配值(text,spec,err)
+    }
+    返回 形错(err," 列类型不符，BLOB 需声明为字节串")
+}
+函数 一列(api,stmt,i,spec,err) {
+    令 tag=派(取(api),stmt,i)
+    若 非 spec {
+        若 tag==5 { 返回 文("") }
+        若 tag==4 { 返回 形错(err," BLOB 需要查询为和字节串字段") }
+        返回 文本列(api,stmt,i,err)
+    }
+    若 种(spec)==4 {
+        若 tag==5 { 返回 选值(0) }
+        令 v=实列(api,stmt,i,tag,项(spec,0),err)
+        若 非 v { 返回 0 }
+        返回 选值(v)
+    }
+    返回 实列(api,stmt,i,tag,spec,err)
+}
+
+# 读取第一行之前先核对列名和数量。即使 SELECT 没有命中，也能发现不兼容的表结构。
+函数 对列(stmt,n,shape) {
+    若 shape 且 长(shape)!=2+n*2 { 返回 败("SQL 列数与结构字段数不一致") }
+    令 cols=列(); 令 seen=对象(5,8); 令 i=0
+    当 i<n {
+        令 ptr=派(系统(1,"sqlite3_column_name"),stmt,i)
+        若 非 ptr { 返回 败("列名读取失败") }
+        令 k=文(ptr)
+        若 取(键(seen,k)) { 返回 二联(0,合(文("重复列名，请取别名 "),k)) }
+        加(cols,k); 记(seen,k,数(i)); i=i+1
+    }
+    若 非 shape { 返回 成(cols) }
+    令 index=列()
     i=0
     当 i<n {
-        令 k=文(派(系统(1,"sqlite3_column_name"),stmt,i))
-        若 取(键(见,k)) { 返回 败("重复列名，请取别名") }
-        加(cols,k); 记(见,k,6); i=i+1
+        令 key=项(shape,2*i+2)
+        令 j=取(键(seen,key))
+        若 非 j { 返回 二联(0,合(文("查询结果缺少列 "),key)) }
+        加(index,项(seen,j))
+        i=i+1
     }
-    令 rows=列()
-    令 step=系统(1,"sqlite3_step")
-    令 txt=系统(1,"sqlite3_column_text")
-    令 size=系统(1,"sqlite3_column_bytes")
-    令 rc=派(step,stmt)
-    当 rc==100 {
-        令 row=对象(5,8)
-        i=0
-        当 i<n {
-            令 s=派(txt,stmt,i)
-            令 v=新文(s,派(size,stmt,i))
-            记(row,项(cols,i),v); i=i+1
+    返回 成(index)
+}
+函数 SQL取行(stmt,api,shape,cols,index,error) {
+    令 row=0
+    令 n=长(cols)
+    若 shape { row=对象(4,n+1); 存(row+48,项(shape,1)) }
+    否则 { row=对象(5,8) }
+    令 i=0
+    当 i<n {
+        令 j=i; 令 spec=0
+        若 shape { j=还数(项(cols,i)); spec=项(shape,2*i+3) }
+        令 err=0
+        令 v=一列(api,stmt,j,spec,址(err))
+        若 非 v {
+            令 name=项(cols,i)
+            若 shape { name=项(shape,2*i+2) }
+            令 msg=合(合(文("SQL 第 "),数文(index)),文(" 行 ."))
+            存(error,合(合(msg,name),err)); 返回 0
         }
+        若 shape { 加(row,v) }
+        否则 { 记(row,项(cols,i),v) }
+        i=i+1
+    }
+    返回 row
+}
+函数 SQL行集(db,stmt,n,shape) {
+    令 check=对列(stmt,n,shape)
+    若 长(项(check,1)) { 返回 check }
+    令 api=取列调用()
+    令 step=系统(1,"sqlite3_step")
+    令 rows=列()
+    令 rc=派(step,stmt)
+    若 rc!=100 且 rc!=101 { 返回 库错(db) }
+    # SQLite 可能在第一次 step 自动重新准备语句。按此时的真实列重新核对映射。
+    check=对列(stmt,派(系统(1,"sqlite3_column_count"),stmt),shape)
+    若 长(项(check,1)) { 返回 check }
+    令 cols=项(check,0)
+    当 rc==100 {
+        令 err=0
+        令 row=SQL取行(stmt,api,shape,cols,长(rows)+1,址(err))
+        若 非 row { 返回 二联(0,err) }
         加(rows,row)
         rc=派(step,stmt)
     }
     若 rc!=101 { 返回 库错(db) }
-    若 查 { 返回 成(rows) }
+    返回 成(rows)
+}
+
+函数 步进(db,stmt,args,op) {
+    令 shape=0
+    若 op==223 或 op==224 {
+        shape=类型树(项(args,1))
+        args=项(args,0)
+        需(种(shape)==5,"查询为需要结构类型 [E107]")
+    }
+    若 种(args)!=4 或 派(系统(1,"sqlite3_bind_parameter_count"),stmt)!=长(args) { 返回 败("SQL 参数数目不符") }
+    令 i=0
+    当 i<长(args) {
+        若 绑一列(stmt,i+1,项(args,i)) { 返回 库错(db) }
+        i=i+1
+    }
+    令 n=派(系统(1,"sqlite3_column_count"),stmt)
+    若 op!=37 且 n==0 或 op==37 且 n!=0 { 返回 败("请区分查询SQL和执行SQL") }
+    若 op==224 { 返回 游标开(db,stmt,n,shape) }
+    若 op!=37 { 返回 SQL行集(db,stmt,n,shape) }
+    若 派(系统(1,"sqlite3_step"),stmt)!=101 { 返回 库错(db) }
     返回 成(数(派(系统(1,"sqlite3_changes"),db)))
 }
-函数 库操作(op,a,b,c) {
-    若 op==32 { 返回 打开(a) }
-    令 db=查柄(a,1,0)
-    若 非 db { 返回 败("库已关闭") }
+
+函数 执行库(op,a,db,b,c) {
     若 op==33 {
         若 派(系统(1,"sqlite3_close"),db) { 返回 败("数据库忙") }
         查柄(a,1,1); 返回 成(6)
@@ -119,16 +267,18 @@
     若 非 stmt { 返回 败("SQL 为空") }
     令 fin=系统(1,"sqlite3_finalize")
     若 tail 且 长(去白(文(tail))) { 派(fin,stmt); 返回 败("每次只能执行一条 SQL") }
-    令 ret=步进(db,stmt,c,op==38)
-    派(fin,stmt)
+    令 ret=步进(db,stmt,c,op)
+    若 op!=224 或 长(项(ret,1)) { 派(fin,stmt) }
     返回 ret
 }
 函数 用户目录(p) {
     需(长(需文(p))>0 且 寻(p,文(".."),0)<0 且 寻(p,文("\\"),0)<0 且 寻(p,文("/"),0)<0 且 寻(p,文(":"),0)<0,"目录名称无效")
     令 buf=新文(0,65536)
     令 n=GetEnvironmentVariableW(宽(文("LOCALAPPDATA")),数据(buf),32768)
-    需(n>0 且 n<32768,"无用户数据目录")
-    令 base=合(窄(数据(buf)),文("\\Qimo\\"))
+    令 home=0
+    若 n>0 且 n<32768 { home=窄(数据(buf)) } 否则 { home=本机用户根() }
+    需(home,"无用户数据目录")
+    令 base=合(home,文("\\Qimo\\"))
     令 dir=合(合(base,p),文("\\"))
     令 建=系统(0,"CreateDirectoryW")
     派(建,宽(base),0); 派(建,宽(dir),0)

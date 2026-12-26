@@ -6,14 +6,15 @@ body:
     id: env
     attributes:
       label: 系统、工具及版本
-      placeholder: Windows 11 x64，qmcc 1.0.0 或浏览器研习台
+      description: 桌面版请附 qimo 版本 --json 返回的工具摘要。研习台请注明浏览器版本和练习名。
+      placeholder: Windows 11 x64，契墨 1.0.0 或离线研习台
     validations:
       required: true
   - type: textarea
     id: code
     attributes:
       label: 最短源码和复现步骤
-      description: 请使用虚构数据，移除令牌、私钥、真实订单和个人信息。
+      description: 请使用虚构数据，移除令牌、私钥、内部路径、真实订单和个人信息。
       render: text
     validations:
       required: true

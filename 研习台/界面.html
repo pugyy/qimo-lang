@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="在浏览器里写契墨。亲手试试中文契约、单位、判表、反推与对照。编译和运行都在本机完成。">
+<title>契墨研习台 · Qimo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%20aria-label%3D%22%E5%A5%91%E5%A2%A8%E5%8D%B0%22%3E%3Crect%20width%3D%2248%22%20height%3D%2248%22%20rx%3D%229%22%20fill%3D%22%23b43b29%22%2F%3E%3Crect%20x%3D%224%22%20y%3D%224%22%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%225%22%20fill%3D%22none%22%20stroke%3D%22%23fff8e2%22%2F%3E%3Cpath%20d%3D%22M10%2012h13m-6-4v16m-7-7h13M9%2023l15-2m2-10h11l-1%2011h-5m0-10q0%208-6%2012M10%2029h28M24%2024q-1%2012-14%2015m14-10q4%208%2014%2010%22%20stroke%3D%22%23fff9ed%22%20stroke-width%3D%222.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+<style>@@QIMO_STYLE@@</style>
+</head>
+<body>
+<header><div class="wrap top">
+  <a class="brand" href="#borrow" title="回到借书练习"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-label="契墨印"><rect width="48" height="48" rx="9" fill="#b43b29"/><rect x="4" y="4" width="40" height="40" rx="5" fill="none" stroke="#fff8e2"/><path d="M10 12h13m-6-4v16m-7-7h13M9 23l15-2m2-10h11l-1 11h-5m0-10q0 8-6 12M10 29h28M24 24q-1 12-14 15m14-10q4 8 14 10" stroke="#fff9ed" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg><strong>契墨</strong><span>研习台</span></a>
+  <span class="version">1.0.0</span>
+  <nav>
+    <button id="help" title="速查（F1）">速查</button>
+    <a class="wide" href="https://github.com/pugyy/qimo-lang/blob/main/docs/语言手册.md" target="_blank" rel="noopener">语言手册 ↗</a>
+    <a class="wide" href="https://github.com/pugyy/qimo-lang" target="_blank" rel="noopener">GitHub ↗</a>
+    <a class="install" href="https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>桌面版</a>
+    <button id="theme" title="切换明暗" aria-label="切换明暗"><svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10Z"/></svg></button>
+  </nav>
+</div></header>
+<main class="wrap">
+  <aside><div class="aside-head"><h2>练习目录</h2><button id="blank" title="新建空白草稿" aria-label="新建空白草稿">＋</button></div><div id="lessons"></div></aside>
+  <div class="desk">
+    <div class="introduction">
+      <select id="selectLesson" aria-label="选择练习"></select>
+      <div class="headings"><h1 id="title">借出之后，还剩几册？</h1><p id="lesson">把约定写在函数旁，让契墨核对输入和结果。</p></div>
+      <div class="toolbar">
+        <button id="format" title="整理缩进、标点和空白">格式化</button>
+        <button id="check" title="静态检查（Ctrl + Shift + Enter）">检查</button>
+        <button id="test" title="运行测试（F7）">测试</button>
+        <button id="run" class="primary" title="运行程序（Ctrl + Enter）"><svg viewBox="0 0 24 24"><path d="M6 4v16l14-8Z" fill="currentColor"/></svg>运行<kbd>Ctrl ↵</kbd></button>
+        <button id="stop" hidden class="danger">停止</button>
+      </div>
+    </div>
+    <div class="work">
+      <section class="editor panel">
+        <div class="bar">
+          <strong class="file"><span class="fileicon">墨</span><span id="file">借书.qm</span><span id="dirty" title="已修改"></span></strong>
+          <button id="open" title="打开本地的契墨源文件">打开</button>
+          <button id="save" title="保存为 .qm 文件（Ctrl + S）">保存</button>
+          <button id="copy" title="复制源码">复制</button>
+          <button id="reset" title="恢复本练习原稿">还原</button>
+        </div>
+        <div id="edit">
+          <pre id="numbers" aria-hidden="true"></pre>
+          <div class="layer">
+            <pre id="paint" aria-hidden="true"></pre>
+            <textarea id="code" aria-label="契墨源码，先按 Esc 再按 Tab 可移出编辑器" lang="zh-CN" autocapitalize="off" autocomplete="off" spellcheck="false" wrap="off"></textarea>
+          </div>
+        </div>
+        <div class="foot">
+          <span id="pos">第 1 行，第 1 列</span>
+          <span class="wide">UTF-8</span>
+          <button id="sizeDown" title="缩小字号" aria-label="缩小字号">A−</button>
+          <button id="sizeUp" title="放大字号" aria-label="放大字号">A＋</button>
+          <span class="stretch"></span>
+          <button id="wasm" title="把当前源码编成 WASI Preview 1 模块">导出 .wasm ↓</button>
+        </div>
+      </section>
+      <section class="inspect panel">
+        <nav id="tabs" aria-label="操作面板"></nav>
+        <div id="tools" hidden></div>
+        <div id="readout">
+          <div id="loghead"><span class="indicator" id="status" role="status" aria-live="polite">正在准备编译器</span><span id="timing"></span><button id="copylog" title="复制结果" aria-label="复制结果"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div>
+          <pre id="log" tabindex="0" aria-label="执行结果">正在加载内置编译器…</pre>
+          <div id="explain" hidden></div>
+          <div id="extra"></div>
+        </div>
+        <div id="challenge">
+          <h2><svg viewBox="0 0 24 24"><path d="M4 20l4.5-1 12-12a2 2 0 0 0 0-3l-.5-.5a2 2 0 0 0-3 0l-12 12-1 4.5ZM15 6l3 3M4 21h16"/></svg>动手试试</h2>
+          <p id="task"></p>
+          <div id="try"></div>
+          <div id="tip"></div>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <span id="local"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 6 8 11 8 11s8-5 8-11V5L12 2ZM8.5 11l2.5 2.5 5-5"/></svg>本机编译与运行，源码不上传</span>
+      <span class="stretch"></span>
+      <button id="offline">保存离线版</button>
+      <button id="terms">版权与许可</button>
+      <span class="wide">© 2026 DXK</span>
+    </footer>
+  </div>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="bar"><h2 id="modalTitle"></h2><span class="stretch"></span><button id="close" aria-label="关闭">关闭 ×</button></div><div id="content"></div></dialog>
+<input type="file" id="chooser" hidden>
+<div id="toast" role="status" hidden></div>
+<noscript>需要 JavaScript 和 WebAssembly。也可以下载桌面版。</noscript>
+<script type="application/json" id="examples">@@QIMO_EXAMPLES@@</script>
+<script type="application/octet-stream" id="compiler" data-hash="@@QIMO_HASH@@">@@QIMO_DATA@@</script>
+<script type="text/plain" id="worker">@@QIMO_WORKER@@</script>
+<template id="license">@@QIMO_LICENSE@@</template>
+<script>@@QIMO_MAIN@@</script>
+</body>
+</html>

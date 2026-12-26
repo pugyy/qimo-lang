@@ -1,0 +1,359 @@
+# 定点值是一块不可变的十进制数据。第 0 字节是符号，第 1 字节是小数位数，
+# 此后按低位在前存放 1..38 个十进制数字。规格化会去掉小数尾零与负零。
+# 每个线程独享一个 640 字节的工作区。工作区不会作为结果返回，也不跨回调存活。
+函数 定缓() {
+    令 g=全局()
+    令 p=取(g+808)
+    若 非 p { p=分配(640); 存(g+808,p) }
+    否则 { 清(p,640) }
+    返回 p
+}
+函数 有效宽(d,n) {
+    当 n>0 且 非 字节(d+n-1) { n=n-1 }
+    返回 n
+}
+函数 定归(d,n,scale,neg) {
+    n=有效宽(d,n)
+    若 非 n { 返回 定零() }
+    当 scale>0 且 非 字节(d) { d=d+1; n=n-1; scale=scale-1 }
+    若 n>38 或 scale>18 或 scale<n-38 { 返回 0 }
+    令 pad=0
+    若 scale<0 { pad= -scale; scale=0 }
+    令 t=对象(12,n+pad+2)
+    存(t+32,n+pad+2)
+    存八(数据(t),neg); 存八(数据(t)+1,scale)
+    搬(数据(t)+2+pad,d,n)
+    返回 t
+}
+函数 定零() {
+    令 t=对象(12,3)
+    存(t+32,3)
+    返回 t
+}
+# 尾随零延迟计入有效位。长串前导零和指数移位不需要随输入长度增长的数组。
+函数 定读(v) {
+    令 p=数据(v); 令 end=p+长(v)
+    若 长(v)>4096 或 非 长(v) { 返回 0 }
+    令 neg=字节(p)==45
+    若 neg 或 字节(p)==43 { p=p+1 }
+    令 d=定缓(); 令 seen=0; 令 dot=0; 令 scale=0
+    令 trail=0; 令 n=0; 令 exp=0; 令 scanning=1
+    当 p<end 且 scanning {
+        令 c=字节(p)
+        若 c==46 {
+            若 dot 或 非 seen { 返回 0 }
+            dot=1; p=p+1
+        } 否则 {
+            若 c>=48 且 c<=57 {
+                seen=1; scale=scale+dot
+                若 c==48 {
+                    若 n { trail=trail+1 }
+                } 否则 {
+                    若 n+trail>=38 { 返回 0 }
+                    n=n+trail; trail=0
+                    存八(d+n,c-48); n=n+1
+                }
+                p=p+1
+            } 否则 { scanning=0 }
+        }
+    }
+    若 非 seen 或 dot 且 非 scale { 返回 0 }
+    若 p<end 且 (字节(p)==101 或 字节(p)==69) {
+        p=p+1
+        令 minus=字节(p)==45
+        若 minus 或 字节(p)==43 { p=p+1 }
+        若 p>=end { 返回 0 }
+        当 p<end {
+            令 x=字节(p)-48
+            若 x<0 或 x>9 { 返回 0 }
+            若 exp<10000 { exp=exp*10+x }
+            p=p+1
+        }
+        若 minus { exp= -exp }
+    }
+    若 p!=end { 返回 0 }
+    令 j=0
+    当 j<n { 存八(d+64+j,字节(d+n-1-j)); j=j+1 }
+    返回 定归(d+64,n,scale-exp-trail,neg)
+}
+函数 定数(v) {
+    令 t=原数(v)
+    若 种(t)==12 { 返回 t }
+    若 种(t)==1 { 返回 定读(数文(还数(t))) }
+    若 种(t)==3 { 返回 定读(t) }
+    错("定点只接收整数或十进制字面量 [E107]")
+}
+函数 定文(v,places) {
+    令 d=数据(v); 令 n=长(v)-2
+    令 sign=字节(d); 令 s=字节(d+1)
+    若 places== -1 { places=s }
+    需(places>=s 且 places<=18,"指定小数位会损失精度，请先舍入 [E111]")
+    令 whole=n-s
+    若 whole<=0 { whole=1 }
+    令 width=whole+sign
+    若 places { width=width+1+places }
+    令 out=新文(0,width)
+    令 p=数据(out)
+    若 sign { 存八(p,45); p=p+1 }
+    令 i=whole+s-1
+    当 i>=s-places {
+        若 i==s-1 { 存八(p,46); p=p+1 }
+        令 x=0
+        若 i>=0 且 i<n { x=字节(d+2+i) }
+        存八(p,48+x)
+        p=p+1; i=i-1
+    }
+    返回 out
+}
+函数 定绝比(a,na,b,nb) {
+    若 na<nb { 返回 -1 }
+    若 na>nb { 返回 1 }
+    当 na {
+        na=na-1
+        令 d=字节(a+na)-字节(b+na)
+        若 d { 若 d<0 { 返回 -1 }; 返回 1 }
+    }
+    返回 0
+}
+函数 定比(x,y) {
+    令 a=数据(x); 令 b=数据(y)
+    令 neg=字节(a)
+    若 neg!=字节(b) { 返回 1-2*neg }
+    令 na=长(x)-2; 令 nb=长(y)-2
+    令 sa=字节(a+1); 令 sb=字节(b+1)
+    令 top=na-sa
+    若 nb-sb>top { top=nb-sb }
+    令 i=top-1
+    当 i>= -sa 或 i>= -sb {
+        令 v=0; 令 w=0
+        若 i+sa>=0 且 i+sa<na { v=字节(a+2+i+sa) }
+        若 i+sb>=0 且 i+sb<nb { w=字节(b+2+i+sb) }
+        若 v!=w {
+            若 v>w { 返回 1-2*neg }
+            返回 2*neg-1
+        }
+        i=i-1
+    }
+    返回 0
+}
+函数 定减位(a,na,b,nb) {
+    令 i=0; 令 carry=0
+    当 i<na {
+        令 x=字节(a+i)-carry
+        若 i<nb { x=x-字节(b+i) }
+        carry=x<0
+        存八(a+i,x+carry*10)
+        i=i+1
+    }
+    返回 有效宽(a,na)
+}
+函数 定加(x,y,minus) {
+    令 a=数据(x); 令 b=数据(y)
+    令 sign=字节(a); 令 other=字节(b)^minus
+    令 sa=字节(a+1); 令 sb=字节(b+1)
+    令 scale=sa
+    若 sb>scale { scale=sb }
+    令 m=定缓(); 令 n=m+96
+    搬(m+scale-sa,a+2,长(x)-2); 搬(n+scale-sb,b+2,长(y)-2)
+    令 na=有效宽(m,长(x)-2+scale-sa); 令 nb=有效宽(n,长(y)-2+scale-sb)
+    若 sign!=other {
+        若 定绝比(m,na,n,nb)>=0 { 返回 定归(m,定减位(m,na,n,nb),scale,sign) }
+        返回 定归(n,定减位(n,nb,m,na),scale,other)
+    }
+    令 i=0; 令 carry=0
+    当 i<na 或 i<nb 或 carry {
+        令 sum=字节(m+i)+字节(n+i)+carry
+        存八(m+i,sum%10)
+        carry=sum/10; i=i+1
+    }
+    返回 定归(m,i,scale,sign)
+}
+# 舍入判断只看符号、余量与半个最小刻度的比较，以及最低保留位的奇偶性。
+函数 定进(m,n,sign,mode,cmp) {
+    令 up=0
+    若 mode==1 { up=cmp>=0 }
+    若 mode==2 { up=cmp>0 或 cmp==0 且 (字节(m) & 1) }
+    若 mode==4 { up=非 sign }
+    若 mode==5 { up=sign }
+    若 mode==6 { up=1 }
+    令 i=0
+    当 up {
+        令 x=字节(m+i)+1
+        存八(m+i,x%10)
+        up=x==10
+        i=i+1
+    }
+    若 i>n { n=i }
+    返回 n
+}
+函数 定裁(m,n,scale,sign,places,mode) {
+    若 非 mode 或 scale<=places { 返回 定归(m,n,scale,sign) }
+    令 skip=scale-places
+    令 mark=字节(m+skip-1)
+    若 mark==5 且 有效宽(m,skip-1) { mark=6 }
+    若 n<skip { n=skip }
+    若 有效宽(m,skip) {
+        n=skip+定进(m+skip,n-skip,sign,mode,mark-5)
+    }
+    返回 定归(m+skip,n-skip,places,sign)
+}
+函数 定积位(a,na,b,nb,m) {
+    令 i=0
+    当 i<na {
+        令 digit=字节(a+i)
+        令 j=0; 令 carry=0
+        当 j<nb 或 carry {
+            令 out=字节(m+i+j)+carry
+            若 j<nb { out=out+digit*字节(b+j) }
+            存八(m+i+j,out%10)
+            carry=out/10; j=j+1
+        }
+        i=i+1
+    }
+}
+函数 定商位(m,na,n,nb,q,rem) {
+    令 nr=0; 令 i=na
+    当 i {
+        i=i-1
+        令 j=nr
+        当 j { 存八(rem+j,字节(rem+j-1)); j=j-1 }
+        存八(rem,字节(m+i))
+        nr=有效宽(rem,nr+1)
+        令 digit=0
+        当 定绝比(rem,nr,n,nb)>=0 {
+            nr=定减位(rem,nr,n,nb)
+            digit=digit+1
+        }
+        存八(q+i,digit)
+    }
+    返回 nr
+}
+函数 定乘(x,y,places,mode) {
+    令 a=数据(x); 令 b=数据(y)
+    令 scale=字节(a+1)+字节(b+1)
+    令 sign=字节(a)^字节(b)
+    令 m=定缓(); 定积位(a+2,长(x)-2,b+2,长(y)-2,m)
+    返回 定裁(m,长(x)+长(y)-4,scale,sign,places,mode)
+}
+函数 定除(x,y,places,mode) {
+    令 a=数据(x); 令 b=数据(y)
+    需(长(y)>3 或 字节(b+2)!=0,"定点除数不能为零 [E110]")
+    令 sign=字节(a)^字节(b)
+    令 shift=字节(b+1)+places-字节(a+1)
+    令 m=定缓(); 令 n=m+96; 令 rem=n+96; 令 q=rem+96
+    令 na=长(x)-2; 令 nb=长(y)-2
+    若 shift>=0 {
+        搬(m+shift,a+2,na); 搬(n,b+2,nb)
+        na=na+shift
+    } 否则 {
+        搬(m,a+2,na); 搬(n-shift,b+2,nb)
+        nb=nb-shift
+    }
+    令 nr=定商位(m,na,n,nb,q,rem)
+    若 nr {
+        需(mode,"定点除法无法精确表示，请用约除指定小数位和舍入方式 [E111]")
+        令 carry=0; 令 k=0
+        当 k<nr 或 carry {
+            令 v=字节(rem+k)*2+carry
+            存八(rem+k,v%10)
+            carry=v/10; k=k+1
+        }
+        na=定进(q,na,sign,mode,定绝比(rem,k,n,nb))
+    }
+    返回 定归(q,na,places,sign)
+}
+函数 定模式(mode) {
+    若 文串同(mode,"四舍五入") { 返回 1 }
+    若 文串同(mode,"五成双") { 返回 2 }
+    若 文串同(mode,"去尾") { 返回 3 }
+    若 文串同(mode,"向上") { 返回 4 }
+    若 文串同(mode,"向下") { 返回 5 }
+    若 文串同(mode,"远离零") { 返回 6 }
+    错("舍入方式应为四舍五入、五成双、去尾、向上、向下或远离零 [E111]")
+}
+函数 定位数(v) {
+    令 n=还数(v)
+    需(n>=0 且 n<=18,"定点小数位应为 0 至 18 [E111]")
+    返回 n
+}
+函数 定保(v) {
+    需(v,"定点值超出 38 位数字或 18 位小数，乘除可用约乘、约除指定舍入 [E111]")
+    返回 v
+}
+函数 定算(x,y,op) {
+    若 op<2 { 返回 定保(定加(x,y,op)) }
+    若 op==2 { 返回 定保(定乘(x,y,0,0)) }
+    若 op==3 { 返回 定保(定除(x,y,18,0)) }
+    令 cmp=定比(x,y)
+    若 op==5 { 返回 真值(cmp==0) }
+    若 op==6 { 返回 真值(cmp!=0) }
+    若 op==7 { 返回 真值(cmp<0) }
+    若 op==8 { 返回 真值(cmp>0) }
+    若 op==9 { 返回 真值(cmp<=0) }
+    若 op==10 { 返回 真值(cmp>=0) }
+    错("无效的定点指令 [E510]")
+}
+函数 定操作(op,a,b,c) {
+    若 op==243 {
+        令 v=定读(去白(a))
+        若 非 v { 返回 败("定点格式无效或超出 38 位数字、18 位小数 [E111]") }
+        返回 成(v)
+    }
+    令 x=定保(定数(a))
+    若 op==244 { 返回 x }
+    若 op==245 { 返回 定算(x,定保(定数(b)),还数(c)) }
+    若 op==246 {
+        令 buf=定缓()
+        搬(buf,数据(x)+2,长(x)-2)
+        返回 定保(定裁(buf,长(x)-2,字节(数据(x)+1),字节(数据(x)),定位数(b),定模式(c)))
+    }
+    若 op==249 { 返回 定文(x,定位数(b)) }
+    若 op==250 {
+        若 字节(数据(x)+1) { 返回 败("含小数位，请先显式舍入 [E111]") }
+        令 val=解析(定文(x,0))
+        若 非 val { 返回 败("定点值超出整数范围 [E111]") }
+        返回 成(val)
+    }
+    若 op==251 {
+        若 非 字节(数据(x)) { 返回 x }
+        返回 定归(数据(x)+2,长(x)-2,字节(数据(x)+1),0)
+    }
+    令 y=定保(定数(b)); 令 places=定位数(项(c,0)); 令 mode=定模式(项(c,1))
+    若 op==247 { 返回 定保(定乘(x,y,places,mode)) }
+    返回 定保(定除(x,y,places,mode))
+}
+
+# 把规范化十进制换成有符号 64 位刻度。负向累加同时覆盖最小整数。
+函数 格数值(v,places,receipt) {
+    令 x=定数(v); 令 p=数据(x); 令 neg=字节(p)
+    令 pad=places-字节(p+1)
+    若 pad<0 {
+        若 receipt { 返回 败("小数位超出指定精度 [E114]") }
+        错("判表输入小数位超出精度，请先明确舍入方式 [E114]")
+    }
+    令 i=长(x)-3; 令 n=0
+    当 i>= -pad {
+        令 d=0
+        若 i>=0 { d=字节(p+i+2) }
+        若 n< -922337203685477580 或 n== -922337203685477580 且 d>7+neg {
+            若 receipt { 返回 败("换算后的刻度超出 64 位整数范围 [E114]") }
+            错("判表输入换算后超出 64 位整数范围 [E114]")
+        }
+        n=n*10-d; i=i-1
+    }
+    若 非 neg { n= -n }
+    若 receipt { 返回 成(数(n)) }
+    返回 数(n)
+}
+函数 格操作(op,v,s) {
+    令 places=还数(s)
+    若 places<0 或 places>18 {
+        若 op==284 { 返回 败("小数位应为 0 至 18 [E114]") }
+        错("小数位应为 0 至 18 [E114]")
+    }
+    若 op==283 {
+        令 x=定数(v)
+        返回 定保(定归(数据(x)+2,长(x)-2,places,字节(数据(x))))
+    }
+    返回 格数值(v,places,op==284)
+}
