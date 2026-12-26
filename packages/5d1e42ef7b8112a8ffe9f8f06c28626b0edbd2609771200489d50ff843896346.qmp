@@ -1,0 +1,1 @@
+{"Format":2,"Package":{"Name":"校对","Version":"1.0.0","SourceSHA":"6852c7779bd24e3092d57ae5f89f29514f1c3f3736c5070d36729296d4f56035","BlobSHA":"","Minimum":"1.0.0","License":"契墨扩展，适用项目许可 LICENSE","Requires":{}},"Code":"函数 有内容（原文：文本） → 布尔 {\u000a    返回 长度（去空白（原文）） > 0\u000a}\u000a测试 “空格” { 断言 非 有内容（“   ”） }\u000a"}

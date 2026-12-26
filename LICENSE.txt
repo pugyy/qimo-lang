@@ -1,0 +1,66 @@
+# 契墨 Qimo 版权与许可协议
+
+**版权所有 © 2026 DXK（GitHub 用户名 pugyy）。保留所有权利。**
+
+作者主页 https://github.com/pugyy
+项目主页 https://github.com/pugyy/qimo-lang
+
+## 一、权利归属与适用范围
+
+本协议适用于契墨 Qimo 项目中由作者享有权利的内容，包括编译器、内核、运行时、虚拟机、桌面工作台、研习台、示例、文档、脚本及其发布包中的相应内容。作者保留未明确授予的权利。项目源码公开可读，项目整体未采用开源许可证。
+
+本协议不改变第三方材料的权利归属，不限制适用法律明确允许且不得通过协议排除的行为。通过 GitHub 使用公开仓库时，用户依 GitHub 服务条款享有的平台内权限（包括查看和 Fork）不受影响。公开仓库或 Fork 本身不构成作者对其他用途的授权。
+
+## 二、允许的使用
+
+在保留本协议、作者署名、版权声明和项目出处的前提下，个人可以进行下列非商业使用：
+
+1. 下载、阅读和学习项目源码及文档；
+2. 按项目说明在本地构建、运行和验证项目及其示例，用于个人学习、教学、研究或评估，包括使用研习台提供的交互练习；
+3. 在非商业文章或教学中引用项目片段，并在引用处注明作者、项目名称和项目主页。引用不应替代项目或其主要部分的分发。
+
+推荐署名为「契墨 Qimo · © 2026 DXK（pugyy）· https://github.com/pugyy/qimo-lang」。
+
+## 三、用户编写的程序
+
+作者不因用户使用契墨而取得用户独立创作的源码、业务规则或数据的权利。编译或打包生成的程序可能包含契墨运行时、模板、示例片段或第三方组件。这些部分仍受各自许可约束。第二条的学习和评估许可不包含对外分发契墨组件、将其嵌入商业产品或利用本项目提供收费服务的授权。
+
+## 四、参与开发与贡献
+
+参与代码、文档、示例、翻译或修复等开发工作，须事先获得作者书面许可。贡献者须如实声明身份、贡献范围、内容来源及第三方权利情况，并确认有权作出相应安排。单纯反馈问题、说明复现步骤或提出建议，无须事先申请参与开发。
+
+作者以取得拟接收贡献中依法可转让的著作财产权为接收条件。双方须在合并前另行订立书面协议，明确作品范围、转让的权利种类、地域、价款及支付安排、违约责任等事项。依法不可转让的权利不在转让范围内。提交 Issue、Pull Request、获得参与许可或署名本身均不代替该协议。未经许可或未完成约定手续的贡献不予接收。
+
+## 五、修改、二创与再分发
+
+除本协议明确允许的使用外，未经作者事先书面许可，不得修改、改编、翻译、拆分、反编译本项目，创作或提供衍生作品，亦不得复制分发、重新打包、镜像发布或以其他方式向第三方提供本项目或其修改版。不得删除、遮盖或伪造项目版权声明及作者署名，或将未经认可的版本标为官方版本。
+
+## 六、禁止买卖与商业使用
+
+未经作者事先书面许可，严禁出售、出租、转让、转许可或付费分发本项目及其任何部分，严禁将本项目及其衍生作品用于收费服务、商业产品或其他直接或间接商业获利用途。免费提供下载不代表获得商业授权。
+
+申请使用许可请通过项目主页列明用途、所涉版本及使用范围，并联系作者确认。请勿在公开渠道提交身份证件、密钥、客户资料或商业秘密。提交申请、获得一般回复或作者未答复均不代表获得许可。以作者明确作出的书面授权及其范围为准。
+
+## 七、第三方材料
+
+pinyin-data、Go 运行时、wasm_exec.js、bflat 及随附运行时等第三方材料的版权和许可归各自权利人所有。相关材料按各自许可证使用，详见 NOTICE.md 及随附的第三方声明。本协议不缩减第三方许可证授予的权利。
+
+## 八、免责及版本
+
+在适用法律允许的范围内，本项目按现状提供，作者不作明示或默示的担保，对使用本项目造成的直接或间接损失不承担责任。依法不得免除的责任除外。
+
+作者保留修订本协议的权利。修订后的条款自发布之日起生效。修订前已取得的书面授权按授权内容执行。本协议以中文版本为准，英文摘要仅供参考。
+
+---
+
+## English summary
+
+Copyright © 2026 DXK (GitHub username pugyy). All rights reserved.
+
+Qimo is source-available under a custom license. Individuals may read, build and run it for non-commercial learning, teaching, research or evaluation and quote excerpts with attribution. Keep the license, copyright and source notices. GitHub platform rights and mandatory legal exceptions are unaffected.
+
+Users retain their independent work. Bundled Qimo components and third-party materials remain subject to their respective terms. Modification, derivative works, redistribution, sales, paid services and other commercial use require prior written permission except as expressly allowed above.
+
+Development contributions require prior written approval and disclosure of authorship, scope and provenance. Acceptance requires a separate written agreement transferring the applicable transferable economic rights. Filing an issue or a pull request does not itself transfer copyright.
+
+The project is provided as is to the extent permitted by law. The Chinese text controls.
