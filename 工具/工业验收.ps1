@@ -87,6 +87,8 @@ try {
                 }
             }
         }
+        & node "$PSScriptRoot/异源自举.cjs" --compare $build --report "$work/ddc.json"
+        if ($LASTEXITCODE -ne 0) {throw '异源双重编译不一致'}
         Invoke-QimoCheck @('研习台',"$root/研习台","$work/复建.html") | Write-Host
         if ((Get-Digest "$work/复建.html") -ne (Get-Digest "$root/契墨研习台.html")) {
             throw '网页编译器、素材或离线 HTML 版本不一致'
@@ -114,6 +116,7 @@ try {
         if (!$Full -and !$Stress) {throw '仅完整验收可导出工具'}
         if (Test-Path -LiteralPath $ExportTools) {throw '导出目录必须是新目录'}
         New-Item -ItemType Directory -Path $ExportTools | Out-Null
+        Copy-Item -LiteralPath "$work/ddc.json" -Destination $ExportTools
         foreach ($name in 'qimo.exe','qmcc.exe','契墨工作台.exe') {
             Copy-Item -LiteralPath "$build/$name" -Destination $ExportTools
         }

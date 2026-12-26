@@ -138,6 +138,7 @@ jobs:
         run: |
           set -euo pipefail
           "./out/$BINARY" 版本 --json
+          node 工具/异源自举.cjs --seed-only --report out/ddc.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -163,6 +164,12 @@ jobs:
           const dirs=fs.readdirSync('artifacts').sort()
           assert.equal(dirs.length,4)
           const all=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/catalog.json')))
+          const proofs=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/ddc.json')))
+          assert.equal(proofs.filter(p=>p.secondPass).length,1)
+          for(const p of proofs)assert.deepEqual(p.seed,proofs[0].seed)
+          const cc=fs.readFileSync('artifacts/qimo-native-windows-x64/qmcc.exe')
+          assert.equal(require('node:crypto').createHash('sha256').update(cc).digest('hex'),proofs[0].seed.qmcc)
+          console.log('四路种子和双重编译一致',proofs[0].seed)
           const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.wasmSHA256||'E305'])
           for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
           console.log('四份编译结果一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
