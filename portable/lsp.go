@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,8 +75,37 @@ type editorSession struct {
 	state int
 	roots map[string]string
 	docs  map[string]*editorDocument
-	// A single, bounded index may be reused only for byte-identical sources AND locks.
-	lastInput, lastOutput []byte
+	// A small LRU keeps nearby edits in separate documents from repeatedly
+	// rebuilding the same workspace index. The key is a SHA-256 of the complete
+	// source payload. The source payload itself is still rebuilt for each query,
+	// so the cache never changes document ownership or lock semantics.
+	indexCache []editorIndexCacheEntry
+}
+
+type editorIndexCacheEntry struct {
+	key   [sha256.Size]byte
+	index json.RawMessage
+}
+
+func (s *editorSession) cachedIndex(key [sha256.Size]byte) (json.RawMessage, bool) {
+	for i := range s.indexCache {
+		if s.indexCache[i].key != key {
+			continue
+		}
+		item := s.indexCache[i]
+		copy(s.indexCache[1:i+1], s.indexCache[:i])
+		s.indexCache[0] = item
+		return item.index, true
+	}
+	return nil, false
+}
+
+func (s *editorSession) rememberIndex(key [sha256.Size]byte, index json.RawMessage) {
+	item := editorIndexCacheEntry{key: key, index: append(json.RawMessage(nil), index...)}
+	if len(s.indexCache) >= 4 {
+		s.indexCache = s.indexCache[:3]
+	}
+	s.indexCache = append([]editorIndexCacheEntry{item}, s.indexCache...)
 }
 
 func readEditorFrame(r *bufio.Reader) ([]byte, error) {
@@ -550,13 +580,14 @@ func (s *editorSession) analyze(path string, overlay map[string]string) (analysi
 	if e = json.Unmarshal(input, &a.src); e != nil {
 		return a, e
 	}
-	if bytes.Equal(input, s.lastInput) {
-		a.idx = s.lastOutput
+	key := sha256.Sum256(input)
+	if index, ok := s.cachedIndex(key); ok {
+		a.idx = index
 		return a, nil
 	}
 	a.idx, e = s.call("文稿/索引", input, nil)
 	if e == nil {
-		s.lastInput, s.lastOutput = input, a.idx
+		s.rememberIndex(key, a.idx)
 	}
 	return a, e
 }

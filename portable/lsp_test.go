@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -54,5 +56,26 @@ func TestEditorUnits(t *testing.T) {
 	}
 	if _, off, _ := sourceRange(lines, 5, 1, 2); off >= 0 {
 		t.Fatal("line past end")
+	}
+}
+
+func TestEditorIndexCacheLRU(t *testing.T) {
+	var s editorSession
+	var keys [5][32]byte
+	for i := range keys {
+		keys[i][0] = byte(i + 1)
+		s.rememberIndex(keys[i], json.RawMessage(fmt.Sprintf(`{"index":%d}`, i)))
+	}
+	if len(s.indexCache) != 4 {
+		t.Fatalf("cache size %d", len(s.indexCache))
+	}
+	if _, ok := s.cachedIndex(keys[0]); ok {
+		t.Fatal("oldest cache entry was retained")
+	}
+	if got, ok := s.cachedIndex(keys[4]); !ok || string(got) != `{"index":4}` {
+		t.Fatalf("newest cache entry %q %v", got, ok)
+	}
+	if s.indexCache[0].key != keys[4] {
+		t.Fatal("cache hit did not move entry to the front")
 	}
 }
