@@ -211,10 +211,12 @@
     若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
     令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take,inline)
     派(系统(12,"FreeSid"),取(caps))
-    令 tries=0
+    # Defender 等过滤器可能在短时间内持有新程序。指数退避总计约 3.1 秒，
+    # 让正常清理有机会完成，同时避免把残留容器悄悄留给下一次运行。
+    令 tries=0; 令 wait=25
     当 tries<8 {
         若 派(系统(11,"DeleteAppContainerProfile"),name)==0 { 返回 r }
-        Sleep(50); tries=tries+1
+        Sleep(wait); 若 wait<800 { wait=wait*2 }; tries=tries+1
     }
     返回 二联(0,合(文("AppContainer 清理不完整 [E305] "),窄(name)))
 }
