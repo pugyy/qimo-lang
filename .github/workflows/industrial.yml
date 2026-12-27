@@ -62,6 +62,9 @@ jobs:
       - name: 验证接口快照、规则全域、终端与文件样本
         shell: pwsh
         run: node 工具/接口验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/review.json"
+      - name: 验证独立 CFG 与 SSA 中间表示审计
+        shell: pwsh
+        run: node 工具/IR验证.cjs
       - name: 分块标准输入、二进制和大账单
         shell: pwsh
         run: node 工具/管道验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
