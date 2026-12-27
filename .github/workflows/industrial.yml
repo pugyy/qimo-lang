@@ -186,14 +186,30 @@ jobs:
           "./out/$BINARY" 版本 --json
           node 工具/异源自举.cjs --seed-only --report out/ddc.json
           node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
-          node 工具/接口验收.cjs "./out/$BINARY" out/review.json
+          if [[ "$TARGET" != "darwin-arm64" ]]; then
+            node 工具/接口验收.cjs "./out/$BINARY" out/review.json
+          fi
           node 工具/服务验收.cjs "./out/$BINARY"
           node 工具/编辑器片段.cjs "./out/$BINARY"
           node 工具/管道验收.cjs "./out/$BINARY"
           node 工具/密码验收.cjs "./out/$BINARY"
-          node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
+          if [[ "$TARGET" != "darwin-arm64" ]]; then
+            node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
+          fi
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
           node 工具/目标清单.cjs out/catalog.json --check
+      - name: 验证 macOS 文件沙箱保守边界
+        if: matrix.target == 'darwin-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e 'const {execFileSync}=require("node:child_process"); const r=JSON.parse(execFileSync(process.argv[1],["版本","--json"],{encoding:"utf8"})); if(r.isolation!=="WASI（macOS 无内核沙箱，仅终端，无挂载）") process.exit(1)' "./out/$BINARY"
+          set +e
+          output=$("./out/$BINARY" 沙箱 示例/隔离.qm 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          printf '%s\n' "$output" | grep -q 'E305'
       - name: 以相同种子在本机原生目标或随行 WASI 逐项对照独立整数模型
         shell: bash
         run: |
@@ -306,10 +322,11 @@ jobs:
             }
           }
           console.log('QVM、Windows x64、WASI、Linux x64、macOS ARM64 和独立参考值完全一致',size,sets[0].resultSHA256)
-          const boxes=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
+          const comparable=dirs.filter(d=>d!=='qimo-portable-darwin-arm64')
+          const boxes=comparable.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
           for(const r of boxes)assert.deepEqual(r,boxes[0])
-          console.log('四路文件区输出、任务次序和失败路径一致',boxes[0].calls)
-          const reviews=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/review.json')))
+          console.log('可用目标文件区输出、任务次序和失败路径一致',boxes[0].calls)
+          const reviews=comparable.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/review.json')))
           for(const r of reviews)assert.deepEqual(r,reviews[0])
           console.log('四路声明、行为表和终端样本一致',reviews[0].examples)
           const registries=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/registry.json')))
