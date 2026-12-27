@@ -92,3 +92,23 @@ func TestRemoteIndexRequiresFreshnessPin(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSeenIndexDigestRejectsRollback(t *testing.T) {
+	old := strings.Repeat("a", 64)
+	newer := strings.Repeat("b", 64)
+	appendDigest, err := advanceSeenIndex(nil, old)
+	if err != nil || !appendDigest {
+		t.Fatalf("首次摘要未记录 %v %v", appendDigest, err)
+	}
+	appendDigest, err = advanceSeenIndex([]string{old}, old)
+	if err != nil || appendDigest {
+		t.Fatalf("当前摘要不应重复记录 %v %v", appendDigest, err)
+	}
+	appendDigest, err = advanceSeenIndex([]string{old}, newer)
+	if err != nil || !appendDigest {
+		t.Fatalf("新摘要未记录 %v %v", appendDigest, err)
+	}
+	if _, err = advanceSeenIndex([]string{old, newer}, old); err == nil {
+		t.Fatal("已见旧摘要未拒绝")
+	}
+}

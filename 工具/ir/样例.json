@@ -1,0 +1,41 @@
+{
+  "schema": "qimo/ir/1",
+  "name": "条件合流",
+  "entry": "entry",
+  "blocks": [
+    {
+      "id": "entry",
+      "instructions": [
+        {"op": "const", "result": "v0", "type": "整数", "value": 1},
+        {"op": "const", "result": "v1", "type": "整数", "value": 2},
+        {"op": "eq", "result": "v2", "type": "布尔", "left": "v0", "right": "v1"}
+      ],
+      "terminator": {"op": "branch", "condition": "v2", "then": "then", "else": "else"}
+    },
+    {
+      "id": "then",
+      "instructions": [
+        {"op": "add", "result": "v3", "type": "整数", "left": "v0", "right": "v1"}
+      ],
+      "terminator": {"op": "jump", "target": "merge"}
+    },
+    {
+      "id": "else",
+      "instructions": [
+        {"op": "const", "result": "v4", "type": "整数", "value": 0}
+      ],
+      "terminator": {"op": "jump", "target": "merge"}
+    },
+    {
+      "id": "merge",
+      "instructions": [
+        {"op": "phi", "result": "v5", "type": "整数", "incoming": [
+          {"block": "then", "value": "v3"},
+          {"block": "else", "value": "v4"}
+        ]},
+        {"op": "add", "result": "v6", "type": "整数", "left": "v5", "right": "v1"}
+      ],
+      "terminator": {"op": "return", "value": "v6"}
+    }
+  ]
+}

@@ -39,6 +39,106 @@ func requireIndexPin(remote bool, pin string) error {
 	return nil
 }
 
+const maxSeenIndexDigests = 16384
+
+// advanceSeenIndex rejects a digest that was accepted before but is no longer
+// the current digest. The caller-provided pin remains the compatibility and
+// operator-consent mechanism for an otherwise legitimate index update.
+func advanceSeenIndex(seen []string, pin string) (bool, error) {
+	if len(seen) == 0 {
+		return true, nil
+	}
+	if seen[len(seen)-1] == pin {
+		return false, nil
+	}
+	for _, old := range seen[:len(seen)-1] {
+		if old == pin {
+			return false, fmt.Errorf("远程索引摘要曾经使用过但已回退 [E401]")
+		}
+	}
+	if len(seen) >= maxSeenIndexDigests {
+		return false, fmt.Errorf("远程索引摘要历史已满，请清理受信配置后重新确认 [E401]")
+	}
+	return true, nil
+}
+
+func seenIndexPath(location string, key []byte) (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	identity := append([]byte(location+"\x00"), key...)
+	return filepath.Join(base, "Qimo", "index-seen", sumText(identity)+".log"), nil
+}
+
+func readSeenIndex(path string) ([]string, error) {
+	dir, file := filepath.Dir(path), filepath.Base(path)
+	root, err := os.OpenRoot(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	b, err := regular(root, file, 1<<20)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	text := strings.TrimSuffix(string(b), "\n")
+	if text == "" {
+		return nil, nil
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > maxSeenIndexDigests {
+		return nil, fmt.Errorf("远程索引摘要历史过大 [E401]")
+	}
+	seen := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if len(line) != 64 || strings.Trim(line, "0123456789abcdef") != "" {
+			return nil, fmt.Errorf("远程索引摘要历史损坏 [E401]")
+		}
+		seen = append(seen, line)
+	}
+	return seen, nil
+}
+
+func rememberSeenIndex(location string, key []byte, pin string) error {
+	path, err := seenIndexPath(location, key)
+	if err != nil {
+		return fmt.Errorf("无法定位远程索引摘要历史 [E401] %w", err)
+	}
+	seen, err := readSeenIndex(path)
+	if err != nil {
+		return err
+	}
+	appendDigest, err := advanceSeenIndex(seen, pin)
+	if err != nil || !appendDigest {
+		return err
+	}
+	dir, file := filepath.Dir(path), filepath.Base(path)
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("无法创建远程索引摘要目录 [E401] %w", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("无法打开远程索引摘要目录 [E401] %w", err)
+	}
+	defer root.Close()
+	f, err := root.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("无法保存远程索引摘要 [E401] %w", err)
+	}
+	defer f.Close()
+	if _, err = io.WriteString(f, pin+"\n"); err != nil {
+		return fmt.Errorf("无法保存远程索引摘要 [E401] %w", err)
+	}
+	return f.Sync()
+}
+
 func (c compiler) registryQuery(action string, input any, args ...string) ([]byte, error) {
 	data, ok := input.([]byte)
 	if !ok {
@@ -523,6 +623,11 @@ func (c compiler) registry(args []string) error {
 	}
 	if pin != "" && sumText(r.index) != pin {
 		return fmt.Errorf("索引与指定的摘要不一致 [E401]")
+	}
+	if r.url != "" {
+		if err := rememberSeenIndex(r.url, r.key, pin); err != nil {
+			return err
+		}
 	}
 	switch cmd {
 	case "逛包":

@@ -76,8 +76,8 @@
 }
 操作 调设点（可变 会：调会，请：文本，参：文本） {
     令 路 = 斜线（取字（取项（参，“source”，“{}”），“path”））
-    若 会.态 != 2 或 非 调本地（路） 或 非 开头（小写（路），小写（会.根）） 或 非 结尾（小写（路），“.qm”） {
-        调答（可变 会，请，“”，“请在启动前为工程内的 .qm 文件设置断点”）
+    若 （会.态 != 2 且 会.态 != 4） 或 非 调本地（路） 或 非 开头（小写（路），小写（会.根）） 或 非 结尾（小写（路），“.qm”） {
+        调答（可变 会，请，“”，“请在启动前或暂停时为工程内的 .qm 文件设置断点”）
         返回 空
     }
     令 列 = 取项（参，“breakpoints”，“[]”）
@@ -89,13 +89,18 @@
         令 文 = 取项（列，文本（i），“”）
         若 文 == “” { 跳出 }
         令 行 = 调数（文，“line”，-1）
-        若 行 < 会.行基 或 行 > 16777215 或 n + i >= 128 或 取项（文，“condition”，“”） != “” 或 取项（文，“hitCondition”，“”） != “” 或 取项（文，“logMessage”，“”） != “” {
-            调答（可变 会，请，“”，“仅支持最多 128 个普通行断点”）
+        若 行 < 会.行基 或 行 > 16777215 或 n + i >= 128 或 取项（文，“hitCondition”，“”） != “” 或 取项（文，“logMessage”，“”） != “” {
+            调答（可变 会，请，“”，“仅支持最多 128 个普通行断点，hitCondition 和 logMessage 尚未支持”）
             返回 空
         }
+        令 条件 = 取项（文，“condition”，“”）
+        若 字节长度（条件） > 1024 { 调答（可变 会，请，“”，“条件断点超过 1 KiB”）
+            返回 空 }
         会.编号 = 会.编号 + 1
-        追加（项，调断点（会.编号，行+1-会.行基））
-        追加（答，"{\"verified\":false,\"message\":\"编译时核对可执行位置\",\"line\":" + 文本（行） + ",\"id\":" + 文本（会.编号） + "}"）
+        追加（项，调断点（会.编号，行+1-会.行基，条件））
+        令 可变 提示文 = “编译时核对可执行位置”
+        若 条件 != “” { 提示文 = “条件已登记，命中后由适配器求值” }
+        追加（答，"{\"verified\":false,\"message\":" + JSON（提示文） + ",\"line\":" + 文本（行） + ",\"id\":" + 文本（会.编号） + "}")
     }
     若 长度（会.断点） >= 128 且 n == 128 且 长度（项） > 0 { 调答（可变 会，请，“”，“断点文件过多”）
         返回 空 }
@@ -207,7 +212,7 @@
         若 取项（参，“linesStartAt1”，“true”） == “false” { 会.行基 = 0 }
         若 取项（参，“columnsStartAt1”，“true”） == “false” { 会.列基 = 0 }
         会.态 = 1
-        调答（可变 会，请，"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true}"，“”）
+        调答（可变 会，请，"{\"supportsConfigurationDoneRequest\":true,\"supportsTerminateRequest\":true,\"supportsConditionalBreakpoints\":true,\"supportsHitConditionalBreakpoints\":false,\"supportsLogPoints\":false,\"supportsSetVariable\":false,\"supportsRestartRequest\":false}"，“”）
         返回 空
     }
     若 会.态 == 1 且 法 == “launch” {
