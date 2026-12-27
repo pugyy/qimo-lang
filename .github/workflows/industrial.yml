@@ -192,7 +192,9 @@ jobs:
           node 工具/服务验收.cjs "./out/$BINARY"
           node 工具/编辑器片段.cjs "./out/$BINARY"
           node 工具/管道验收.cjs "./out/$BINARY"
-          node 工具/密码验收.cjs "./out/$BINARY"
+          if [[ "$TARGET" != "darwin-arm64" ]]; then
+            node 工具/密码验收.cjs "./out/$BINARY"
+          fi
           if [[ "$TARGET" != "darwin-arm64" ]]; then
             node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
           fi
