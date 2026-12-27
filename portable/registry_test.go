@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,17 @@ func TestRegistryInput(t *testing.T) {
 		if _, err = readTextFile(filepath.Join(dir, "index.qsig"), 4096); err == nil {
 			t.Fatal("不应跟随链接")
 		}
+	}
+}
+
+func TestRemoteIndexRequiresFreshnessPin(t *testing.T) {
+	if err := requireIndexPin(true, ""); err == nil {
+		t.Fatal("远程索引未拒绝空摘要")
+	}
+	if err := requireIndexPin(true, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireIndexPin(false, ""); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -32,6 +32,13 @@ const maxArchive = 8 << 20
 
 func sumText(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+func requireIndexPin(remote bool, pin string) error {
+	if remote && pin == "" {
+		return fmt.Errorf("远程仓库必须指定索引摘要 --索引摘要 SHA256，以防索引回滚 [E401]")
+	}
+	return nil
+}
+
 func (c compiler) registryQuery(action string, input any, args ...string) ([]byte, error) {
 	data, ok := input.([]byte)
 	if !ok {
@@ -507,6 +514,13 @@ func (c compiler) registry(args []string) error {
 		return err
 	}
 	defer r.close()
+	// A trusted signature authenticates the bytes, but it does not establish
+	// freshness. Remote package operations therefore require an out-of-band
+	// SHA-256 pin. A replayed signed index fails closed until the caller
+	// deliberately accepts the newly published digest.
+	if err := requireIndexPin(r.url != "", pin); err != nil {
+		return err
+	}
 	if pin != "" && sumText(r.index) != pin {
 		return fmt.Errorf("索引与指定的摘要不一致 [E401]")
 	}

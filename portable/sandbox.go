@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,9 @@ func boxOptions(args []string) (boxRequest, string, error) {
 
 func (c compiler) runBox(req boxRequest, input io.Reader) (boxReport, error) {
 	var reply boxReport
+	if runtime.GOOS == "darwin" {
+		return reply, fmt.Errorf("macOS 随行版尚无内核级文件沙箱，已拒绝沙箱运行 [E305]")
+	}
 	if len(req.Project) > 16<<20 || req.Timeout < 100 || req.Timeout > 120000 || len(req.Args) > 1024 ||
 		req.Take != "" && !boxLeaf(req.Take) {
 		return reply, fmt.Errorf("沙箱参数无效 [E305]")

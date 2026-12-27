@@ -74,14 +74,14 @@ async function run() {
     const remote = url+'/signed'
     const listing = await q('逛包',repo,'流式JSON',...trust)
     assert.match(listing,/流式JSON@1\.0\.1/)
-    assert.equal(await q('逛包',remote,'流式JSON',...trust),listing)
-    assert.equal(await q('逛包',url+'/busy','流式JSON',...trust),listing)
+    const pin = sha(file('index.json'))
+    assert.equal(await q('逛包',remote,'流式JSON',...trust,'--索引摘要',pin),listing)
+    assert.equal(await q('逛包',url+'/busy','流式JSON',...trust,'--索引摘要',pin),listing)
     assert.equal(calls.filter(v=>v==='busy/index.json').length,3)
     for(const [mode,n] of [['unavailable',3],['later',1],['forbidden',1]]){
-        await fail('逛包',url+'/'+mode,...trust)
+        await fail('逛包',url+'/'+mode,...trust,'--索引摘要',pin)
         assert.equal(calls.filter(v=>v===mode+'/index.json').length,n,mode)
     }
-    const pin = sha(file('index.json'))
     await fail('逛包',remote,'--索引摘要','0'.repeat(64),...trust)
     assert.equal(await q('逛包',remote,'流式JSON',...trust,'--索引摘要',pin.toUpperCase()),listing)
     const tests = (await q('验库',repo,...trust)).split('\n').filter(line => line.startsWith('验测通过 '))
@@ -92,7 +92,7 @@ async function run() {
     const n = calls.length
     await fail('逛包',remote)
     assert.equal(calls.length,n,'无公钥仍发出请求')
-    for(const bad of ['redirect','index','sig'])await fail('逛包',url+'/'+bad,...trust)
+    for(const bad of ['redirect','index','sig'])await fail('逛包',url+'/'+bad,...trust,'--索引摘要',pin)
     assert.equal(calls.filter(v=>v==='sig/index.qsig').length,1)
     assert.equal(calls.filter(v=>v==='index/index.json').length,1)
     assert(!calls.some(s=>s.startsWith('follow/')),'跟随了重定向')
@@ -104,9 +104,9 @@ async function run() {
     const dir = project('单入口')
     const requests = ['流式JSON@^1.0.0','计词@1.0.1']
     await fail('取包',dir,repo,'计词@1.0.1','计词@~1.0.0',...trust)
-    await fail('取包',dir,url+'/bad',...requests,...trust)
+    await fail('取包',dir,url+'/bad',...requests,...trust,'--索引摘要',pin)
     assert.deepEqual(fs.readdirSync(dir).sort(),['主程序.qm','契墨.json'].sort())
-    await fail('取包',dir,url+'/rotate',...requests,...trust)
+    await fail('取包',dir,url+'/rotate',...requests,...trust,'--索引摘要',pin)
     await fail('取包',dir,remote,...requests,...trust,'--索引摘要','0'.repeat(64))
     assert(!fs.existsSync(tmp('单入口','包')))
     await q('取包',dir,remote,...requests,...trust,'--索引摘要',pin)
