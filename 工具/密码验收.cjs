@@ -110,6 +110,8 @@ try{
         if(JSON.parse(command(q,['版本','--json'])).target==='windows-x64'){
             const exe=tmp('清单.exe')
             command(q,['构建',demo,exe])
+            const review=command(q,['审阅',exe])
+            assert.match(review,/程序 SHA256/)
             const deny=spawnSync(exe,[],{env:{...process.env,QIMO_ALLOW:'终端'},encoding:'utf8',windowsHide:true,timeout:10000})
             assert.equal(deny.stdout,'')
             assert.ok(deny.status>0 && deny.stderr.includes('E305') && deny.stderr.includes('密码服务'))

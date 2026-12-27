@@ -16,6 +16,8 @@ async function load({data, hash}) {
     const dig = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const sum = Array.from(dig, b => b.toString(16).padStart(2, "0")).join("");
     if (sum !== hash.toLowerCase()) throw Error("内置编译器校验失败，请重新下载研习台。");
+  } else {
+    throw Error("当前环境没有 SHA-256 校验能力。请使用 HTTPS、localhost 或桌面版打开研习台。");
   }
   front = await WebAssembly.compile(bytes);
 }

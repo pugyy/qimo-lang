@@ -142,6 +142,12 @@ for(const english of [false,true]){
     doc(english?'诊断.en.md':'诊断.md',lines)
 }
 const index=JSON.parse(read('packages/index.json'))
+const selfCast=read('docs/自铸.md')
+assert.ok(selfCast.includes(sha(fs.readFileSync(resolve('内核/基座.qm')))),'docs/自铸.md 未同步基座摘要')
+assert.ok(selfCast.includes(sha(fs.readFileSync(resolve('内核/网基.qm')))),'docs/自铸.md 未同步网基摘要')
+const labTemplate=read('研习台/界面.html')
+assert.match(labTemplate,/releases\/tag\/v1\.0\.0%2Bbuild\.20261227/,'研习台桌面版链接仍指向旧发布')
+assert.doesNotMatch(labTemplate,/releases\/tag\/v1\.0\.0"/,'研习台桌面版链接仍指向可复用旧标签')
 const sources=fs.readdirSync(resolve('扩展')).filter(f=>f.endsWith('.qm')).sort()
 const extensions=[
     '# 扩展接口','',tag,'',
