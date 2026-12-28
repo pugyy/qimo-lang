@@ -58,6 +58,7 @@ type editorParams struct {
 		Text    *string
 	}
 	Text           *string
+	Changes        json.RawMessage
 	ContentChanges []json.RawMessage
 	Position       *editorPosition
 	Query, NewName string
@@ -68,6 +69,9 @@ type editorDocument struct {
 	main            string // project-relative name from the last analysis
 	version         int32
 	lost            bool
+	imports         editorInputs
+	diagnostic      [sha256.Size]byte
+	recheck         bool
 }
 type editorSession struct {
 	c     compiler
@@ -195,6 +199,20 @@ func (c compiler) languageService(input io.Reader, output io.Writer, en bool) er
 	s := editorSession{c: c, out: output, en: en, docs: map[string]*editorDocument{}, roots: map[string]string{}}
 	defer s.stopWorker()
 	for {
+		// A shared dependency can have many open callers. Drain additional
+		// diagnostics between client messages, never ahead of queued queries.
+		if s.state == 1 && len(queue.jobs) == 0 && session.Err() == nil {
+			if d := s.nextRecheck(); d != nil {
+				ctx, stop := context.WithTimeout(session, 30*time.Second)
+				s.c.ctx = ctx
+				s.diagnose(d, s.overlays())
+				stop()
+				if s.err != nil {
+					return s.err
+				}
+				continue
+			}
+		}
 		var req *editorRequest
 		select {
 		case <-session.Done():
@@ -394,6 +412,12 @@ func (s *editorSession) publish(d *editorDocument, err error, closed bool) {
 	}
 	params := rpcObject{"uri": d.uri, "diagnostics": list}
 	if !closed {
+		raw, _ := json.Marshal(list)
+		digest := sha256.Sum256(raw)
+		if d.recheck && digest == d.diagnostic {
+			return
+		}
+		d.diagnostic = digest
 		params["version"] = d.version
 	}
 	s.send(rpcObject{"method": "textDocument/publishDiagnostics", "params": params})
@@ -405,6 +429,7 @@ func (s *editorSession) overlays() map[string]string {
 	}
 	return all
 }
+
 func (s *editorSession) sync(method, path string, p editorParams) {
 	file := p.TextDocument
 	key := editorKey(path)
@@ -416,6 +441,7 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 		if d != nil {
 			delete(s.docs, key)
 			s.publish(d, nil, true)
+			s.invalidateImports(key, nil, s.overlays())
 		}
 		return
 	}
@@ -435,6 +461,7 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 	}
 	lose := func(err error) {
 		d.lost = true
+		d.recheck = false
 		s.publish(d, err, false)
 	}
 	var text string
@@ -473,9 +500,10 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 	}
 	d.text = text
 	d.lost = false
-	a, err := s.analyze(path, s.overlays())
-	d.main = a.entry.main
-	s.publish(d, err, false)
+	d.recheck = false
+	overlay := s.overlays()
+	s.diagnose(d, overlay)
+	s.invalidateImports(key, d, overlay)
 }
 
 func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
@@ -514,6 +542,8 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 	case "workspace/didChangeWorkspaceFolders":
 		s.folders(p.Event.Added, p.Event.Removed)
 		return nil, nil
+	case "workspace/didChangeWatchedFiles":
+		return nil, s.watched(p.Changes)
 	case "workspace/symbol":
 		items, e := s.symbols(p.Query)
 		if e != nil {
@@ -550,7 +580,13 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 		}
 	}
 	overlay := s.overlays()
-	a, err := s.analyze(path, overlay)
+	var a analysis
+	var err error
+	if d.recheck {
+		a, err = s.diagnose(d, overlay)
+	} else {
+		a, err = s.analyze(path, overlay)
+	}
 	if cross {
 		if err != nil {
 			return nil, &rpcError{-32602, err.Error()}
@@ -589,16 +625,20 @@ type analysis struct {
 }
 
 func (s *editorSession) analyze(path string, overlay map[string]string) (analysis, error) {
+	return s.analyzeObserved(path, overlay, nil)
+}
+
+func (s *editorSession) analyzeObserved(path string, overlay map[string]string, observe observeSource) (analysis, error) {
 	var a analysis
 	if e := s.c.ctx.Err(); e != nil {
 		return a, e
 	}
-	entry, e := locateSource(path, overlay)
+	entry, e := locateObservedSource(path, overlay, observe)
 	if e != nil {
 		return a, e
 	}
 	a.entry = entry
-	input, e := s.c.readSources(entry, "", false, overlay, s.call, "--json")
+	input, e := s.c.readSources(entry, "", false, overlay, s.call, observe, "--json")
 	if e != nil {
 		return a, e
 	}

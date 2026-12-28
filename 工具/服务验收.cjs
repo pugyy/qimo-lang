@@ -1,4 +1,4 @@
-// 使用同一条 LSP 字节流验证 Windows 桌面版及三平台随行版。
+// 使用同一条 LSP 字节流验证 Windows 桌面版及四份随行版。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -219,6 +219,63 @@ function changedDependency() {
     console.log('通过  实时依赖、别名排序回调、悬停、引用、补全、高亮和重命名复核')
 }
 
+
+// 编辑叶子时，仍打开的依赖者须更新同一版本。中间层从未在编辑器打开。
+function dependencyDiagnostics() {
+    const source = '函数 数量（） → 整数 { 返回 7 }\n'
+    const by = '引入 “./基础.qm” 为 库\n函数 读数（） → 整数 { 返回 库.数量（） }\n'
+    const program = '引入 “入口.qm” 为 业务\n输出（业务.读数（））\n'
+    const extra = '输出（“与本次更名无关”）\n'
+    const store = (name,text)=>pathToFileURL(save('依赖 🖋/'+name+'.qm',text)).href
+    const leaf = store('基础',source), main = store('主',program), other = store('其他',extra)
+    store('入口',by)
+    const input = []
+    const send = (method,params,id) => {
+        const body = JSON.stringify({jsonrpc:'2.0',method,params,id})
+        input.push('Content-Length: '+Buffer.byteLength(body)+'\r\n\r\n'+body)
+    }
+    const open = (uri,text,version)=>send('textDocument/didOpen',{textDocument:{uri,languageId:'qimo',version,text}})
+    const edit = (version,text)=>send('textDocument/didChange',{textDocument:{uri:leaf,version},contentChanges:[{text}]})
+    send('initialize',{rootUri:pathToFileURL(path.dirname(fileURLToPath(main))).href,capabilities:{}},1)
+    send('initialized',{})
+    open(main,program,11)
+    open(other,extra,20)
+    open(leaf,source,1)
+    edit(2,source.replace('数量','件数'))
+    edit(1,source) // 已经处理过的版本不得撤销真实编辑
+    edit(3,source)
+    edit(4,source.replace('数量','册数'))
+    send('textDocument/didClose',{textDocument:{uri:leaf}})
+    send('shutdown',{},2)
+    send('exit',{})
+    const run=spawnSync(tool,['语言服务'],{input:input.join(''),timeout:90000,windowsHide:true,maxBuffer:8<<20})
+    assert.equal(run.status,0,String(run.stderr))
+    const states=[]
+    let others=0, done=false
+    for (let buf=run.stdout;buf.length;) {
+        const end=buf.indexOf('\r\n\r\n')
+        assert.ok(end>0)
+        const n=Number(buf.subarray(0,end).toString().match(/Content-Length:\s*(\d+)/i)[1])
+        assert.ok(n>0 && n<=buf.length-end-4)
+        const msg=JSON.parse(buf.subarray(end+4,end+4+n))
+        buf=buf.subarray(end+4+n)
+        assert.ok(!msg.error, JSON.stringify(msg))
+        if(msg.id===2)done=msg.result===null
+        if(msg.method!=='textDocument/publishDiagnostics')continue
+        const p=msg.params
+        if(p.uri===other) {assert.deepEqual(p.diagnostics,[]); others++}
+        if(p.uri!==main)continue
+        assert.equal(p.version,11)
+        const next=p.diagnostics.map(x=>x.code).join(' ')
+        if(next!==states.at(-1))states.push(next)
+    }
+    assert.ok(done)
+    assert.deepEqual(states,['','E501','','E501',''])
+    assert.equal(others,1,'不应重复刷新无关文稿')
+    assert.equal(fs.readFileSync(fileURLToPath(leaf),'utf8'),source)
+    console.log('通过  传递依赖的诊断、恢复、旧版本过滤、关闭后回读和无关文稿隔离')
+}
+
 function runService(exe) {
     tool = path.resolve(exe)
     work = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'qimo-language-~!% '))
@@ -226,6 +283,7 @@ function runService(exe) {
         languageServer()
         workspaceService()
         changedDependency()
+        dependencyDiagnostics()
     } finally {
         fs.rmSync(work,{recursive:true,force:true})
     }

@@ -1,0 +1,116 @@
+// 校验同一轮下载的五份制品，所有 JSON 只读，绝不启动其中的可执行文件。
+'use strict'
+const fs=require('node:fs'), assert=require('node:assert/strict')
+const root=process.argv[2], size=Number(process.argv[3])
+assert.ok(root && process.argv.length===4 && [4096,100000].includes(size),
+    '用法 node 工具/产物对照.cjs 制品根目录 4096或100000')
+const dirs=fs.readdirSync(root,{withFileTypes:true})
+    .filter(d=>d.isDirectory()&&d.name.startsWith('qimo-')&&d.name!=='qimo-release')
+    .map(d=>d.name).sort()
+assert.equal(dirs.length,5)
+const all=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/catalog.json')))
+const proofs=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/ddc.json')))
+assert.equal(proofs.filter(p=>p.secondPass).length,1)
+for(const p of proofs)assert.deepEqual(p.seed,proofs[0].seed)
+const cc=fs.readFileSync(root+'/qimo-native-windows-x64/qmcc.exe')
+assert.equal(require('node:crypto').createHash('sha256').update(cc).digest('hex'),proofs[0].seed.qmcc)
+console.log('五路种子和双重编译一致',proofs[0].seed)
+for(const x of all){
+  assert.equal(x.schema,'qimo/platform/2')
+  assert.equal(x.ruleProof.seed,20261227)
+  assert.equal(x.ruleProof.count,103788)
+  assert.deepEqual(x.ruleProof,all[0].ruleProof)
+  assert.equal(x.rows.filter(r=>r.stdoutSHA256&&r.stderrSHA256||r.failure==='E301').length,x.built)
+}
+const rows=x=>x.rows.map(r=>[r.source,r.entry,r.permissions,r.memoryBoxPermissionsOK,r.appContainerPermissionsOK,r.wasmSHA256||'E305',r.stdoutSHA256,r.stderrSHA256,r.failure])
+for(const report of all.slice(1))assert.deepEqual(rows(report),rows(all[0]))
+const sets=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/differential.json')))
+const expectedTargets={
+  'qimo-native-windows-x64':['QVM-1.1','windows-x64','WASI','BigInt'],
+  'qimo-portable-windows-amd64':['WASI','BigInt'],
+  'qimo-portable-linux-arm64':['linux-arm64','BigInt'],
+  'qimo-portable-linux-amd64':['linux-x64','BigInt'],
+  'qimo-portable-darwin-arm64':['macos-arm64','BigInt']
+}
+assert.deepEqual(dirs,Object.keys(expectedTargets).sort())
+for(const [i,d] of sets.entries()){
+  const dir=dirs[i]
+  assert.equal(d.schema,'qimo/differential/1')
+  assert.equal(d.count,size)
+  assert.deepEqual(d.targets,expectedTargets[dir])
+  assert.equal(d.seed,20261227)
+  assert.equal(d.start,0)
+  assert.equal(d.batch,256)
+  if(dir==='qimo-native-windows-x64')assert.match(d.qvm,/^[0-9a-f]{64}$/)
+  const tool=fs.readFileSync(root+'/'+dir+'/qimo'+(dir.includes('windows')?'.exe':''))
+  assert.equal(d.tool,require('node:crypto').createHash('sha256').update(tool).digest('hex'))
+  for(const k of ['sourceSHA256','resultSHA256']){
+    assert.match(d[k],/^[0-9a-f]{64}$/)
+    assert.equal(d[k],sets[0][k])
+  }
+}
+console.log('QVM、Windows x64、WASI、两种 Linux、macOS ARM64 和独立参考值完全一致',size,sets[0].resultSHA256)
+const readReports=name=>dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/'+name+'.json')))
+const graphs=readReports('ir')
+for(const g of graphs){
+  assert.equal(g.schema,'qimo/ir-check/1')
+  assert.ok(g.entries>=all[0].rows.length && g.negative>=22 && g.merges>0)
+  assert.match(g.sha256,/^[0-9a-f]{64}$/)
+  assert.deepEqual(g,graphs[0])
+}
+console.log('五路生产控制流和 SSA 一致',graphs[0])
+const mixed=readReports('composition')
+for(const [i,x] of mixed.entries()){
+  assert.equal(x.schema,'qimo/composition/1')
+  for(const k of ['count','batch','seed','start','tool','qvm','targets'])assert.deepEqual(x[k],sets[i][k])
+  assert.equal(Object.keys(x.groups).length,16)
+  for(const n of Object.values(x.groups))assert.equal(n,size/16)
+  assert.equal(x.sharedCount,size*5/16)
+  assert.equal(x.trapCount,13)
+  assert.equal(x.sharedTrapCount,11)
+  assert.equal(x.boundaryCount,192)
+  assert.equal(x.sharedBoundaryCount,163)
+  assert.equal(x.boundaryTrapCount,2)
+  for(const k of ['sourceSHA256','resultSHA256','sharedSHA256','trapSHA256','boundarySHA256']){
+    assert.match(x[k],/^[0-9a-f]{64}$/)
+    assert.equal(x[k],mixed[0][k])
+  }
+  assert.deepEqual(x.groups,mixed[0].groups)
+}
+console.log('组合差分',size,'历史 QVM 共同语法',mixed[0].sharedCount,'固定边界',mixed[0].boundaryCount,'预期中止',mixed[0].trapCount)
+const boxes=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/box.json')))
+for(const r of boxes)assert.deepEqual(r,boxes[0])
+console.log('可用目标文件区输出、任务次序和失败路径一致',boxes[0].calls)
+const reviews=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/review.json')))
+for(const r of reviews)assert.deepEqual(r,reviews[0])
+console.log('五路声明、行为表和终端样本一致',reviews[0].examples)
+const registries=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/registry.json')))
+for(const r of registries)assert.deepEqual(r,registries[0])
+assert.equal(registries[0].format,3)
+assert.ok(registries[0].revision>0)
+console.log('五路签名仓库、锁文件和复装逐项一致', registries[0].chosen.lockSHA256)
+const native=dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/terminal.json')))
+const platforms=['linux-x64','linux-arm64','macos-arm64']
+for (const [i,report] of native.entries()) {
+  const platform=dirs[i].includes('windows')?'win32-x64':expectedTargets[dirs[i]][0].replace('macos-', 'darwin-')
+  assert.equal(report.here,platform)
+  assert.deepEqual(report.targets,platforms)
+  assert.equal(report.ran,platform==='win32-x64'?0:all[0].built)
+}
+for (const target of platforms) {
+  const reports=native.filter(x=>x.targets.includes(target))
+  assert.equal(reports.length,5)
+  // 每台主机都能生成三种映像，只有对应的系统和处理器能证明本机装载。
+  const host=target.replace('macos-', 'darwin-')
+  assert.equal(reports.filter(x=>x.here===host&&x.ran===all[0].built).length,1)
+  const imgs=x=>x.rows.map(r=>[r.source,r.entry,r[target]])
+  for(const x of reports){
+    assert.equal(x.schema,'qimo/native/1')
+    assert.deepEqual(imgs(x),imgs(reports[0]))
+    assert.deepEqual(x.samples[target],reports[0].samples[target])
+    assert.equal(x.rows.length,all[0].rows.length)
+    assert.equal(x.rows.filter(r=>/^[a-f0-9]{64}$/.test(r[target])).length,all[0].built)
+  }
+  console.log(target,'五份原生映像逐项一致，系统直接执行',all[0].built,'项')
+}
+console.log('五份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')

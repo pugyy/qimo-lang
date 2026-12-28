@@ -65,6 +65,20 @@ async function run(){
         await vscode.workspace.applyEdit(repair)
         await until(()=>vscode.languages.getDiagnostics(uri).length===0,'消除诊断')
         record('utf16 invalid repaired')
+        // The dependency stays closed. Only a filesystem notification can refresh the importer.
+        const importer=file('盘点.qm'), lib=file('计数.qm')
+        const consumer=await vscode.workspace.openTextDocument(importer)
+        await vscode.window.showTextDocument(consumer)
+        await until(async()=> (await cmd('vscode.executeDocumentSymbolProvider',importer))?.some(x=>x.name==='盘点'),'依赖初始解析')
+        const original=fs.readFileSync(lib.fsPath,'utf8')
+        const version=consumer.version
+        assert.equal(vscode.languages.getDiagnostics(importer).length,0)
+        fs.writeFileSync(lib.fsPath,original.replace('数量','件数'))
+        await until(()=>vscode.languages.getDiagnostics(importer).some(d=>d.code==='E501'),'外部修改依赖')
+        fs.writeFileSync(lib.fsPath,original)
+        await until(()=>vscode.languages.getDiagnostics(importer).length===0,'外部恢复依赖')
+        assert.equal(consumer.version,version)
+        record('dependency watcher E501 repaired')
         if (process.env.QIMO_VSCODE_DEBUG==='1') {
             if (doc.isDirty) assert.ok(await doc.save())
             const schema=extension.packageJSON.contributes.debuggers.find(d=>d.type==='qimo').configurationAttributes.launch.properties

@@ -90,10 +90,11 @@ func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...st
 	if err != nil {
 		return nil, err
 	}
-	return frontEnd.readSources(entry, mode, machine, nil, frontEnd.compile, flags...)
+	return frontEnd.readSources(entry, mode, machine, nil, frontEnd.compile, nil, flags...)
 }
 
 type compileSource func(string, []byte, []string) ([]byte, error)
+type observeSource func(path string, code []byte, err error)
 
 // A directory or explicit manifest selects the declared entry. A .qm file
 // selects itself, but @ imports and locks belong to the nearest enclosing
@@ -104,6 +105,10 @@ type sourceEntry struct {
 }
 
 func locateSource(arg string, overlay map[string]string) (sourceEntry, error) {
+	return locateObservedSource(arg, overlay, nil)
+}
+
+func locateObservedSource(arg string, overlay map[string]string, observe observeSource) (sourceEntry, error) {
 	abs, e := filepath.Abs(arg)
 	if e != nil {
 		return sourceEntry{}, e
@@ -124,7 +129,11 @@ func locateSource(arg string, overlay map[string]string) (sourceEntry, error) {
 		return sourceEntry{folder: folder}, nil
 	}
 	for dir := folder; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		manifest, err := os.Lstat(filepath.Join(dir, "契墨.json"))
+		path := filepath.Join(dir, "契墨.json")
+		manifest, err := os.Lstat(path)
+		if observe != nil {
+			observe(path, nil, err)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -145,7 +154,7 @@ func locateSource(arg string, overlay map[string]string) (sourceEntry, error) {
 
 // The LSP host supplies in-memory UTF-8 overlays and captures all compiler output.
 // Resolve imports and package locks in the same order as command-line builds.
-func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine bool, overlay map[string]string, call compileSource, flags ...string) ([]byte, error) {
+func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine bool, overlay map[string]string, call compileSource, observe observeSource, flags ...string) ([]byte, error) {
 	folder, main := entry.folder, entry.main
 	root, e := os.OpenRoot(folder)
 	if e != nil {
@@ -237,6 +246,11 @@ func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine boo
 				needLocks = true
 			}
 			text, e := read(name, (4<<20)-int64(total))
+			// The editor must also know which missing import can repair a
+			// broken project when a new, unsaved document is opened.
+			if observe != nil && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00") {
+				observe(filepath.Join(folder, filepath.FromSlash(name)), text, e)
+			}
 			if e != nil {
 				return nil, fmt.Errorf("读取依赖 %s %w [E402]", name, e)
 			}
@@ -247,6 +261,9 @@ func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine boo
 			}
 		}
 	}
+	if observe != nil {
+		observe(filepath.Join(folder, filepath.FromSlash(graphFile)), nil, nil)
+	}
 	if !needLocks && mode == "" {
 		if _, err := root.Lstat(filepath.FromSlash(graphFile)); err == nil {
 			needLocks = true
@@ -255,6 +272,9 @@ func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine boo
 		}
 	}
 	if needLocks || mode != "" {
+		if observe != nil {
+			observe(filepath.Join(folder, lockFile), nil, nil)
+		}
 		var editor compileSource
 		if overlay != nil && mode == "" {
 			editor = call

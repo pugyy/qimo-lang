@@ -8,7 +8,7 @@ const {workspace,window,commands,debug,Uri} = vscode
 const conf = () => workspace.getConfiguration('qimo')
 const selector = {scheme:'file',language:'qimo'}
 const english = () => !!conf().get('englishDiagnostics')
-let client, output, log, compiler
+let client, output, log, compiler, watcher
 let transition = Promise.resolve()
 
 async function chooseTool() {
@@ -26,6 +26,8 @@ async function chooseTool() {
 async function stop() {
     const old = client
     compiler = client = undefined
+    watcher?.dispose()
+    watcher = undefined
     if (old) await old.dispose()
 }
 async function restart() {
@@ -33,15 +35,18 @@ async function restart() {
     if (!workspace.isTrusted) return
     const exe = findTool(conf().get('executable',''))
     const version = await inspect(exe)
+    watcher = workspace.createFileSystemWatcher('**/{*.qm,契墨.json,契墨.lock,依赖.lock}')
     const service = new LanguageClient('qimo','契墨',{
         command:exe,args:english()?['语言服务','--en']:['语言服务'],
         options:{cwd:path.dirname(exe),windowsHide:true,shell:false}
     },{
         documentSelector:[selector],outputChannel:log,
+        synchronize:{fileEvents:watcher},
         revealOutputChannelOn:RevealOutputChannelOn.Never
     })
     client=service
-    await service.start()
+    try {await service.start()}
+    catch (e) {await stop().catch(()=>{}); throw e}
     compiler={exe,version}
     log.info('契墨 '+version.version+' · '+version.build+' · '+version.target)
     return version

@@ -20,7 +20,7 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
-func testEditorCompiler(t *testing.T, ctx context.Context) compiler {
+func testEditorCompiler(t testing.TB, ctx context.Context) compiler {
 	t.Helper()
 	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithMemoryLimitPages(4096).WithCloseOnContextDone(true))
 	t.Cleanup(func() { rt.Close(context.Background()) })

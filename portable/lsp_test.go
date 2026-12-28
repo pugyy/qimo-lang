@@ -45,6 +45,30 @@ func TestEditorPaths(t *testing.T) {
 		}
 	}
 }
+
+// A complete line table serves as an independent reference for the
+// production cursor, which keeps only a single line.
+func sourceLines(text string) []sourceLine {
+	lines := make([]sourceLine, 0, 32)
+	start := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' || text[i] == '\r' {
+			lines = append(lines, sourceLine{start, text[start:i]})
+			if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+				i++
+			}
+			start = i + 1
+		}
+	}
+	return append(lines, sourceLine{start, text[start:]})
+}
+func sourceRange(lines []sourceLine, line, column, width int) (editorRange, int, int) {
+	if line < 1 || line > len(lines) {
+		return editorRange{}, -1, -1
+	}
+	return lines[line-1].span(line, column, width)
+}
+
 func TestEditorUnits(t *testing.T) {
 	text := "标题\r\n😀中文₿🎉\r新行\n"
 	lines := sourceLines(text)
@@ -91,14 +115,14 @@ func TestEditorLongLookup(t *testing.T) {
 	lines := sourceLines(d.text)
 	var cursor sourceSpanCursor
 	for i := range count {
-		span, start, end := cursor.next(lines, 2, 3+2*i, 1)
+		span, start, end := cursor.next(d.text, 2, 3+2*i, 1)
 		if span.Start.Character != 3+2*i || span.End.Character != 4+2*i || d.text[start:end] != "甲" {
 			t.Fatalf("连续引用定位错误 %d %+v", i, span)
 		}
 	}
 	for _, p := range [][3]int{{2, 1, 1}, {2, 2, 3}, {2, 2, 2}, {1, 1, 1}, {3, 3, 8}, {3, 4, 1}, {4, 1, 2}} {
 		expect, a, b := sourceRange(lines, p[0], p[1], p[2])
-		span, x, y := cursor.next(lines, p[0], p[1], p[2])
+		span, x, y := cursor.next(d.text, p[0], p[1], p[2])
 		if span != expect || a != x || b != y {
 			t.Fatalf("重叠或逆序引用定位不一致 %+v", p)
 		}

@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import posixpath
+from urllib.parse import quote, unquote, urlsplit
 import re
 import subprocess
 import zipfile
@@ -109,6 +111,125 @@ def check_binaries(assets):
             require(data[:8] == b"\0asm\x01\0\0\0", "Wasm 头无效 " + name)
 
 
+LINK = re.compile(r'\]\(([^)\s]+)(?:\s+["\'][^"\']+["\'])?\)')
+
+
+def doc_links(parts, src, commit):
+    """校对本地 Markdown 链接。精简包省略的源码和工具链接到本次提交。"""
+    def directories(items):
+        return {folder for key in items for folder in parents(key)}
+
+    def parents(key):
+        while "/" in key:
+            key = key.rsplit("/", 1)[0]
+            yield key
+
+    local = directories(parts)
+    source = directories(src)
+    rewrites = 0
+    checked = 0
+    titles = {}
+
+    def resolve(m):
+        nonlocal rewrites, checked
+        address = m.group(1)
+        if address.startswith(("https://", "http://", "mailto:")):
+            return m[0]
+        url = urlsplit(address)
+        require(not url.scheme and not url.netloc, "文档中的链接协议无效 " + origin)
+        dest = posixpath.normpath(posixpath.join(posixpath.dirname(origin), unquote(url.path))) if url.path else origin
+        require(dest in src or dest in source, "失效链接 " + origin + " " + address)
+        if url.fragment and dest.endswith(".md") and dest in src:
+            if dest not in titles:
+                headings = re.findall(r"(?m)^#+[ \t]+([^\n]+)", src[dest].decode())
+                titles[dest] = {re.sub(r"[^\w \-\u3000]", "", title.lower()).replace(" ", "-") for title in headings}
+            require(unquote(url.fragment).lower() in titles[dest], "失效小节 " + origin + " " + address)
+        checked += 1
+        if dest in parts or dest in local:
+            return m[0]
+        rewrites += 1
+        kind = "blob" if dest in src else "tree"
+        link = "https://github.com/pugyy/qimo-lang/" + kind + "/" + commit + "/" + quote(dest)
+        if url.fragment:
+            link += "#" + quote(unquote(url.fragment))
+        return m[0].replace(address, link, 1)
+
+    for origin in parts:
+        if origin.endswith(".md"):
+            parts[origin] = LINK.sub(resolve, parts[origin].decode()).encode()
+    print("文档链接", checked, "指向固定提交", rewrites)
+
+
+def source_archive(src, files, data):
+    # 校对传递引入集。漏掉未运行样本的模块或者塞入无关源码也须拒绝。
+    source = json.loads(data)
+    require(set(source) == {"main", "files", "locks"} and source["main"] == "终端入口.qm"
+            and source["locks"] == {} and len(source["files"]) > 60, "无效编译器源卷")
+    todo, reached = [source["main"]], set()
+    while todo:
+        name = todo.pop()
+        if name in reached:
+            continue
+        reached.add(name)
+        value = source["files"].get(name)
+        require(isinstance(value, str), "缺少源卷模块 " + name)
+        expected = (files["内核/网基.qm"] if name == "网基.qm" else
+                    '函数 基座（） → 列表[文本] { 返回 [""] }\n'.encode() if name == "基座.qm"
+                    else src["内核/" + name])
+        require(value.encode() == expected, "源卷来自不同的提交 " + name)
+        todo.extend(re.findall(r'(?m)^[ \t]*引入\s+[“"]([^”"]+)[”"]', value))
+    require(reached == set(source["files"]), "编译器源卷有多余文件")
+
+
+def validate_reports(src, records, proof, reports, catalog, assets):
+    native = records / NATIVE
+    for name in ("registry", "box", "review"):
+        reports[name] = json.loads(read(native / (name + ".json")))
+    reports["bootstrap"] = proof
+    reports["terminal"] = json.loads(read(native / "terminal.json"))
+    require(reports["registry"]["indexSHA256"] == sha(src["packages/index.json"]) and
+            reports["registry"]["publicSHA256"] == sha(src["packages/qimo.qpub"]),
+            "官方仓库与本次互验的内容不符")
+    require(proof["host"] == "win32-x64" and proof["seed"]["qmcc"] == proof["outputs"]["qmcc.exe"],
+            "预期在 Windows x64 完成开发工具自举")
+    reports["hosts"] = {}
+    verifiers = {"darwin-arm64": "macos-arm64", "linux-amd64": "linux-x64", "linux-arm64": "linux-arm64",
+                 "windows-amd64": "WASI"}
+    reference = reports["terminal"]
+    require(sorted(reference["targets"]) == sorted(set(verifiers.values()) - {"WASI"})
+            and len(reference["rows"]) == len(catalog["rows"]), "原编报告缺少目标或入口")
+    for target, asset in PORTABLE.items():
+        d = records / ("qimo-portable-" + target)
+        identity = target.replace("amd64", "x64").replace("windows", "win32")
+        boot = json.loads(read(d / "ddc.json"))
+        terminal = json.loads(read(d / "terminal.json"))
+        require(boot["host"] == identity == terminal["here"] and boot["seed"] == proof["seed"],
+                "宿主或种子不相符 " + target)
+        require(terminal["ran"] == (0 if target == "windows-amd64" else catalog["built"])
+                and terminal["targets"] == reference["targets"] and terminal["samples"] == reference["samples"]
+                and terminal["rows"] == reference["rows"], "原生映像或实机执行数量不一致 " + target)
+        host = {"bootstrap": boot, "ranNative": terminal["ran"], "sha256": sha(assets[asset])}
+        for key in ("ir", "catalog", "registry", "box", "review"):
+            value = json.loads(read(d / (key + ".json")))
+            if key == "catalog":
+                # 回收次数、回收量与堆峰值取决于运行库。只在指定样例保留各自计数，
+                # 仍要求该例的计算输出、诊断、权限和模块摘要与其他样例一样完全一致。
+                for row in value["rows"]:
+                    if row["source"] == "示例/回收压力.qm" and row["entry"] == "main":
+                        require(re.fullmatch(r"[0-9]+ [0-9]+ [0-9]+", row["heap"]), "堆统计无效 " + target)
+                        host["heap"] = row["heap"]
+                        row["heap"] = next(r["heap"] for r in catalog["rows"]
+                                           if r["source"] == row["source"] and r["entry"] == row["entry"])
+            require(value == reports[key], "宿主报告不一致 " + target + "/" + key)
+        for key in ("differential", "composition"):
+            value = json.loads(read(d / (key + ".json")))
+            common = {k: v for k, v in reports[key].items() if k not in {"tool", "qvm", "targets"}}
+            require(value == {**common, "tool": host["sha256"], "qvm": None,
+                              "targets": [verifiers[target], "BigInt"]}, "随行工具与差分记录不同 " + target)
+            host[key] = {k: value[k] for k in ("count", "targets", "sourceSHA256", "resultSHA256")}
+        reports["hosts"][target] = host
+
+
 def assemble(src, records, tag, commit, strict):
     native = records / NATIVE
     proof = json.loads(read(native / "ddc.json"))
@@ -132,20 +253,20 @@ def assemble(src, records, tag, commit, strict):
     for name in ["qimoc.wasm", "qimoc-linux-x64", "qimoc-linux-arm64", "qimoc-macos-arm64", "qimoc-source.json"]:
         assets["Qimo-" + name] = read(native / "core" / name)
     check_binaries({**files, **assets})
-    source = json.loads(assets["Qimo-qimoc-source.json"])
-    require(source["main"] == "终端入口.qm" and len(source["files"]) > 60, "无效编译器源卷")
-    for name, body in source["files"].items():
-        expected = (files["内核/网基.qm"] if name == "网基.qm" else
-                    '函数 基座（） → 列表[文本] { 返回 [""] }\n'.encode() if name == "基座.qm"
-                    else src["内核/" + name])
-        require(body.encode() == expected, "源卷来自不同的提交 " + name)
+    source_archive(src, files, assets["Qimo-qimoc-source.json"])
     assets[VSIX] = read(records / "qimo-portable-linux-amd64" / VSIX)
     with zipfile.ZipFile(io.BytesIO(assets[VSIX])) as vs:
-        require(vs.testzip() is None and vs.read("extension/LICENSE.txt") == src["LICENSE"]
+        require(len(set(vs.namelist())) == len(vs.namelist()) and vs.testzip() is None
+                and vs.read("extension/LICENSE.txt") == src["LICENSE"]
                 and vs.read("extension/package.json") == src["编辑器/VSCode/package.json"], "插件版本或许可不一致")
+        for item in ("README.md", "extension.cjs", "bridge.cjs", "snippets.json",
+                     "qimo.tmLanguage.json", "agreement.tmLanguage.json", "language.json"):
+            require(vs.read("extension/" + item) == src["编辑器/VSCode/" + item], "插件内容不同 " + item)
     if strict:
         for name in (*TOOLS, "契墨研习台.html", VSIX):
-            require(sha(files[name] if name in files else assets[name]).encode() in src["docs/验证.md"],
+            data = files[name] if name in files else assets[name]
+            expected = f"| `{name}` | {len(data):,} | `{sha(data)}` |"
+            require(expected.encode() in src["docs/验证.md"],
                     "验证记录未更新 " + name)
         require(sha(files["qimo.exe"]).encode() in src["开始使用.txt"], "入门说明摘要未更新")
     require(not set(files).intersection(src), "生成文件不应在源码树中")
@@ -161,6 +282,7 @@ def assemble(src, records, tag, commit, strict):
             parts["portable/THIRD_PARTY.md"] = src["portable/THIRD_PARTY.md"]
         require(all(n in parts for n in (*TOOLS, "docs/借书.qm", "packages/index.qsig", "packages/qimo.qpub",
                                          "LICENSE", "NOTICE.md", "示例/借墨/契墨.json")), "缺少关键文件")
+        doc_links(parts, src, commit)
         assets[name] = archive(parts, suffix)
         print(name, len(parts), "项", len(assets[name]), "字节", sha(assets[name]))
 
@@ -169,7 +291,8 @@ def assemble(src, records, tag, commit, strict):
                ["differential", "composition", "ir", "formats", "business", "dictionary"]}
     reports["bench"] = json.loads(read(records / "benchmark" / "bench.json"))
     catalog = json.loads(read(native / "catalog.json"))
-    reports["catalog"] = {k: v for k, v in catalog.items() if k != "rows"}
+    reports["catalog"] = catalog
+    validate_reports(src, records, proof, reports, catalog, assets)
     for key in ("differential", "composition"):
         require(reports[key]["tool"] == sha(files["qimo.exe"]) and
                 reports[key]["count"] >= (100000 if strict else 4096), "缺少本轮差分 " + key)

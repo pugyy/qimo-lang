@@ -177,7 +177,7 @@ node 示例/跨语言嵌入/match.cjs 借期.wasm 1 0
 
 ## 继续读
 
-[语言规范](docs/规范.md)　·　[语言设计](docs/语言设计.md)　·　[语言手册](docs/语言手册.md)　·　[标准库](docs/标准库.md)　·　[排查错误](docs/诊断.md)　·　[应用开发](docs/应用开发.md)　·　[权限与沙箱](docs/权限与日常库.md)　·　[工程与验收](docs/原生与工程.md)
+[语言规范](docs/规范.md)　·　[语言设计](docs/语言设计.md)　·　[语言手册](docs/语言手册.md)　·　[标准库](docs/标准库.md)　·　[排查错误](docs/诊断.md)　·　[应用开发](docs/应用开发.md)　·　[权限与沙箱](docs/权限与日常库.md)　·　[工程与验收](docs/原生与工程.md)　·　[观测导出](docs/观测导出.md)　·　[发行与复核](docs/发布.md)
 
 遇到问题可以[提交最短复现](https://github.com/pugyy/qimo-lang/issues/new/choose)。请使用虚构数据，移除密钥、个人信息和内部路径。
 

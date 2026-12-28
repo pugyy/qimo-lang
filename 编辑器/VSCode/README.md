@@ -16,6 +16,7 @@
 
 - 输入 `fn`、`rule`、`restore`、`test`，可插入带约定的函数、完整判表、失败还原操作和测试。
 - 编辑中的 `.qm` 文件支持增量诊断、补全、签名、格式化、定义、折叠、引用、工作区查找。F2 对函数、操作、规则和判表提出跨文件改名，复查全部受影响文稿后由编辑器应用。锁定包须按发布流程更新。
+- 导入的模块改名或改回后，仍打开的主稿会收到新诊断。编辑器也会监听工作区内的 `.qm`、`契墨.json` 和依赖锁文件。文件在编辑器内打开时优先使用缓冲区，关闭后再读磁盘。
 - `.qmc` 文件提供语法着色。手动执行的检查、契单、目标、规则比较、测试与调试读取已保存的源码。存在未保存的契墨文稿时请先保存。测试使用工具链的默认隔离方式。
 - Windows 原生版可在 `.qm` 里设置断点，按 F5 调试当前文件。扩展始终使用 AppContainer，需本机窗口或网络的程序不能由此入口启动。随行版提供语言服务和隔离测试。
 
@@ -29,4 +30,4 @@
 
 ## English
 
-Install the VSIX and select the absolute path to `qimo` in the user setting `qimo.executable`. Open a trusted local workspace and enable `qimo.englishDiagnostics` for English guidance. The extension supports editing, symbol navigation, checked renames and rule comparisons on all three portable hosts. The bundled client starts the local language server over stdio. Interactive debugging requires the native Windows toolchain. [Language guide](https://github.com/pugyy/qimo-lang/blob/main/README.en.md).
+Install the VSIX and select the absolute path to `qimo` in the user setting `qimo.executable`. Open a trusted local workspace and enable `qimo.englishDiagnostics` for English guidance. The extension supports editing, symbol navigation, checked renames and rule comparisons on Windows x64, Linux x64 and ARM64, and macOS ARM64. The bundled client starts the local language server over stdio. Interactive debugging requires the native Windows toolchain. [Language guide](https://github.com/pugyy/qimo-lang/blob/main/README.en.md).

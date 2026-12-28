@@ -43,27 +43,6 @@ func sourceLocation(text string, line, column, width int) (editorRange, int, int
 	return row.span(line, column, width)
 }
 
-func sourceLines(text string) []sourceLine {
-	lines := make([]sourceLine, 0, 32)
-	start := 0
-	for i := 0; i < len(text); i++ {
-		if text[i] == '\n' || text[i] == '\r' {
-			lines = append(lines, sourceLine{start, text[start:i]})
-			if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
-				i++
-			}
-			start = i + 1
-		}
-	}
-	return append(lines, sourceLine{start, text[start:]})
-}
-func sourceRange(lines []sourceLine, line, column, width int) (editorRange, int, int) {
-	if line < 1 || line > len(lines) {
-		return editorRange{}, -1, -1
-	}
-	return lines[line-1].span(line, column, width)
-}
-
 func (row sourceLine) span(line, column, width int) (editorRange, int, int) {
 	if column < 1 {
 		return editorRange{}, -1, -1
@@ -94,28 +73,43 @@ func (row sourceLine) span(line, column, width int) (editorRange, int, int) {
 	return editorRange{start, end}, first, at + row.start
 }
 
-// Consecutive references usually come in source order. Resume at the last
-// end position on that line, and fall back to an independent lookup for
-// overlapping or out-of-order entries.
+// Consecutive references usually come in source order. Keep just one row:
+// a large file of short lines must not allocate a table for every newline.
+// A backward jump restarts at the beginning of the document or current row.
 type sourceSpanCursor struct {
 	line, column, offset, units int
+	row                         sourceLine
 }
 
-func (c *sourceSpanCursor) next(lines []sourceLine, line, column, width int) (span editorRange, first, last int) {
-	if c.line == line && line > 0 && column >= c.column {
-		row := lines[line-1]
+func (c *sourceSpanCursor) next(text string, line, column, width int) (span editorRange, first, last int) {
+	if line < 1 || column < 1 {
+		return editorRange{}, -1, -1
+	}
+	if line != c.line {
+		base, start := 1, 0
+		if c.line > 0 && line > c.line {
+			base, start = c.line, c.row.start
+		}
+		row, ok := sourceLineAt(text[start:], line-base)
+		if !ok {
+			return editorRange{}, -1, -1
+		}
+		row.start += start
+		*c = sourceSpanCursor{line: line, column: 1, row: row}
+	}
+	if column >= c.column {
+		row := c.row
 		row.text = row.text[c.offset:]
 		row.start += c.offset
 		span, first, last = row.span(line, column-c.column+1, width)
 		span.Start.Character += c.units
 		span.End.Character += c.units
 	} else {
-		span, first, last = sourceRange(lines, line, column, width)
+		span, first, last = c.row.span(line, column, width)
 	}
 	if first >= 0 {
-		row := lines[line-1]
-		consumed := utf8.RuneCountInString(row.text[first-row.start : last-row.start])
-		*c = sourceSpanCursor{line, column + consumed, last - row.start, span.End.Character}
+		c.column = column + utf8.RuneCountInString(text[first:last])
+		c.offset, c.units = last-c.row.start, span.End.Character
 	}
 	return
 }
@@ -447,7 +441,6 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 				}
 			}
 		}
-		lines := sourceLines(file.text)
 		var positions sourceSpanCursor
 		width := utf8.RuneCountInString(sym.Name)
 		var body strings.Builder
@@ -459,7 +452,7 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 			if u.ID != id {
 				continue
 			}
-			loc, start, end := positions.next(lines, u.Line, u.Column, width)
+			loc, start, end := positions.next(file.text, u.Line, u.Column, width)
 			if start < cursor || file.text[start:end] != sym.Name {
 				return nil, errors.New("引用位置已变化，请重新检查")
 			}
