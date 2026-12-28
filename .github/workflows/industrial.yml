@@ -117,6 +117,8 @@ jobs:
           node 工具/同轮基准.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --baseline "$env:RUNNER_TEMP/seed/Qimo-1.0.0-Standalone/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --samples 11 --gate 20 --out "$env:RUNNER_TEMP/bench.json"
           if ($LASTEXITCODE -ne 0) {throw '基础负载超过回退门槛'}
           node 工具/同轮基准.cjs --trusted-suite 工具/基准/字典/bench.json --tool "$env:RUNNER_TEMP/native/qimo.exe" --baseline "$env:RUNNER_TEMP/seed/Qimo-1.0.0-Standalone/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --samples 7 --gate 20 --out "$env:RUNNER_TEMP/native/dictionary.json"
+          if ($LASTEXITCODE -ne 0) {throw '字典负载超过回退门槛'}
+          node 工具/同轮基准.cjs --trusted-suite 工具/基准/业务/bench.json --tool "$env:RUNNER_TEMP/native/qimo.exe" --baseline "$env:RUNNER_TEMP/seed/Qimo-1.0.0-Standalone/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --samples 11 --gate 20 --out "$env:RUNNER_TEMP/native/business.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark

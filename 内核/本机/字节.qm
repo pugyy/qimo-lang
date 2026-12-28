@@ -148,7 +148,18 @@
             需(end-p>=8,"重定位截断 [E510]")
             若 p-begin>=12 且 同串(p+1,"00000",5) 且 同串(p-2,"I0",2) 且 同串(p-12,"I1",2) {
                 令 call=(字节(p+6)-48)*10+字节(p+7)-48
-                若 call==3 或 call==4 或 call==13 或 call==14 或 call==22 或 call==29 或 call==30 或 call==44 或 call==45 或 call==47 或 call==48 或 call==49 或 call==55 或 call==70 或 call==73 或 call==74 或 call==78 或 call==79 {
+                若 call==3 或 call==4 或 call==13 或 call==14 或 call==22 或 call==29 或 call==30 或 call==44 或 call==45 或 call==47 或 call==48 或 call==49 或 call==55 或 call==70 或 call==73 或 call==74 或 call==78 或 call==79 或 call==80 或 call==81 {
+                    若 call==81 {
+                        需(p-begin>=22 且 同串(p-22,"I2",2),"列表下标槽缺失 [E510]")
+                        令 index=槽字段(p-20)
+                        若 index>=8192 {
+                            需(index<8704,"分辨绑定槽超限 [E510]")
+                            若 scratch<=index-8192 { scratch=index-8192+1 }
+                        } 否则 {
+                            需(index<4096,"局部值超过 4096 个 [E100]")
+                            若 hi<=index { hi=index+1 }
+                        }
+                    }
                     令 slot=槽字段(p-10)
                     若 slot>=8192 {
                         需(slot<8704,"分辨绑定槽超限 [E510]")

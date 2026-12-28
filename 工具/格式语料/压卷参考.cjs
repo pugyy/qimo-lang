@@ -92,16 +92,22 @@ function checkZip(hex, entries) {
         assert.deepEqual(file.subarray(local + 4, local + 28), file.subarray(central + 6, central + 30))
         assert.deepEqual(file.subarray(local + 30, local + 30 + key.length), key)
         assert.deepEqual(file.subarray(central + 46, central + 46 + key.length), key)
-        assert.equal(u32(local + 14), crc32(data))
-        assert.equal(u32(local + 22), data.length)
+        // 工作簿按 XML 的结构和值检查部件，常规归档仍逐字节比较。
+        const inspect = typeof data === 'function'
+        const uncompressed = u32(local + 22)
+        if (inspect) assert(uncompressed <= 1 << 20, '本组工作簿部件应小于 1 MiB')
+        else assert.equal(uncompressed, data.length)
         const from = local + 30 + key.length + u16(local + 28)
         const size = u32(local + 18)
         assert(from + size <= start)
         const {buffer, engine} = inflateRawSync(file.subarray(from, from + size), {
-            info:true, maxOutputLength:Math.max(1, data.length)
+            info:true, maxOutputLength:Math.max(1, uncompressed)
         })
         assert.equal(engine.bytesWritten, size)
-        assert.deepEqual(buffer, data)
+        assert.equal(buffer.length, uncompressed)
+        assert.equal(u32(local + 14), crc32(buffer))
+        if (inspect) data(buffer)
+        else assert.deepEqual(buffer, data)
         local = from + size
         central += 46 + key.length + u16(central + 30) + u16(central + 32)
     }

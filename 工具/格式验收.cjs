@@ -1,5 +1,5 @@
 // node 工具/格式验收.cjs [qimo.exe] [--seed N] [--cases 轮数] [--report 新报告.json] [--only 样例号]
-// 固定语料每次先跑。生成器只产生有明确预期的互操作样例，不把语料拼接成程序或磁盘路径。
+// 每组先跑固定语料。生成器只产生有明确预期的互操作样例，不把语料拼接成程序或磁盘路径。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -9,8 +9,8 @@ const {spawnSync} = require('node:child_process')
 const {createHash} = require('node:crypto')
 const {crc32, gzipSync, gunzipSync, constants} = require('node:zlib')
 const {zip, checkZip} = require('./格式语料/压卷参考.cjs')
+const workbooks = require('./格式语料/工作簿参考.cjs')
 const corpus = require('./格式语料/固定.json')
-const source = path.join(__dirname, '格式语料', '读写.qm')
 
 function options(args) {
     const tool = path.resolve(args[0] && !args[0].startsWith('--') ? args.shift() : 'qimo.exe')
@@ -314,15 +314,20 @@ function generate() {
     pattern(sample, '(' + atom + quantifier + ')' + suffix, pick(['$1','[$&]','$$','替换','']))
 }
 
+function build(name) {
+    const source = path.join(__dirname, '格式语料', name+'.qm')
+    const copy = path.join(scratch, name+'.qm')
+    probe = path.join(scratch, name+'.exe')
+    fs.copyFileSync(source, copy, fs.constants.COPYFILE_EXCL)
+    run(opt.tool, ['构建', copy, probe])
+}
+
 function main() {
     assert.equal(corpus.schema, 1)
     assert.equal(typeof crc32, 'function', '请使用 Node.js 24')
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'qimo-formats-'))
     try {
-        probe = path.join(scratch, 'probe.exe')
-        const copy = path.join(scratch, '读写.qm')
-        fs.copyFileSync(source, copy, fs.constants.COPYFILE_EXCL)
-        run(opt.tool, ['构建', copy, probe])
+        build('读写')
         jsonFixtures()
         csvFixtures()
         gzipFixtures()
@@ -331,10 +336,19 @@ function main() {
         flush()
         for (round = 1; round <= opt.cases; round++) generate()
         flush()
+        // 第二组才授予临时程序文件权限，并保持原终端语料的样例号和随机序列不变。
+        if (!opt.only || opt.only > ordinal) {
+            build('工作簿')
+            round = 0
+            workbooks.fixtures(add)
+            flush()
+            for (round = 1; round <= opt.cases; round++) workbooks.generate(add, integer, pick)
+            flush()
+        }
         assert(report.total, '样例号超过本轮总数 ' + ordinal)
         if (!opt.only) {
             assert.equal(report.total, ordinal)
-            assert.equal(Object.keys(report.checks).length, 14)
+            assert.equal(Object.keys(report.checks).length, 17)
             assert(report.fixed && report.generated)
         }
         report.transcriptSHA256 = transcript.digest('hex')

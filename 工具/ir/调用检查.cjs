@@ -26,13 +26,13 @@ allow([3,4,7,12,13,14,16,19,21,22,26,29,30,33,38,43,47,48,49,
     61,62,66,67,69,72,73,76,78], 'arg0.u32')
 allow([6,50], 'arg0.i64')
 allow([8,9,11,18,32,34,41,42,51,52,53,64], 'const0')
-allow([23,70,71,74,79], 'arg0.u32 arg1.u32')
+allow([23,70,71,74,79,80,81], 'arg0.u32 arg1.u32')
 allow([31,40], 'symbol')
 allow([36,39], 'symbol arg1.u32', 'arg0.zero arg1.u32')
 allow([54], 'arg0.u32 const1')
 allow([65], 'symbol arg1.u32 arg2.u32', 'closure arg1.u32 arg2.u32')
 const predicates = new Set([10,47,48,73,78])
-const slotCalls = new Set([3,4,13,14,22,29,30,47,48,49,70,71,73,74,78,79])
+const slotCalls = new Set([3,4,13,14,22,29,30,47,48,49,70,71,73,74,78,79,80,81])
 
 // 槽范围与内核/本机/字节.qm 的槽统计及对象.qm 的清槽保持一致。
 // 普通槽自首向后，分辨绑定从 8192 起自尾向前，二者不能交叠。
@@ -121,6 +121,7 @@ function verifyCalls(ir) {
                     }
                 }
                 if (slotCalls.has(t)) checkSlot(frame,t,a,b,where)
+                if (t === 81) checkSlot(frame,t,b,1,where)
                 if (t === 7) need(a <= 1,where,'布尔值无效')
                 if (t === 23) need(label === 9000000+a,where,'内置调用编号与实参不符')
                 if (t === 24) need(fn.id === entry && frame && !frame.parent,where,'只有入口帧可以退出')

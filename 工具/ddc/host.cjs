@@ -100,7 +100,7 @@ function frameSlots(text,n){
     let top=Number(n),extra=0
     if(!Number.isSafeInteger(top)||top<0||top>4096)err('无效的帧参数数目 [E510]')
     const sizes=new Map([[47,3],[48,2],[49,2],[73,5],[78,5]])
-    const codes=new Set([3,4,13,14,22,29,30,44,45,47,48,49,55,70,73,74,78,79])
+    const codes=new Set([3,4,13,14,22,29,30,44,45,47,48,49,55,70,73,74,78,79,80,81])
     const markers=/IB|I1([A-Fa-f0-9]{8})I0@00000(\d\d)/g
     let m
     while((m=markers.exec(text))){
@@ -110,6 +110,13 @@ function frameSlots(text,n){
         }
         const code=Number(m[2])
         if(!codes.has(code))continue
+        if(code===81){
+            const arg=text.slice(m.index-10,m.index)
+            if(!/^I2[a-fA-F0-9]{8}$/.test(arg))err('列表下标槽缺失 [E510]')
+            const index=Buffer.from(arg.slice(2),'hex').readUInt32LE()
+            if(index>=8192)extra=Math.max(extra,index-8191)
+            else top=Math.max(top,index+1)
+        }
         const slot=Buffer.from(m[1],'hex').readUInt32LE()
         if(slot>=8192)extra=Math.max(extra,slot-8191)
         else top=Math.max(top,slot+(sizes.get(code)||1))

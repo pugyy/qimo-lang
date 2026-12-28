@@ -21,8 +21,8 @@ const hosts = [
     ['Node.js',process.execPath,[sample('match.cjs')],'wasm'],
     ['Python',values.python,['-B',sample('match.py')],'dll']
 ]
-function run(exe,args,{input,fail}={}) {
-    const r = spawnSync(exe,args,{windowsHide:true,encoding:'utf8',input,timeout:120000})
+function run(exe,args,{input,fail,cwd}={}) {
+    const r = spawnSync(exe,args,{cwd,windowsHide:true,encoding:'utf8',input,timeout:120000})
     if (r.error) throw r.error
     const log = path.basename(exe) + ' ' + args.join(' ') + '\n' + (r.stdout+r.stderr).slice(0,1300)
     assert.equal(r.signal,null,log)
@@ -42,9 +42,18 @@ function prepare() {
     if (values.java) {
         const jar = path.resolve(values.gson)
         const javac = path.join(path.dirname(values.java),'javac.exe')
-        run(javac,['-encoding','UTF-8','-proc:none','-cp',jar,'-d',root,sample('Match.java')])
-        hosts.push(['Java',values.java,['--enable-native-access=ALL-UNNAMED','-cp',root+path.delimiter+jar,'Match'],'dll'])
+        // 非中文 Windows 上 javac 启动器可能把命令行中的中文转为问号。使用相对文件名，
+        // 仍以 UTF-8 传递带中文的真实 DLL 路径，在同一份刻印文件上验收。
+        fs.copyFileSync(jar,file('gson.jar'),fs.constants.COPYFILE_EXCL)
+        fs.copyFileSync(sample('Match.java'),file('Match.java'),fs.constants.COPYFILE_EXCL)
+        run(javac,['-encoding','UTF-8','-proc:none','-cp','gson.jar','-d','.','Match.java'],{cwd:root})
+        hosts.push(['Java',values.java,['--enable-native-access=ALL-UNNAMED','-cp','.'+path.delimiter+'gson.jar','Match'],'dll'])
     }
+}
+function invoke([name,exe,flags,ext],rule,args,fail) {
+    const pathName = file(rule+'.'+ext)
+    if (name==='Java') return run(exe,[...flags,'--dll-stdin',...args.map(String)],{fail,cwd:root,input:pathName+'\n'})
+    return run(exe,[...flags,pathName,...args.map(String)],{fail})
 }
 // 同一行由规则源文本的批量判定和每个独立宿主各算一次，并核对事先标定的行号。
 function compare(source,name,tests,reject,contract) {
@@ -63,13 +72,13 @@ function compare(source,name,tests,reject,contract) {
         assert.deepEqual(decide(...raw.map(BigInt)),expected)
         const cells = text.map((s,k) => meta.inputs[k].scale == null ? s : s.replace(/元$/,''))
         assert.deepEqual(decide(...cells),expected)
-        for (const [host,exe,flags,ext] of hosts) {
-            const result = run(exe,[...flags,file(name+'.'+ext),...raw.map(String)])
-            assert.deepEqual(JSON.parse(result),expected,host+' '+name+' '+text.join(' '))
+        for (const host of hosts) {
+            const result = invoke(host,name,raw)
+            assert.deepEqual(JSON.parse(result),expected,host[0]+' '+name+' '+text.join(' '))
         }
     }
     for (const [args,fail] of reject) {
-        for (const [,exe,flags,ext] of hosts) run(exe,[...flags,file(name+'.'+ext),...args.map(String)],{fail})
+        for (const host of hosts) invoke(host,name,args,fail)
     }
     console.log('通过  刻印',name,tests.length,'组有效输入，',reject.length,'组拒绝')
     return {meta,decide}

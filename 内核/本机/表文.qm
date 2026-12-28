@@ -82,14 +82,15 @@
     令 p=取(x+80)+(l-1)*16
     返回 核名(取(p),取(p+8),s)
 }
-函数 属值(x,key) {
+函数 属值或(x,key,missing) {
     令 p=取(x+88); 令 end=p+取(x+64)*32
     当 p<end {
         若 核名(取(p),取(p+8),key) { 返回 展文(取(p+16),取(p+24),0) }
         p=p+32
     }
-    返回 0
+    返回 missing
 }
+函数 属值(x,key) { 返回 属值或(x,key,0) }
 函数 名尾(p,end) {
     若 p>=end 或 十进(字节(p)) 或 字节(p)==45 或 字节(p)==46 { 返回 p }
     当 p<end {
@@ -210,7 +211,9 @@
                 若 l==2 且 标签(x,"Relationship") {
                     令 tag=属值(x,"Id")
                     若 tag 且 文同(id,tag) {
-                        若 part 或 属值(x,"TargetMode") { 返回 0 }
+                        # OPC 仅在省略 TargetMode 时默认 Internal。空值、解码错误和其他模式都拒绝。
+                        令 mode=属值或(x,"TargetMode",文("Internal"))
+                        若 part 或 非 文串同(mode,"Internal") { 返回 0 }
                         令 kind=属值(x,"Type")
                         若 非 kind 或 长(kind)<10 或 非 同串(数据(kind)+长(kind)-10,"/worksheet",10) { 返回 0 }
                         令 target=属值(x,"Target")

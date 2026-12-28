@@ -47,7 +47,13 @@ public final class Match {
     public static void main(String[] args) throws Throwable {
         try (var lifetime = Arena.ofConfined()) {
             if (args.length == 0) throw new IllegalArgumentException("请给出表的 DLL 路径和刻度值");
-            var table = new Table(Path.of(args[0]).toRealPath(), lifetime);
+            String file = args[0];
+            if ("--dll-stdin".equals(file)) {
+                // Windows 启动器按本地代码页处理参数时，可通过 UTF-8 标准输入传送完整路径。
+                file = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
+                if (file == null || file.isBlank()) throw new IllegalArgumentException("缺少表的 DLL 路径");
+            }
+            var table = new Table(Path.of(file).toRealPath(), lifetime);
             var cells = new ArrayList<Long>();
             for (int i = 1; i < args.length; i++) {
                 if (!args[i].matches("-?[0-9]+")) throw new IllegalArgumentException("需要十进制整数");
