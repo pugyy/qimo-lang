@@ -4,9 +4,21 @@
 
 契 means an agreement. 墨 means ink. In Qimo, you can write the agreement next to the implementation. A failed requirement points to the input the function could not accept. A failed guarantee points to the promise the result broke.
 
-## What makes it different
+**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227) · [简体中文](README.md)
 
-Qimo treats business constraints as executable facts. The language keeps contracts, units, explainable rule changes and capability boundaries in the program itself.
+## Video tutorials
+
+| Episode | English · YouTube | 中文 · Bilibili | Follow along |
+|---|---|---|---|
+| 01　Why I built a programming language in Chinese in the age of AI | [Watch 01](https://youtu.be/ZnYSZ-rlzIw) | [看第一期](https://www.bilibili.com/video/BV1K92GzmEp2/) | [Trace a loan policy change](示例/小书房) |
+| 02　Write your first program in Chinese | [Watch 02](https://youtu.be/HF-Ae4Egnog) | [看第二期](https://www.bilibili.com/video/BV1BF1ZztEfW/) | [Open the lab](https://pugyy.github.io/qimo-lang/#borrow) · [Code and test](docs/借书.qm) |
+| 03　Build a desktop library app with Qimo and SQLite | [Watch 03](https://youtu.be/S1RuSlLLiH0) | [看第三期](https://www.bilibili.com/video/BV1Ff1ozFEGA/) | [JieMo source](示例/借墨) · [Build commands](docs/应用开发.md#窗口与持久化) |
+
+Start with episode 2 to code in your browser. In the Chinese interface, click `运行` to run or `测试` to test. Episode 3 uses the Windows x64 kit. The [sample app](示例/借墨/使用说明.txt) uses a Chinese interface and saves its database in a different folder than the version shown in the video.
+
+## What Qimo checks
+
+A shelf holds ten books. Trying to borrow eleven violates a precondition. Borrowing three and ending up with thirteen on the shelf violates a postcondition. Qimo points to the condition that failed.
 
 | Feature | Project behavior |
 |---|---|
@@ -17,9 +29,6 @@ Qimo treats business constraints as executable facts. The language keeps contrac
 | Tight defaults | Ordinary programs have no host file, network, window or process capability. Sandboxed file exchange uses memory copies and an explicit return list. |
 
 These choices target inventory, billing, lending, approval and data-cleaning systems where rules matter as much as control flow. Lists, maps, generics, tasks, SQLite, HTTP, compression, encryption, LSP and DAP are included for complete projects.
-
-
-**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227) · [简体中文](README.md)
 
 ## A small library
 
@@ -50,6 +59,8 @@ The [sample project](示例/小书房) changes the loan period for teachers borr
 
 ## Run it locally
 
+The [release page](https://github.com/pugyy/qimo-lang/releases/latest) includes Linux x64 and macOS ARM64 tools for terminal programs, a WASI compiler and a [VS Code extension](编辑器/VSCode). See [platform restrictions](docs/验证.md#已知边界) for details.
+
 Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip) or the [compact kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip). Verify the [checksums](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt) and extract into a fresh directory. Both kits include the same native compiler, development CLI and desktop editor. Run these commands in PowerShell from the directory containing `qimo.exe`.
 
 ~~~powershell
@@ -68,19 +79,18 @@ The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2B
 
 ## How the tools are built
 
-The compiler, development CLI, desktop editor and runtime sources are written in Qimo. The Windows backend emits x64 PE files directly and uses Windows system components. The browser UI and host bindings use JavaScript. Application builds and bootstrapping do not require Go, .NET, Python or a C toolchain.
+The compiler, development CLI, desktop editor and runtime sources are written in Qimo. The Windows backend emits x64 PE files directly and uses Windows system components. The browser UI and host bindings use JavaScript. With the Windows kit, you can build applications and bootstrap the compiler without installing Go, .NET, Python or a C toolchain. The Linux and macOS command-line tools include a host written in Go.
 
 From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and compare consecutive generations of the compiler and tools. Rebuilding from a source archive starts with a trusted `qimo.exe` seed. See the [build instructions](BUILDING.md) and [verification notes](docs/验证.md) in Chinese.
 
 **Already have V1.0.0?** This build uses the unique tag `v1.0.0+build.20261227` and leaves the historical `v1.0.0` tag unchanged. Extract it into a new directory and compare `.\qimo.exe 版本 --json` with the [verification record](docs/验证.md). The [earlier source](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898) remains available in Git history.
-
-## License
-
-© 2026 DXK ([pugyy](https://github.com/pugyy)). All rights reserved. Qimo is source-available under a [custom license](LICENSE). Personal non-commercial learning, teaching, research and evaluation are permitted under its terms. Read the [participation guidelines](CONTRIBUTING.md) and [third-party notices](NOTICE.md) before contributing or redistributing any material.
-
 
 ## Working on a project
 
 Try the [algorithm examples](示例/算法) or the [binary search library](扩展/有序查找.qm). The editor service searches symbols across open documents and supports code folding. For a reproducible build, run `qimo 核包 project --json` to compare imported packages with the project lock. Missing or obsolete entries fail verification.
 
 The [validation record](docs/验证.md) separates this build from earlier releases using the same version number. The [audit review](docs/审计复核.md) records fixed findings and remaining boundaries. Security reports belong in [SECURITY.md](SECURITY.md), and the release gates are documented in [docs/发布.md](docs/发布.md). The [build guide](BUILDING.md) covers native bootstrap, Windows and WASI output comparisons, and the 1,000-module incremental build check.
+
+## License
+
+© 2026 DXK ([pugyy](https://github.com/pugyy)). All rights reserved. Qimo is source-available under a [custom license](LICENSE). Personal non-commercial learning, teaching, research and evaluation are permitted under its terms. Read the [participation guidelines](CONTRIBUTING.md) and [third-party notices](NOTICE.md) before contributing or redistributing any material.

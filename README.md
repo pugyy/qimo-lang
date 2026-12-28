@@ -8,9 +8,21 @@
 
 契墨把这种写法带进了日常编程。你可以用它处理表格、编写命令行工具，也可以做带窗口和数据库的桌面应用。当程序涉及多条规则时，还能反过来问它「哪些条件会得到这个结果」「改动会影响谁」。
 
-## 它解决的具体问题
+**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
 
-契墨的重点是把业务约束变成可运行的程序事实。它与以界面拖拽和过程式控件为中心的中文工具不同，也不要求团队把规则另放在注释、测试和数据库脚本里。
+## 视频教程
+
+| 主题 | 中文 · B 站 | English · YouTube | 动手试试 |
+|---|---|---|---|
+| 01　AI 都能写代码了，我却做了一门中文编程语言 | [看第一期](https://www.bilibili.com/video/BV1K92GzmEp2/) | [Watch 01](https://youtu.be/ZnYSZ-rlzIw) | [查看借期变更示例](示例/小书房) |
+| 02　从第一行中文代码写到借书函数 | [看第二期](https://www.bilibili.com/video/BV1BF1ZztEfW/) | [Watch 02](https://youtu.be/HF-Ae4Egnog) | [在浏览器里改代码](https://pugyy.github.io/qimo-lang/#borrow) · [带测试的源码](docs/借书.qm) |
+| 03　用 Windows 窗口和 SQLite 做一个借阅程序 | [看第三期](https://www.bilibili.com/video/BV1Ff1ozFEGA/) | [Watch 03](https://youtu.be/S1RuSlLLiH0) | [借墨源码](示例/借墨) · [测试与构建](docs/应用开发.md#窗口与持久化) |
+
+想直接写代码，可以从第二期开始，无需安装。第三期需要 Windows x64 开发包。仓库版「借墨」的界面和数据目录与视频略有不同，详见[使用说明](示例/借墨/使用说明.txt)。
+
+## 契墨能检查什么
+
+以借书为例，库里只有 10 册，借 11 册应该在计算前被拒绝。借 3 册却算出还剩 13 册，错在计算结果。契墨用 `要求` 和 `保证` 分别检查这两件事。
 
 | 特点 | 在项目里的落点 |
 |---|---|
@@ -20,10 +32,7 @@
 | 一份代码多目标 | 同一份源码可编译为 Windows 原生、Linux x64、macOS ARM64 和 WASI 终端程序，回归按标准流和失败结果逐入口比较。 |
 | 默认收紧边界 | 普通运行没有文件、网络、窗口或进程权限，文件区沙箱使用内存副本和取回清单，桌面能力需要显式授权。 |
 
-这使它适合库存、计费、借阅、审批和数据清洗等规则密集型应用。它仍然提供列表、字典、泛型、任务、SQLite、HTTP、压缩、加密、LSP 和 DAP，代码可以从业务模型继续长成完整工程。
-
-
-**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
+库存、计费、审批和数据清洗都可以用这套写法。需要把规则做成应用时，可以用 SQLite 保存记录，用 HTTP 提供服务，用 LSP 和 DAP 接入编辑器和调试器。
 
 ## 借出之后，还剩几册？
 
@@ -78,6 +87,8 @@
 **[在网页上看一次规则改动 ↗](https://pugyy.github.io/qimo-lang/#freight)**　点「调高门槛 1 元」，再到「对照」生成变更单。你会看到一笔记录的运费变了，另一笔运费没变，解释却变了。[查看操作步骤](docs/中文开发.md)
 
 ## 在自己的电脑上写
+
+[发行页](https://github.com/pugyy/qimo-lang/releases/latest)还提供 Linux x64 和 macOS ARM64 随行版、WASI 编译器及 [VS Code 扩展](编辑器/VSCode)。随行版适合终端程序，支持范围见[已知边界](docs/验证.md#已知边界)。
 
 | 入口 | 适合做什么 |
 |---|---|
@@ -136,7 +147,7 @@
 
 ## 契墨怎样编译自己？
 
-从词法、类型检查到 x64 机器码和 PE 文件生成，源码都在 [内核](内核)。Windows 版直接生成本机程序，不需要安装 Go、.NET、Python、C 编译器或汇编器。窗口、网络、数据库等功能调用 Windows 系统组件。网页端由契墨生成 WebAssembly，JavaScript 负责浏览器交互。
+从词法、类型检查到 x64 机器码和 PE 文件生成，源码都在 [内核](内核)。Windows 版直接生成本机程序，不需要安装 Go、.NET、Python、C 编译器或汇编器。窗口、网络、数据库等功能调用 Windows 系统组件。网页端由契墨生成 WebAssembly，JavaScript 负责浏览器交互。Linux 和 macOS 随行版使用 Go 编写的宿主运行终端程序。
 
 在完整包里运行 `.\qimo.exe 自举 重建`，可以用随包工具从源码连续重建，核对两代编译器、运行库、开发命令和工作台。第一次构建需要可信的契墨种子。[自举步骤](BUILDING.md) · [实现与边界](docs/自主内核.md) · [实测记录](docs/验证.md)
 
