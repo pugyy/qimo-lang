@@ -746,6 +746,12 @@ func command(argv []string) error {
 	if cmd == "帮助" {
 		return run(ctx, rt, compiled, append([]string{"随行帮助"}, argv[1:]...), bytes.NewReader(nil), os.Stdout, os.Stderr, 1<<20)
 	}
+	if cmd == "新建" {
+		return frontEnd.newProject(argv)
+	}
+	if cmd == "制包" || cmd == "装包" || cmd == "列包" {
+		return frontEnd.localPackage(argv)
+	}
 	if cmd == "语言服务" {
 		if len(argv) > 2 || len(argv) == 2 && argv[1] != "--en" {
 			return fmt.Errorf("用法 qimo 语言服务 [--en] [E001]")

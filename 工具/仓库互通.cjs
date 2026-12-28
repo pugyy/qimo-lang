@@ -75,9 +75,53 @@ function rejectRollback(reader, old, current) {
     }
 }
 
+// 两个实现接力使用同一项目，核对落盘字节以及拒绝覆盖时的旧文件。
+function localExchange() {
+    const read=(dir,file)=>fs.readFileSync(path.join(dir,file))
+    const sides=[native,portable].map((tool,i)=>{
+        const dir=tmp('宿主'+i)
+        fs.mkdirSync(dir)
+        for(const kind of ['规则','判表','命令行','窗口','原生窗口']) {
+            const project=path.join(dir,kind+' 𠮷')
+            run(tool,['新建',project,kind])
+            run(tool,['新建',project,'判表'],/E002/)
+        }
+        const pack=path.join(dir,'联调.qmp')
+        const src=path.join(dir,'联调.qm')
+        fs.writeFileSync(src,'函数 叁（） → 整数 { 返回 3 }\n')
+        run(tool,['制包',src,'1.0.0',pack])
+        run(tool,['制包',src,'2.0.0',pack],/E401|E002/)
+        return {tool,dir,pack}
+    })
+    function equalTree(sub) {
+        const [a,b]=sides.map(s=>path.join(s.dir,sub))
+        const files=fs.readdirSync(a).sort()
+        assert.deepEqual(files,fs.readdirSync(b).sort())
+        for(const f of files) {
+            if(fs.statSync(path.join(a,f)).isDirectory())equalTree(path.join(sub,f))
+            else assert.deepEqual(read(a,f),read(b,f),sub+'/'+f)
+        }
+    }
+    equalTree('')
+    for(const [i,{tool,dir}] of sides.entries()) {
+        const peer=sides[1-i]
+        const proj=path.join(dir,'命令行 𠮷')
+        run(tool,['装包',proj,peer.pack])
+        run(peer.tool,['装包',proj,peer.pack],/E401|E002/)
+        assert.match(run(peer.tool,['列包',proj]),/联调\.qm +1\.0\.0 +[a-f0-9]{64}/)
+        fs.writeFileSync(path.join(proj,'主程序.qm'),'引入 “@联调” 为 库\n输出（库.叁（））\n')
+        run(peer.tool,['锁定',proj])
+        run(tool,['核包',proj])
+        assert.equal(run(tool,['运行',proj]),'3')
+    }
+    equalTree('命令行 𠮷')
+    console.log('通过  五种项目写法和单包字节相同，双向安装、列包、锁定、核包和拒绝覆盖')
+}
+
 try {
     assert.equal(JSON.parse(run(native,['版本','--json'])).schema, 'qimo/version/1')
     assert.equal(JSON.parse(run(portable,['版本','--json'])).schema, 'qimo/portable/1')
+    localExchange()
     run(native, ['密钥',tmp('甲')])
     run(portable, ['密钥',tmp('乙')])
     run(native, ['密钥',tmp('丙')])

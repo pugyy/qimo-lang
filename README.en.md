@@ -75,6 +75,25 @@ Before switching over, [compare the table with decisions from an existing system
 
 The [release page](https://github.com/pugyy/qimo-lang/releases/latest) includes portable tools for Windows x64, Linux x64, Linux ARM64 and macOS ARM64, a WASI compiler and a [VS Code extension](编辑器/VSCode). See [platform restrictions](docs/验证.md#已知边界) for details.
 
+### Start on Linux or macOS
+
+Choose the portable tool for [Linux x64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Linux-x64), [Linux ARM64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Linux-arm64) or [macOS ARM64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-macOS-arm64). Check its digest against [Qimo-SHA256.txt](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-SHA256.txt), save it as `qimo` in a new directory and open a terminal there. The templates are built in.
+
+~~~sh
+chmod u+x ./qimo
+./qimo 自检
+./qimo 新建 Library 规则
+./qimo 测试 Library
+./qimo 运行 Library
+./qimo 变更 Library/原案.qm Library 借期 --明细 Library/借阅.csv --严约 Library/借期.qmc --限改 Library/只改教师.qmc --报告 changes.html
+./qimo 构建 Library ./library-cli
+./library-cli
+~~~
+
+The last two commands build and run a standalone terminal program for the current platform. The output should show seven books left and a 60-day loan. Open `changes.html` to confirm that the new policy affects only record J002.
+
+### Start on Windows
+
 Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-x64.zip) or the [compact kit](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Standalone-Windows-x64.zip). Verify the [checksums](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-SHA256.txt) and extract into a fresh directory. Both kits include the same native compiler, development CLI and desktop editor. Run these commands in PowerShell from the directory containing `qimo.exe`.
 
 ~~~powershell

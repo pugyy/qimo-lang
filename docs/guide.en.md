@@ -8,6 +8,8 @@ For the exact rules behind these examples, see the [English language specificati
 
 To find the Chinese name for an operation, search the [standard library](reference.en.md) or [extension packages](extensions.en.md). The [command reference](commands.en.md) shows which commands also run on Linux and macOS. Try `qimo 说明 分摊 --en` for a translation of one built-in, `qimo 帮助 变更 --en` for the change report command, or `qimo 语言服务 --en` for editor support.
 
+For a single portable binary, start with the [Linux and macOS walkthrough](../README.en.md#start-on-linux-or-macos). All four portable hosts support the same project templates, including `规则`, and can create, install and list single-file packages. On Windows, use the native kit to build a window or debug a program.
+
 Use the [full Windows kit](../README.en.md#run-it-locally), or a matching checkout and a verified native `qimo.exe`. Run PowerShell from the directory containing `qimo.exe`, `docs` and `示例` (examples). Keep the same shell open. The first command should report `version` **1.0.0**, `build` **20261228** and `target` **windows-x64**. Compare `toolSHA256` with the [verification record](验证.md).
 
 ~~~powershell
@@ -253,7 +255,7 @@ Replace the generated starter in `ClampApp/主程序.qm` with the following thre
 .\qimo.exe 运行 "$out/ClampApp"
 ~~~
 
-The output is `50`. `锁定` writes `契墨.lock` for the packages actually imported. `核包` checks the local dependency contents against it. Review changes before refreshing the lock. A digest match alone does not identify the publisher. See [projects and dependencies](原生与工程.md) for package indexes and reproducible installs.
+The output is `50`. Use `qimo 列包` with the project directory to inspect installed versions and source digests. These steps also work with the portable CLI when the package source is available. `锁定` writes `契墨.lock` for the packages actually imported. `核包` checks the local dependency contents against it. Review changes before refreshing the lock. A digest match alone does not identify the publisher. See [projects and dependencies](原生与工程.md) for package indexes and reproducible installs.
 
 ## Edit and debug in VS Code
 

@@ -428,7 +428,7 @@
         若 名 == “帮助” { 返回 "List the portable commands or show arguments for one command. Use --en for English descriptions." }
     }
     若 名 == “自检” { 返回 "Check the toolchain with working programs and an intentional contract failure." }
-    若 名 == “新建” { 返回 "Create a project in a new directory. Choose 规则 for a policy with an earlier version, independent expectations and sample records." }
+    若 名 == “新建” { 返回 "Create a project in a new directory. Choose 规则 for a policy with an earlier version, independent expectations and sample records. Use the native Windows kit to build the 窗口 template." }
     若 名 == “运行” { 返回 "Build and run the entry point. Use a single hyphen for source on standard input." }
     若 名 == “检查” { 返回 "Check the source without running the project. Add --en --json for machine-readable English diagnostics." }
     若 名 == “测试” { 返回 "Run test blocks, exhaustive checks and property tests." }

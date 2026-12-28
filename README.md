@@ -104,6 +104,7 @@
 | [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) | 16 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
 | [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
 | [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
+| 随行版 · [Linux x64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Linux-x64) · [Linux ARM64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Linux-arm64) · [macOS ARM64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-macOS-arm64) · [Windows x64](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-Portable-x64.exe) | 单文件工具。可从空目录创建项目、核对规则、管理依赖和编译终端程序。 |
 
 核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-SHA256.txt)，解压到一个新目录。双击 `契墨工作台.exe`，或在 `qimo.exe` 所在目录打开 PowerShell。两个 Windows 包都可以执行下面的命令。
 
@@ -124,6 +125,23 @@
 在架 7册
 教师借普通书 60天 教学备课
 ~~~
+
+### 在 Linux 或 macOS 从空目录开始
+
+将已核对摘要的随行文件命名为 `qimo`，放在可写的新目录中。项目模板随工具提供，无需下载源码仓库。进入该目录后执行以下命令。
+
+~~~sh
+chmod u+x ./qimo
+./qimo 自检
+./qimo 新建 书房 规则
+./qimo 测试 书房
+./qimo 运行 书房
+./qimo 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --限改 书房/只改教师.qmc --报告 借期.html
+./qimo 构建 书房 ./library-cli
+./library-cli
+~~~
+
+在对应架构的 Linux 或 macOS 上，最后两行生成并启动独立终端程序。应看到上面的两行结果。打开 `借期.html`，确认只改变了 J002。`新建` 还支持 `命令行`、`判表` 和 `窗口`。窗口项目可以先在随行版检查，再用 Windows x64 原生版构建。参见[单文件库的安装与锁定](docs/原生与工程.md#安装和锁定单文件库)。
 
 ### 把同一张表交给已有应用
 

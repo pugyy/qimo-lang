@@ -93,12 +93,17 @@ function bilingual() {
     assert.equal(invoke('运行',echo,['--','--help','--en','--json']),'--help/--en/--json\n')
     const source=sample('docs/commands.en.md')
     const menu=readJSON('帮助','--en'),cn=readJSON('说明','命令')
-    assert.equal(menu.length,embedded?48:80)
+    assert.equal(menu.length,embedded?52:80)
     assert.equal(cn.length,menu.length)
     assert.deepEqual(menu,readJSON('说明','命令','--en'))
     assert.deepEqual(menu,readJSON('--en','--help'))
     assert.deepEqual(readJSON('说明','包','--en'),menu.filter(t=>t.category==='Packages and signed registries'))
     assert.equal(new Set(menu.map(t=>t.category)).size,7)
+    for(const list of [menu,cn]) {
+        const sections=list.filter((item,i)=>!i||list[i-1].category!==item.category)
+        assert.equal(sections.length,7,'同一类别不应在帮助中拆分成两组')
+        for(const name of ['新建','制包','装包','列包'])assert.ok(list.some(t=>t.name===name),name)
+    }
     for(const [i,item] of menu.entries()) {
         const orig=cn[i]
         assert.deepEqual({...item,category:orig.category,description:orig.description},orig)
@@ -114,7 +119,7 @@ function bilingual() {
     assert.match(invoke('帮助','变更',['--en']),/--限改/)
     if(!embedded) {
         const travel=readJSON('帮助','--随行','--en')
-        assert.equal(travel.length,48)
+        assert.equal(travel.length,52)
         assert.ok(travel.every(t=>source.includes(t.description)))
         assert.deepEqual(readJSON('帮助','构建','--随行','--en'),travel.find(t=>t.name==='构建'))
     }
@@ -128,12 +133,57 @@ function bilingual() {
     console.log('通过  英文词目',en.items.length,'命令',menu.length,'分组、签名、权限、别名和拒绝例')
 }
 
+// 直接消费英文手册的单包示例，核对四种模板及首次安装流程。
+function starters(guide) {
+    const app=path.join(tmp,'Clamp App 𠮷')
+    const policy=path.join(tmp,'借阅 𠮷')
+    const manifest=file=>JSON.parse(fs.readFileSync(path.join(file,'契墨.json'),'utf8'))
+    for(const [file,options] of [[app,[]],[policy,['规则']],[path.join(tmp,'问候'),['窗口']],[path.join(tmp,'反馈'),['判表']]]) {
+        invoke('新建',file,options)
+        assert.deepEqual(manifest(file),{名称:path.basename(file),入口:'主程序.qm'})
+        invoke('检查',file)
+        if(options[0]!=='窗口')assert.match(invoke('测试',file),/通过/)
+    }
+    for(const name of ['主程序.qm','原案.qm','借期.qm','借期.qmc','只改教师.qmc','借阅.csv']) {
+        assert.equal(normalized(fs.readFileSync(path.join(policy,name),'utf8')),sample('示例/小书房/'+name),name)
+    }
+    const output=invoke('运行',policy)
+    assert.equal(output,invoke('运行','示例/小书房'))
+    const here=f=>path.join(policy,f)
+    const review=path.join(tmp,'changes.html')
+    invoke('变更',here('原案.qm'),[policy,'借期','--明细',here('借阅.csv'),'--严约',here('借期.qmc'),
+        '--限改',here('只改教师.qmc'),'--报告',review])
+    assert.match(fs.readFileSync(review,'utf8'),/J002/)
+    // Linux 和 macOS 的新用户只下载一个随行文件即可从模板构建本机终端程序。
+    if(process.platform==='linux'||process.platform==='darwin') {
+        const program=path.join(tmp,'library-cli')
+        invoke('构建',policy,[program])
+        const r=spawnSync(program,[],{cwd:tmp,encoding:'utf8',timeout:30000,maxBuffer:1<<20})
+        if(r.error)throw r.error
+        assert.equal(r.signal,null)
+        assert.equal(r.status,0,r.stderr)
+        assert.equal(r.stderr,'')
+        assert.equal(normalized(r.stdout),output)
+    }
+    const pack=path.join(tmp,'取整.qmp')
+    invoke('制包','扩展/取整.qm',['1.0.0',pack])
+    invoke('装包',app,[pack])
+    assert.match(invoke('列包',app),/取整\.qm +1\.0\.0 +[a-f0-9]{64}/)
+    assert.equal(guide.length,3)
+    fs.writeFileSync(path.join(app,'主程序.qm'),guide[2])
+    invoke('锁定',app)
+    invoke('核包',app)
+    assert.equal(invoke('运行',app),'50\n')
+    console.log('通过  命令行、判表、规则和窗口四种模板，英文手册制包、装包、列包、锁定、核包及实际运行')
+}
+
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qimo-doc-'))
 try {
     bilingual()
     const zh=blocks('README.md','text')
     const en=blocks('README.en.md','qm')
     const guide=blocks('docs/guide.en.md','qm')
+    starters(guide)
     assert.equal(zh[0],en[0])
     assert.equal(zh[0],guide[0])
     assert.ok(zh[1].endsWith(guide[1]))
