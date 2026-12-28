@@ -176,39 +176,6 @@ jobs:
           node --no-warnings 工具/参照验收.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --report "$env:RUNNER_TEMP/native/reference.json"
           if ($LASTEXITCODE -ne 0) {throw '契约参照执行失败'}
           node 工具/契约差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --report "$env:RUNNER_TEMP/native/contracts.json"
-      - name: 按提交校验远程索引、签名与包测试
-        if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # 源码独立推进时，使用与当前 packages 全树相同的最近一次发布地址。
-          $revision = git log -1 --format=%H HEAD -- packages
-          if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[0-9a-f]{40}$') {throw '找不到签名目录的来源提交'}
-          $published = git rev-parse --verify "$($revision):packages"
-          $current = git rev-parse --verify HEAD:packages
-          if ($LASTEXITCODE -ne 0 -or !$published -or $published -cne $current) {throw '发布目录与当前源码不一致'}
-          $target = "https://raw.githubusercontent.com/pugyy/qimo-lang/$revision/packages"
-          Write-Host "registry $revision tree $published"
-          $tool = Join-Path $env:RUNNER_TEMP 'native/qimo.exe'
-          $pin = (Get-FileHash -LiteralPath packages/index.json).Hash.ToLowerInvariant()
-          $delays = @(15,45,120)
-          for ($i = 0; $i -le $delays.Count; $i++) {
-            $log = & $tool 验库 $target --公钥 packages/qimo.qpub --索引摘要 $pin 2>&1
-            $rc = $LASTEXITCODE
-            $log | Write-Host
-            if ($rc -eq 0) {exit 0}
-            if ($i -eq $delays.Count) {break}
-            $message = $log -join ' '
-            $wait = $delays[$i]
-            if ($message -match 'HTTP (?:502|503|504) Retry-After ([0-9]+)') {
-              $seconds = [long]$Matches[1]
-              if ($seconds -gt 180) {break}
-              $wait = [Math]::Max($wait,[int]$seconds)
-            } elseif ($message -notmatch '读取重试已尽') {break}
-            Write-Host "临时传输故障，等待 $wait 秒后重试同一提交"
-            Start-Sleep -Seconds $wait
-          }
-          throw '固定提交的 HTTPS 包索引、签名或测试失败'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qimo-native-windows-x64
@@ -360,7 +327,7 @@ jobs:
       - run: node 工具/端自举.cjs ${{ matrix.target }} out/core
 
   interoperability:
-    name: 原生与随行密钥交接、复装和证明互验
+    name: 签名仓库、跨宿主交接、复装和证明互验
     needs: [native, portable]
     runs-on: windows-2025
     timeout-minutes: 20
@@ -368,6 +335,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.14.1
@@ -384,6 +352,50 @@ jobs:
           $travel = 'artifacts/qimo-portable-windows-amd64/qimo.exe'
           node 工具/仓库互通.cjs $native $travel
           node 工具/证明验收.cjs $native $travel
+      - name: 按提交校验远程索引、签名与包测试
+        if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          # 源码独立推进时，使用与当前 packages 全树相同的最近一次发布地址。
+          $revision = git log -1 --format=%H HEAD -- packages
+          if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[0-9a-f]{40}$') {throw '找不到签名目录的来源提交'}
+          $published = git rev-parse --verify "$($revision):packages"
+          $current = git rev-parse --verify HEAD:packages
+          if ($LASTEXITCODE -ne 0 -or !$published -or $published -cne $current) {throw '发布目录与当前源码不一致'}
+          $target = "https://raw.githubusercontent.com/pugyy/qimo-lang/$revision/packages"
+          Write-Host "registry $revision tree $published"
+          $tool = (Resolve-Path -LiteralPath 'artifacts/qimo-native-windows-x64/qimo.exe').Path
+          $pin = (Get-FileHash -LiteralPath packages/index.json).Hash.ToLowerInvariant()
+          # 只对固定仓库的明确传输故障重试。签名、摘要、修订和测试失败都直接终止。
+          $base = [regex]::Escape($target)
+          function Get-QimoRegistryDelay([string]$line, [int]$fallback) {
+            if ($line -cnotmatch "^契墨\s+$base/(?:index\.json|index\.qsig|[0-9a-f]{64}\.qmp)\s+(.+) \[E401\]$") {return -1}
+            $why = $Matches[1]
+            if ($why -cmatch '^HTTP (?:502|503|504) Retry-After ([0-9]{1,10})$') {
+              $seconds = [long]$Matches[1]
+              if ($seconds -gt 180) {return -1}
+              return [Math]::Max($fallback,[int]$seconds)
+            }
+            # WinHTTP 未能给出秒数时采用本轮最大退避，不立即重新发送。
+            if ($why -cmatch '^HTTP (?:502|503|504) Retry-After 未指定秒数$') {return 180}
+            if ($why -cmatch '^(?:HTTP (?:502|503|504)|.+ WinHTTP (?:12002|12030|12032)) 读取重试已尽$') {return $fallback}
+            return -1
+          }
+          $delays = @(15,45,120)
+          for ($i = 0; $i -le $delays.Count; $i++) {
+            $log = @(& $tool 验库 $target --公钥 packages/qimo.qpub --索引摘要 $pin 2>&1)
+            $rc = $LASTEXITCODE
+            $log | Write-Host
+            if ($rc -eq 0) {exit 0}
+            if ($i -eq $delays.Count -or !$log.Count) {break}
+            $wait = Get-QimoRegistryDelay ([string]$log[-1]) $delays[$i]
+            if ($wait -lt 0) {break}
+            Write-Host "临时传输故障，等待 $wait 秒后重试同一提交"
+            Start-Sleep -Seconds $wait
+          }
+          throw '固定提交的 HTTPS 包索引、签名或测试失败'
 
   consensus:
     name: 逐入口比较五份 WebAssembly、ELF、Mach-O 与反例
