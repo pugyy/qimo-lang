@@ -70,7 +70,7 @@ func (c compiler) review(req interfaceRequest) (response, error) {
 
 // Run terminal cases in a separate instance of this executable. Only in-memory
 // sources and arguments are passed. The parent retains the ability to commit
-// the snapshot after Linux isolation has locked the child out of the FS.
+// the snapshot after the worker has entered its execution policy.
 func (c compiler) capture(req sampleRequest) ([]capture, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -125,14 +125,17 @@ func (c compiler) sampleWorker() error {
 	if err != nil {
 		return fmt.Errorf("运行模块错误 [E403]")
 	}
-	if err = isolate(); err != nil {
-		return fmt.Errorf("隔离失败 [E305] %w", err)
-	}
 	mod, err := c.rt.CompileModule(c.ctx, wasm)
 	if err != nil {
 		return err
 	}
 	defer mod.Close(c.ctx)
+	if err = verify(mod); err != nil {
+		return err
+	}
+	if err = isolate(); err != nil {
+		return fmt.Errorf("隔离失败 [E305] %w", err)
+	}
 	once := func() ([]capture, error) {
 		left := 2 << 20
 		var records []capture

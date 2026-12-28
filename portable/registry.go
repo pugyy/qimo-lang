@@ -23,6 +23,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // The CLI transports files, verifies the externally supplied trust anchor and
@@ -561,13 +564,21 @@ func (c compiler) testRepo(r *repository) error {
 func (c compiler) packageTest(wasm []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
-	mod, err := c.rt.CompileModule(ctx, wasm)
+	// Verification can cover 512 packages. Keep one test in memory at a
+	// time, with no machine code generation after process lockdown. The
+	// already compiled, embedded front end stays in its own runtime.
+	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(4096).WithCloseOnContextDone(true))
+	defer rt.Close(ctx)
+	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
+		return err
+	}
+	mod, err := rt.CompileModule(ctx, wasm)
 	if err != nil {
 		return err
 	}
 	defer mod.Close(ctx)
 	var diagnostic bytes.Buffer
-	err = run(ctx, c.rt, mod, nil, bytes.NewReader(nil), io.Discard, &diagnostic, 2<<20)
+	err = run(ctx, rt, mod, nil, bytes.NewReader(nil), io.Discard, &diagnostic, 2<<20)
 	if err != nil {
 		return fmt.Errorf("%s %w", strings.TrimSpace(diagnostic.String()), err)
 	}
