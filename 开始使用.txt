@@ -37,11 +37,12 @@
   在完整包内执行 .\qimo.exe 自举 重建 可以从源码重建工具，详见 BUILDING.md。
   精简包如需自举，请另取同一提交的完整内核源码。
 
-  旧版也显示 1.0.0。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
-  3657bed4fcefc488cb0eb59cd7160ec71e3ea40714e7dfeddead36b16a5f3062
+  本页对应构建 20261227。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
+  a4d01c2431fb49ef2e19b2a6aac5efc706371b5a395f9add16688a2f3229f86f
 
+  视频教程    https://github.com/pugyy/qimo-lang#视频教程
   在线练习    https://pugyy.github.io/qimo-lang/#borrow
-  发布页      https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0
+  发布页      https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227
 
 请先阅读 LICENSE 和 NOTICE.md。个人非商业学习、教学、研究和评估请遵守协议。
 参与开发、修改、再分发及商业用途须事先取得书面许可。
