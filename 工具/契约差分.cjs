@@ -50,6 +50,12 @@ function binary(a,op,b) {
         m=>ops[op](a.run(m),b.run(m)))
 }
 
+// 管道优先级低于“且”和“或”。左边整体是反转的实参，不能单独拿左项做证据。
+const helper='函数 反转（值：布尔） → 布尔 { 返回 非 值 }\n'
+function pipeline(left,op,right,symbol) {
+    const input=binary(left,op,right)
+    return node('('+left.text+' '+op+' '+right.text+' '+symbol+' 反转（）)',m=>!input.run(m))
+}
 function sample(seed,id) {
     let state=((seed^Math.imul(0x9e3779b1,id+1))>>>0) || 0x6d2b79f5
     function next(n) {
@@ -85,11 +91,14 @@ function sample(seed,id) {
         const guards=names.map((x,n)=>binary(binary(variable(x),'>=',literal(starts[n])),
             '且',binary(variable(x),'<=',literal(starts[n]+6n))))
         let pre=guards.reduce((a,b)=>binary(a,'且',b))
-        const extra=predicate(2), branch=predicate(2)
-        if (next(3)) pre=binary(pre,'且',extra)
+        let extra=predicate(2), branch=predicate(2)
+        const pipe=id%13
+        if (pipe===0) extra=pipeline(binary(variable('甲'),'>',literal(0n)),'且',node('真',()=>true),'|>')
+        if (pipe===1) branch=pipeline(branch,'且',node('真',()=>true),'▷')
+        if (next(3) || pipe===0) pre=binary(pre,'且',extra)
         const sum=binary(variable('甲'),pick(['+','-']),variable('乙'))
         const ret=pick([expr(2),variable('甲'),sum,variable('乙')])
-        const alt=next(3)?undefined:pick([variable('丙'),expr(2)])
+        const alt=next(3) && pipe!==1?undefined:pick([variable('丙'),expr(2)])
         const res=variable('结果')
         let post=predicate(2,true)
         switch (next(9)) {
@@ -105,6 +114,8 @@ function sample(seed,id) {
         }
         case 6: post=binary(branch,'且',post); break
         }
+        if (pipe===2) post=pipeline(binary(res,'==',res),'或',node('假',()=>false),'▷')
+        if (pipe===3) post=pipeline(post,pick(['且','或']),predicate(1,true),'|>')
         const [x,y,z]=starts
         const model={returns:0,failed:0,overflow:0}
         let witness
@@ -134,7 +145,7 @@ function sample(seed,id) {
         let text='函数 证检'+id+'（甲：整数，乙：整数，丙：整数） → 整数\n    要求 '+pre.text+'\n    保证 '+post.text+'\n{\n'
         if (alt) text+='    若 '+branch.text+' { 返回 '+alt.text+' }\n'
         text+='    令 取数：整数 = '+ret.text+'\n    返回 取数\n}\n'
-        return {text,model,witness,id,branched:!!alt}
+        return {text,model,witness,id,branched:!!alt,piped:pipe<4}
     }
     throw Error('无法生成有返回路径的函数 '+id)
 }
@@ -142,10 +153,11 @@ function sample(seed,id) {
 function verify(o,dir) {
     const source=createHash('sha256'), model=createHash('sha256'), result=createHash('sha256')
     const file=path.join(dir,'条件.qm')
-    const stats={returns:0,failed:0,overflow:0,branched:0,valid:0,proven:0}
+    source.update(helper)
+    const stats={returns:0,failed:0,overflow:0,branched:0,piped:0,valid:0,proven:0}
     for (let i=0;i<o.count;i+=o.batch) {
         const group=Array.from({length:Math.min(o.batch,o.count-i)},(_,j)=>sample(o.seed,o.start+i+j))
-        fs.writeFileSync(file,group.map(x=>x.text).join('\n')+'\n输出（0）\n')
+        fs.writeFileSync(file,helper+group.map(x=>x.text).join('\n')+'\n输出（0）\n')
         const p=spawnSync(o.tool,['体检',file,'--json'],{encoding:'utf8',windowsHide:true,
             timeout:180000,maxBuffer:32<<20})
         if (p.error) throw p.error
@@ -165,13 +177,14 @@ function verify(o,dir) {
             result.update(v.已证?'1':'0')
             for (const k of ['returns','failed','overflow']) stats[k]+=row.model[k]
             if (row.branched) stats.branched++
+            if (row.piped) stats.piped++
             if (!row.witness) stats.valid++
             if (v.已证) stats.proven++
         }
         if (!((i+o.batch)%(o.batch*100))) console.log('已核对',i+group.length)
     }
-    if (o.count>=4096) assert.ok(stats.failed && stats.overflow && stats.branched && stats.proven,
-        '生成器需要同时覆盖假保证、越界、分支和可证明程序')
+    if (o.count>=4096) assert.ok(stats.failed && stats.overflow && stats.branched && stats.piped && stats.proven,
+        '生成器需要同时覆盖假保证、越界、分支、管道和可证明程序')
     return {schema:'qimo/contract-diff/1',tool:createHash('sha256').update(fs.readFileSync(o.tool)).digest('hex'),
         seed:o.seed,start:o.start,count:o.count,batch:o.batch,domainSize:343,...stats,
         sourceSHA256:source.digest('hex'),modelSHA256:model.digest('hex'),resultSHA256:result.digest('hex')}

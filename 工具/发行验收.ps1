@@ -22,6 +22,46 @@ function Invoke-QimoKit([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "验收失败 $Program $Arguments $lines" }
     $lines -join [Environment]::NewLine
 }
+function Test-QimoFileExamples([string]$Root, [string]$Program, [bool]$FullKit) {
+    # 始终使用固定参数执行，文档只用于逐行比对。
+    function Invoke-QimoSample([string]$Guide, [string[]]$Arguments) {
+        $line = '.\qimo.exe ' + ($Arguments -join ' ')
+        if ([IO.File]::ReadAllLines((Join-Path $Root "docs/$Guide.md")) -cnotcontains $line) {
+            throw "手册与验证命令不一致 $line"
+        }
+        $null = Invoke-QimoKit $Program $Arguments
+    }
+    Invoke-QimoSample '应用开发' @('沙箱','示例/销售汇总.qm','--带入','示例/销售样表/1月.xlsx','--带入','示例/销售样表/2月.xlsx','--取回','销售汇总.xlsx','销售汇总.xlsx','--','1月.xlsx','2月.xlsx')
+    Invoke-QimoSample '应用开发' @('沙箱','示例/寄单','--带入','示例/寄单/订单.csv','--取回','计费明细.csv','计费明细.csv','--','订单.csv','计费明细.csv')
+    Invoke-QimoSample '应用开发' @('沙箱','示例/账本','--带入','示例/账本/明细.txt','--取回','账本汇总.json','账本汇总.json','--','明细.txt','账本汇总.json')
+    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $Root '销售汇总.xlsx'))
+    try {
+        $reader = [IO.StreamReader]::new($zip.GetEntry('xl/worksheets/sheet1.xml').Open())
+        try { [xml]$sheet = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        $rows = @($sheet.worksheet.sheetData.row | ForEach-Object {
+            ($_.c | ForEach-Object { $_.InnerText }) -join ','
+        })
+        if ($rows.Count -ne 3 -or $rows[1] -cne '杭州,2,100.00,50.00' -or $rows[2] -cne '武汉,3,20.00,6.67') {
+            throw "销售汇总结果不符 $rows"
+        }
+    } finally { $zip.Dispose() }
+    $delivery = @(Import-Csv -LiteralPath (Join-Path $Root '计费明细.csv'))
+    if (($delivery.订单号 -join ',') -cne 'A001,A002,A003,A004,A005,A006' -or
+        ($delivery.'运费（元）' -join ',') -cne '5,0,8,0,0,0' -or $delivery[5].依据 -cne '退款单不收运费') {
+        throw '寄单样本的订单、金额或退款依据不符'
+    }
+    $ledger = [IO.File]::ReadAllText((Join-Path $Root '账本汇总.json')) | ConvertFrom-Json -AsHashtable
+    if ($ledger.Count -ne 3 -or $ledger.交通 -ne 1500 -or $ledger.书籍 -ne 4500 -or $ledger.餐饮 -ne 2690) {
+        throw '账本分类金额不符'
+    }
+    if ($FullKit) {
+        Invoke-QimoSample '自铸' @('沙箱','示例/制印.qm','--取回','复铸图标.ico','复铸图标.ico','--','复铸图标.ico')
+        Invoke-QimoSample '自铸' @('沙箱','内核/采字.qm','--取回','复采字界.qm','复采字界.qm','--','复采字界.qm')
+        Assert-QimoDigest '复铸图标.ico' '20a63a20e45dde944ef9d34166f529dd2e54436f49ac4cc23cb0b8b1a5c48082'
+        Assert-QimoDigest '复采字界.qm' '296b75d02a72d8c36b31e7da004f0878b43456edaf53a98ab4630c4fffc751a8'
+    }
+    Write-Host '通过  开发手册文件带入、取回与结果检查'
+}
 $manifest = Join-Path $dir 'Qimo-SHA256.txt'
 if ($ManifestSHA256) {Assert-QimoDigest $manifest $ManifestSHA256}
 $digests = @{}
@@ -91,6 +131,7 @@ try {
             $null = Invoke-QimoKit $tool @('验库','packages','--公钥','packages/qimo.qpub','--索引摘要',$info.index.sha256)
             $book = Invoke-QimoKit $tool @('运行','docs/借书.qm')
             if ($book.Trim() -cne '7册') {throw "借书示例输出意外 $book"}
+            Test-QimoFileExamples $root $tool (!$compact)
             $null = Invoke-QimoKit $tool @('新建','书房','规则')
             $expected = Invoke-QimoKit $tool @('运行','书房')
             $null = Invoke-QimoKit $tool @('测试','书房')

@@ -305,7 +305,9 @@ const traps = [
 }))
 
 // 固定边界在每次重放时都运行，独立于随机样本数量和种子。
-const rollback = `函数 审量（量：整数） → 回执[整数] {
+const rollback = `单位 米
+单位 秒
+函数 审量（量：整数） → 回执[整数] {
     若 量 < 0 { 返回 失败（“负数”） }
     返回 成功（量）
 }
@@ -395,16 +397,36 @@ function boundarySuite() {
         lines.push('    轮 = 轮 + 1','}','返回 '+names.join(' + '))
         add('loopLocals',true,x,steps,lines.join('\n    '),values.reduce((a,b)=>a+b,0n))
     }
+    // 复合量纲保持整数语义。若先提升为双精度，2^53 + 1 会舍入，或在比较时中止。
+    for (const x of [...edges,42n]) {
+        const y=x===max?-1n:1n
+        add('integerUnits',false,x,y,`令 量 = 甲 * 1米 * 1秒
+    令 增 = 乙 * 1秒 * 1米
+    令 和 = 量 + 增
+    断言 和 - 增 == 量
+    断言 和 != 量
+    断言 和 <= 量 或 和 >= 量
+    断言 3米 * 1秒 == 1.5米 * 2秒
+    若 和 > 量 { 返回 1 }
+    若 和 < 量 { 返回 -1 }
+    返回 0`,x+y>x?1:-1)
+    }
     const bad = [['<<',64],['>>',-1]].map(([op,n])=>({
         name:'shift'+n,code:'E110',common:true,
         src:`函数 试移（甲：整数，乙：整数） → 整数 { 返回 甲 ${op} 乙 }\n输出（试移（15，${n}））\n`,
     }))
+    for (const [name,expr] of [
+        ['unitAdd','9223372036854775807米 * 1秒 + 1秒 * 1米'],
+        ['unitSub','-9223372036854775808米 * 1秒 - 1秒 * 1米'],
+        ['unitMul','4611686018427387904米 * 2秒'],
+        ['unitDouble','9007199254740993米 * 1秒 == 1.0秒 * 1米'],
+    ]) bad.push({name,code:'E110',common:false,src:`单位 米\n单位 秒\n输出（${expr}）\n`})
     const common = rows.filter(row=>row.common)
     execute(declarations+rollback+program(rows),program(common),
         (name,r,legacy)=>compare(name,r,legacy?common:rows,true))
-    for (const trap of bad) execute(trap.src,trap.src,(name,r)=>expectTrap(name,r,trap))
+    for (const trap of bad) execute(trap.src,trap.common?trap.src:'',(name,r)=>expectTrap(name,r,trap))
     return {
-        boundaryCount:rows.length+bad.length,sharedBoundaryCount:common.length+bad.length,
+        boundaryCount:rows.length+bad.length,sharedBoundaryCount:common.length+bad.filter(t=>t.common).length,
         boundaryTrapCount:bad.length,
         boundarySHA256:sha().update(JSON.stringify([declarations,rollback,rows,bad])).digest('hex'),
     }

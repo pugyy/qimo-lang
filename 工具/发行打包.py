@@ -229,7 +229,7 @@ def validate_reports(src, records, proof, reports, catalog, assets):
                 (escapes["sample"], escapes["tests"], escapes["catalog"])), "逃逸分析报告缺失或统计不一致")
     reports["escape"] = escapes
     checks = json.loads(read(native / "static-proof.json"))
-    require(checks["schema"] == "qimo/proof-check/1" and checks["cases"] >= 54 and
+    require(checks["schema"] == "qimo/proof-check/1" and checks["cases"] >= 70 and
             0 < checks["provenCases"] < checks["cases"] and checks["formulas"] >= 284 and
             0 < checks["proven"] == checks["valid"] < checks["formulas"] and
             checks["inputs"] >= 20070 and 0 < checks["counterexamples"] < checks["inputs"] and
@@ -241,6 +241,7 @@ def validate_reports(src, records, proof, reports, catalog, assets):
     require(randomized["schema"] == "qimo/contract-diff/1" and randomized["count"] == n and
             randomized["seed"] == 20261228 and randomized["start"] == 0 and randomized["batch"] == 96 and
             randomized["tool"] == reports["differential"]["tool"] and randomized["domainSize"] == 343 and
+            randomized["piped"] == n // 13 * 4 + min(4, n % 13) and
             n <= randomized["returns"] <= n * 343 and 0 < randomized["branched"] < n and
             0 < randomized["proven"] <= randomized["valid"] < n and
             0 < randomized["overflow"] < randomized["failed"] + randomized["overflow"] <= randomized["returns"] and

@@ -89,7 +89,7 @@ console.log('五路目录及逃逸分析一致',escapes[0].catalog,escapes[0].sh
 const contracts=readReports('static-proof')
 for(const p of contracts){
   assert.equal(p.schema,'qimo/proof-check/1')
-  assert.ok(p.cases>=54 && p.provenCases>0 && p.provenCases<p.cases)
+  assert.ok(p.cases>=70 && p.provenCases>0 && p.provenCases<p.cases)
   assert.ok(p.formulas>=284 && p.proven===p.valid && p.valid>0 && p.valid<p.formulas)
   assert.ok(p.inputs>=20070 && p.counterexamples>0 && p.counterexamples<p.inputs)
   for(const k of ['sourceSHA256','modelSHA256','resultSHA256'])assert.match(p[k],/^[0-9a-f]{64}$/)
@@ -104,6 +104,7 @@ for(const [i,p] of generated.entries()){
   assert.equal(p.seed,20261228)
   assert.equal(p.batch,96)
   assert.equal(p.domainSize,343)
+  assert.equal(p.piped,Math.floor(size/13)*4+Math.min(4,size%13))
   assert.ok(p.branched>0 && p.branched<size && p.returns>=size && p.returns<=size*p.domainSize)
   assert.ok(p.proven>0 && p.proven<=p.valid && p.valid<size)
   assert.ok(p.overflow>0 && p.failed>0 && p.overflow+p.failed<=p.returns)
@@ -120,9 +121,9 @@ for(const [i,x] of mixed.entries()){
   assert.equal(x.sharedCount,size*5/16)
   assert.equal(x.trapCount,13)
   assert.equal(x.sharedTrapCount,11)
-  assert.equal(x.boundaryCount,192)
+  assert.equal(x.boundaryCount,212)
   assert.equal(x.sharedBoundaryCount,163)
-  assert.equal(x.boundaryTrapCount,2)
+  assert.equal(x.boundaryTrapCount,6)
   for(const k of ['sourceSHA256','resultSHA256','sharedSHA256','trapSHA256','boundarySHA256']){
     assert.match(x[k],/^[0-9a-f]{64}$/)
     assert.equal(x[k],mixed[0][k])
