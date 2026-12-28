@@ -2,7 +2,9 @@
 
 **Windows x64 · V1.0.0+build.20261228**
 
-Start with a shelf of ten books. Check how many remain after a loan, review a change to the lending policy, then call the approved table from Node.js, Python, Go or Java. The source keywords and command names stay in Chinese. The examples below explain them as you use them.
+Start with a shelf of ten books. Check how many remain after a loan, review a change to the lending policy, then call the approved table from Node.js, Python, Go, C# or Java. The source keywords and command names stay in Chinese. The examples below explain them as you use them.
+
+For the exact rules behind these examples, see the [English language specification](spec.en.md). It covers numeric precision, evaluation order, contract failures, rule changes and the limits of each execution target.
 
 Use the [full Windows kit](../README.en.md#run-it-locally), or a matching checkout and a verified native `qimo.exe`. Run PowerShell from the directory containing `qimo.exe`, `docs` and `示例` (examples). Keep the same shell open. The first command should report `version` **1.0.0**, `build` **20261228** and `target` **windows-x64**. Compare `toolSHA256` with the [verification record](验证.md).
 
@@ -104,6 +106,8 @@ Open `changes.html` in the output folder. Exactly one record, `J002`, changes fr
 
 ## Call the table from another language
 
+All four portable tools and the native Windows tool can generate the same standalone module. On Linux and macOS, run `./qimo 刻印 docs/借期.qm 借期 loan.wasm --严约 docs/借期.qmc` from the source tree and then `node 示例/跨语言嵌入/match.cjs loan.wasm 1 0`. Expect row 3, `60天`, with reason `教学备课`. If your build system uses pipes, `qimoc 刻印 借期 --目标 wasm < docs/借期.qm > loan.wasm` accepts a single source file. Give the output a new name and check the exit status before loading it. For the strict JSON input and multi-file format, see [the compiler interface](独立编译.md#从标准输入刻印一张表).
+
 `刻印` compiles one decision table for use inside another process. Use the [single-file version](借期.qm) of the same rules and its [expectations](借期.qmc). Once the host has loaded a table, it can answer many queries without launching Qimo or reading the source. Only load artifacts from a trusted source. Loading a DLL executes native code inside the host.
 
 ~~~powershell
@@ -111,20 +115,34 @@ Open `changes.html` in the output folder. Exactly one record, `J002`, changes fr
 .\qimo.exe 刻印 docs/借期.qm 借期 "$out/loan.dll" --严约 docs/借期.qmc
 ~~~
 
-Choose one of the [four host examples](../示例/跨语言嵌入/README.md). Node.js runs the standalone Wasm module. Python, Go and Java use the Windows x64 DLL. Python and Go need only their standard libraries. For Java, use JDK 22 or newer and set `GSON_JAR` to the path of a local Gson JAR. The example was tested with Gson 2.13.2.
+For a browser, open [the sample page](https://pugyy.github.io/qimo-lang/rules/) or use `示例/跨语言嵌入/查表.html` with `qimo-rule.js` next to it. The browser evaluates the selected table locally. For a Go service on Linux, macOS or Windows, [the reusable package](../portable/rules) accepts Wasm bytes, supports concurrent calls and can check an expected digest at load time.
+
+Choose one of the [five host examples](../示例/跨语言嵌入/README.md). Node.js runs the standalone Wasm module. Python, Go, C# and Java use the Windows x64 DLL. Python and Go need only their standard libraries. For C#, the PowerShell 7.2+ launcher (`pwsh`, Windows x64) compiles the supplied class with `Add-Type`. No separate .NET SDK or NuGet packages are needed. For Java, use JDK 22 or newer and set `GSON_JAR` to the path of a local Gson JAR. The example was tested with Gson 2.13.2.
 
 ~~~powershell
 node 示例/跨语言嵌入/match.cjs "$out/loan.wasm" 1 1
 python 示例/跨语言嵌入/match.py "$out/loan.dll" 1 1
 go run 示例/跨语言嵌入/match_windows_amd64.go "$out/loan.dll" 1 1
+pwsh -NoProfile -File 示例/跨语言嵌入/match.ps1 "$out/loan.dll" 1 1
 java --enable-native-access=ALL-UNNAMED --class-path $env:GSON_JAR 示例/跨语言嵌入/Match.java "$out/loan.dll" 1 1
 ~~~
 
-Each example takes the reader first, then the book category. Enum values start at zero, so `1 1` means a teacher borrowing a reference book. All four examples return the same decision.
+Each example takes the reader first, then the book category. Enum values start at zero, so `1 1` means a teacher borrowing a reference book. All five examples return the same decision.
 
 ~~~json
 {"row":1,"value":"7天","reason":"工具书限借一周"}
 ~~~
+
+### Use enum labels in C# and PowerShell
+
+The [PowerShell launcher](../示例/跨语言嵌入/match.ps1) accepts `-Text` to resolve labels from the DLL metadata. The first call repeats the seven-day decision. The second changes the book category to an ordinary book, giving `60天` with reason `教学备课`.
+
+~~~powershell
+pwsh -NoProfile -File 示例/跨语言嵌入/match.ps1 -Text "$out/loan.dll" 教师 工具书
+pwsh -NoProfile -File 示例/跨语言嵌入/match.ps1 -Text "$out/loan.dll" 教师 普通书
+~~~
+
+In a Windows x64 .NET 6+ application, include [QimoRuleTable.cs](../示例/跨语言嵌入/QimoRuleTable.cs). Open the verified DLL with `using var loan = new Qimo.RuleTable(path);` where `path` is its absolute path. Call `loan.Decide(1L, 1L)` or `loan.DecideText("教师", "工具书")` and read `Row`, `Value` and `Reason`. The wrapper generates the call signature at runtime and requires a JIT-capable host. NativeAOT is unsupported.
 
 ### Reuse a Wasm instance
 

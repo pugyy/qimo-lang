@@ -51,6 +51,11 @@ for(const [i,d] of sets.entries()){
 }
 console.log('QVM、Windows x64、WASI、两种 Linux、macOS ARM64 和独立参考值完全一致',size,sets[0].resultSHA256)
 const readReports=name=>dirs.map(d=>JSON.parse(fs.readFileSync(root+'/'+d+'/'+name+'.json')))
+const {expected:imprintDigests}=require('./刻印验收.cjs')
+for(const [i,p] of readReports('imprint').entries()){
+  assert.deepEqual(p,{schema:'qimo/imprint/1',tool:sets[i].tool,builds:9,rejections:8,digests:imprintDigests})
+}
+console.log('五路刻印的两张规则表与 Wasm、DLL、EXE 基线一致')
 const graphs=readReports('ir')
 for(const g of graphs){
   assert.equal(g.schema,'qimo/ir-check/1')
@@ -112,6 +117,23 @@ for(const [i,p] of generated.entries()){
   assert.deepEqual(p,{...generated[0],tool:sets[i].tool})
 }
 console.log('五路随机保证与独立整数模型一致',generated[0].count,generated[0].resultSHA256)
+const reference=readReports('reference')
+for(const [i,p] of reference.entries()){
+  const native=dirs[i]==='qimo-native-windows-x64'
+  const targets=native?['windows-x64','WASI']:[expectedTargets[dirs[i]][0]]
+  assert.equal(p.schema,'qimo/reference/1')
+  assert.equal(p.seed,20261228)
+  assert.equal(p.entries,22)
+  assert.equal(p.tests,3)
+  assert.equal(p.count,size)
+  assert.equal(p.generated,size)
+  assert.deepEqual(p.aborts,{E301:4,E110:3})
+  assert.ok(p.success>0 && p.direct>0 && p.propagated>0)
+  assert.equal(p.success+p.direct+p.propagated,size)
+  for(const k of ['sourceSHA256','resultSHA256']) assert.match(p[k],/^[0-9a-f]{64}$/)
+  assert.deepEqual(p,{...reference[0],tool:sets[i].tool,checks:native?64:22,targets})
+}
+console.log('独立源码参照与五路契约执行一致',size,reference[0].resultSHA256)
 const mixed=readReports('composition')
 for(const [i,x] of mixed.entries()){
   assert.equal(x.schema,'qimo/composition/1')

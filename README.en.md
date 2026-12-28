@@ -4,7 +4,7 @@
 
 契 means an agreement. 墨 means ink. In Qimo, you can write the agreement next to the implementation. A failed requirement points to the input the function could not accept. A failed guarantee points to the promise the result broke.
 
-**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228) · [Hands-on guide](docs/guide.en.md) · [简体中文](README.md)
+**[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228) · [Hands-on guide](docs/guide.en.md) · [Language specification](docs/spec.en.md) · [简体中文](README.md)
 
 ## Video tutorials
 
@@ -59,7 +59,13 @@ The [sample project](示例/小书房) changes the loan period for teachers borr
 
 ### Reuse the approved table
 
-The same rules can power an existing application. Compile the loan policy into a Wasm module for Node.js or a Windows x64 DLL for Python, Go or Java. A query returns the matching row, exact result and reason. The caller can reuse the table without launching the compiler. The [English walkthrough](docs/guide.en.md) covers policy review, embedding, failure handling and debugging. Check [the license](LICENSE) before redistribution or commercial use.
+The same rules can power an existing application. Linux, macOS and Windows tools can generate identical table bytes. Compile the loan policy into a Wasm module for Node.js or a Windows x64 DLL for C#, Python, Go or Java. A query returns the matching row, exact result and reason. The caller can reuse the table without launching the compiler. The [English walkthrough](docs/guide.en.md) covers policy review, embedding, failure handling and debugging. Check [the license](LICENSE) before redistribution or commercial use.
+
+[Try the table](https://pugyy.github.io/qimo-lang/rules/) with the sample loan rules. Switch from 普通书 (ordinary book) to 工具书 (reference book) to see the outcome and reason change together. The [Go package](portable/rules) can reuse the same Wasm bytes on all four supported systems.
+
+Before switching over, [compare the table with decisions from an existing system](docs/试点核对.md) offline. The report separates changed outcomes, changed reasons, missing reasons and invalid rows. It records daily counts and version digests without saving the input rows.
+
+[Performance measurements](docs/同轮性能.md) include 16 Windows x64 workloads. The report compares current and historical native Qimo, the older QVM and a Go reference implementation on the same machine.
 
 ## Run it locally
 
@@ -83,7 +89,7 @@ The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2B
 
 ## How the tools are built
 
-The compiler, development CLI, desktop editor and runtime sources are written in Qimo. The Windows backend emits x64 PE files directly and uses Windows system components. The browser UI and host bindings use JavaScript. With the Windows kit, you can build applications and bootstrap the compiler without installing Go, .NET, Python or a C toolchain. The portable command-line tools include a Go host. The native terminal backends emit ELF for Linux x64 and ARM64 or Mach-O for macOS ARM64. Inspect [the compiler’s block and SSA report](docs/显式IR.md) with `qimo 中间码 docs/借书.qm --json`.
+The compiler, development CLI, desktop editor and runtime sources are written in Qimo. The Windows backend emits x64 PE files directly and uses Windows system components. The browser UI and host bindings use JavaScript. With the Windows kit, you can build applications and bootstrap the compiler without installing Go, .NET, Python or a C toolchain. The portable command-line tools include a Go host. The native terminal backends emit ELF for Linux x64 and ARM64 or Mach-O for macOS ARM64. Inspect [the compiler’s block and SSA report](docs/显式IR.md) with `.\qimo.exe 中间码 docs/借书.qm --json`.
 
 From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and compare consecutive generations of the compiler and tools. A separate JavaScript bootstrap checks the runtime and compiler bytes directly from source. See the [build instructions](BUILDING.md) and [verification notes](docs/验证.md) in Chinese.
 

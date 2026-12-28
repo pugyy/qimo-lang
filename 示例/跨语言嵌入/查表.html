@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>离线查表 · 契墨</title>
+<style>
+:root {
+    color-scheme: light;
+    --paper: #f5f4ed;
+    --card: #fffefa;
+    --ink: #192f2b;
+    --green: #155c4e;
+    --muted: #596b65;
+    --line: #dbdfd6;
+    --red: #ac3c2b;
+    --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow-wrap: anywhere;
+}
+h1,h2,p { margin: 0 }
+button,input,select { font: inherit; color: inherit; min-width: 0 }
+button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+}
+button:disabled { opacity: .6; cursor: default }
+button:focus-visible,input:focus-visible,select:focus-visible,code:focus-visible {
+    outline: 3px solid #c17437;
+    outline-offset: 3px;
+}
+button:hover:enabled { background: #e7ece4 }
+.primary { background: var(--green); color: white }
+.primary:hover:enabled { background: #10443b }
+.secondary { border-color: #c2cdc4; background: var(--card) }
+.secondary:hover:enabled { border-color: var(--green) }
+.subtle { color: var(--green); font-weight: 500; padding: 5px 8px; min-height: 36px; font-size: 14px }
+.icon {
+    display: inline-block;
+    flex: none;
+    width: 19px;
+    height: 19px;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+}
+.shell { width: min(100% - 72px, 1024px); margin: 0 auto }
+header { background: var(--card); border-bottom: 1px solid var(--line) }
+.bar,.brand,.actions,.source,.title,.card-head,.status,.digest-row,.dialog-actions,.brand-name {
+    display: flex;
+    align-items: center;
+}
+.bar,.source,.card-head { justify-content: space-between }
+.bar { min-height: 74px }
+.brand,.actions,.card-head,.digest-row,.dialog-actions { gap: 12px }
+.brand-name { font: 700 26px/1.2 var(--serif); letter-spacing: .08em; gap: 10px }
+.brand-name svg { width: 37px; height: 37px }
+.brand-label { border-left: 1px solid #cbd0c6; padding-left: 14px; font-size: 16px }
+.status { color: var(--muted); font-size: 14px; gap: 8px }
+.status::before { content: ""; height: 8px; width: 8px; background: #278261; border-radius: 50% }
+main { padding: 44px 0 36px }
+.source { gap: 20px; flex-wrap: wrap }
+.title { gap: 14px; flex-wrap: wrap }
+h1 { font: 700 clamp(34px, 4vw, 46px)/1.25 var(--serif); letter-spacing: .035em }
+.tag {
+    background: #e6eae0;
+    border: 1px solid #d2ded0;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 3px 9px;
+    color: #336151;
+}
+.tag.demo { color: #97412e; background: #f6e8dd; border-color: #edd5c5 }
+#summary { font-size: 15px; color: var(--muted); margin-top: 10px }
+.actions { flex-wrap: wrap; gap: 10px }
+.notice { display: flex; gap: 8px; color: var(--muted); font-size: 14px; margin-top: 14px }
+.notice .icon { margin-top: 2px; width: 17px; height: 17px }
+#alert { margin-top: 16px; color: #942d22; border-left: 3px solid var(--red); background: #fff2e8; padding: 12px }
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 22px;
+    margin: 26px 0 20px;
+}
+.card {
+    border-radius: 18px;
+    padding: 30px 32px;
+    min-height: 388px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.inputs { background: var(--card); border: 1px solid var(--line); box-shadow: 0 3px 10px #18392d05 }
+h2 { font: 700 23px/1.5 var(--serif); letter-spacing: .035em }
+.inputs .card-head { margin-bottom: 23px }
+#reset { margin-right: -8px }
+fieldset { padding: 0; margin: 0; border: 0; min-width: 0; flex: 1; display: flex; flex-direction: column }
+#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px 16px }
+#fields.many { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px }
+.label label { font-weight: 600 }
+.label small { font-size: 13px; color: var(--muted); text-align: right }
+.control { position: relative }
+input,select {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    border-radius: 8px;
+    border: 1px solid #c6d0c7;
+    background: white;
+    padding: 10px 14px;
+    line-height: 1.5;
+}
+input::placeholder { color: #687971 }
+select { appearance: none; padding-right: 42px; cursor: pointer; text-overflow: ellipsis }
+.control .icon { position: absolute; top: calc(50% - 10px); right: 14px; pointer-events: none }
+input:hover,select:hover { border-color: var(--green) }
+[aria-invalid="true"] { border-color: var(--red) }
+.error { color: var(--red); font-size: 14px; margin: 6px 0 0 }
+#submit { margin-top: auto; min-height: 50px; width: 100%; font-size: 17px; gap: 10px }
+.submit-space { height: 30px }
+
+.verdict {
+    position: relative;
+    background: #154b41;
+    background: linear-gradient(125deg, #1b564b 0%, #103d36 100%);
+    color: #fffef6;
+    isolation: isolate;
+    overflow: hidden;
+    container-type: inline-size;
+}
+.workspace.tall .verdict { position: sticky; top: 24px; align-self: start }
+.pattern { position: absolute; z-index: -1; bottom: -38px; right: -40px; width: 58%; color: #b0d5c3; opacity: .14 }
+#row {
+    display: inline-flex;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 4px 11px;
+    border-radius: 18px;
+    background: #e4f6ec1a;
+    color: #edfcf3;
+    border: 1px solid #d4f1db4d;
+}
+#decision { flex: 1; display: flex; flex-direction: column; justify-content: center }
+#value {
+    margin: 28px 0 25px;
+    line-height: 1.2;
+    font: 600 64px/1.2 var(--serif);
+    font-size: clamp(48px, 17cqi, 80px);
+    white-space: pre-wrap;
+    font-variant-numeric: tabular-nums;
+}
+#value.medium { font-size: clamp(34px, 11cqi, 48px) }
+#value.long { font-size: 27px; line-height: 1.55 }
+.reason-label { padding-top: 23px; border-top: 1px solid #c4e2d638; color: #c5e3d6; font-size: 14px; letter-spacing: .09em }
+#reason { margin: 7px 0 25px; font-size: 22px; line-height: 1.5; white-space: pre-wrap }
+#empty { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 42px 0 }
+#empty p { font-size: 23px; font-weight: 600 }
+#empty span { display: block; margin-top: 8px; font-size: 15px; color: #c5e3d6 }
+.verdict-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 36px }
+.verdict-footer span { font-size: 14px; color: #c5e3d6 }
+#copyResult { color: #f1faf4; border-color: #ffffff52; padding: 6px 10px }
+#copyResult:hover:enabled { background: #ffffff19 }
+.digest-row { padding: 14px 20px; background: #ebece3; border-radius: 11px; gap: 14px; flex-wrap: wrap }
+.digest-row strong { white-space: nowrap; color: #445650; font: 600 14px var(--mono) }
+.digest-row code { flex: 1; min-width: 0; color: #364c47; letter-spacing: .01em; user-select: all; line-height: 1.6 }
+code,pre { font: 14px/1.55 var(--mono) }
+#announcement { min-height: 24px; margin: 8px 0 0; font-size: 14px; color: var(--green) }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap }
+dialog { border: 1px solid var(--line); padding: 30px; max-width: min(92vw, 570px); max-height: 88vh;
+    border-radius: 16px; color: var(--ink); background: var(--card); box-shadow: 0 22px 80px #132f2c3d }
+dialog::backdrop { background-color: #142e2ba1 }
+dialog p { margin-top: 14px; font-size: 15px }
+dialog strong { font-weight: 600 }
+dialog pre,dialog code.digest { margin: 12px 0 0; display: block; background: var(--paper); border: 1px solid var(--line);
+    padding: 12px; user-select: all; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px }
+dialog code.digest { color: var(--green) }
+.dialog-actions { justify-content: flex-end; margin-top: 24px; flex-wrap: wrap }
+#pendingFile { font-weight: 600 }
+@media (max-width: 900px) {
+    .shell { width: calc(100% - 44px) }
+    .card { padding: 24px }
+    .workspace { gap: 16px }
+    #fields.many { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 725px) {
+    .shell { width: min(calc(100% - 34px), 540px) }
+    .bar { min-height: 64px }
+    .brand-name { font-size: 23px; gap: 8px }
+    .brand-name svg { width: 32px; height: 32px }
+    .brand { gap: 10px }
+    .brand-label { font-size: 15px; padding-left: 10px }
+    .status { display: none }
+    main { padding: 24px 0 }
+    .source { gap: 14px }
+    #summary { margin-top: 6px; font-size: 14px }
+    .actions { gap: 6px }
+    .source .actions { width: 100% }
+    .source button { flex: 1 1 auto; padding: 8px; gap: 5px; font-size: 14px }
+    .notice { font-size: 13px; margin-top: 12px }
+    .workspace { margin-top: 18px; grid-template-columns: minmax(0,1fr) }
+    .workspace.tall .verdict { position: static; align-self: stretch }
+    .card { padding: 22px; min-height: auto; border-radius: 14px }
+    h2 { font-size: 21px }
+    .inputs .card-head { margin-bottom: 15px }
+    #fields { gap: 16px }
+    .submit-space { height: 22px }
+    #value { margin: 16px 0 18px }
+    .reason-label { padding-top: 16px }
+    #reason { font-size: 20px; margin-bottom: 18px }
+    .digest-row { padding: 12px 16px; gap: 6px; justify-content: space-between }
+    .digest-row code { order: 3; flex: 1 1 100%; font-size: 13px }
+    dialog { padding: 22px }
+}
+@media (max-width: 380px) {
+    .brand-label { font-size: 14px }
+    .bar button .icon,.source button .icon { display: none }
+    .source button { font-size: 13px; padding: 7px 6px }
+    .card { padding: 18px }
+    .dialog-actions { gap: 6px }
+    .dialog-actions button { padding-inline: 10px }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none } }
+@media (forced-colors: active) {
+    .card,.tag,#row { border: 1px solid CanvasText }
+    button { border: 1px solid ButtonText }
+    select { appearance: auto }
+    .control .icon,.pattern { display: none }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2M3 18l3-7h16l-3 8H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="rotate" viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8.5 8.5 0 1 1 2 8"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-.8.3-1 .8-1 1.67m0 3v.1"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
+</defs>
+</svg>
+<header>
+    <div class="bar shell">
+        <div class="brand">
+            <span class="brand-name">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <rect width="48" height="48" rx="9" fill="#b43b29"/>
+                    <rect x="4" y="4" width="40" height="40" rx="5" fill="none" stroke="#fff8e2"/>
+                    <path d="M10 12h13m-6-4v16m-7-7h13M9 23l15-2m2-10h11l-1 11h-5m0-10q0 8-6 12M10 29h28M24 24q-1 12-14 15m14-10q4 8 14 10" stroke="#fff9ed" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+                </svg>契墨
+            </span>
+            <span class="brand-label">离线查表</span>
+        </div>
+        <div class="actions">
+            <span class="status">仅在本机运行</span>
+            <button class="subtle" id="showHelp" type="button"><svg class="icon" aria-hidden="true"><use href="#help"/></svg>使用说明</button>
+        </div>
+    </div>
+</header>
+<main class="shell">
+    <div class="source">
+        <div>
+            <div class="title">
+                <h1 id="tableName">选择一张刻印表</h1>
+                <span class="tag" id="origin" hidden></span>
+            </div>
+            <p id="summary">支持契墨刻印的单表 Wasm 文件</p>
+        </div>
+        <div class="actions">
+            <input type="file" id="file" accept=".wasm,application/wasm" aria-label="选择刻印表文件" hidden>
+            <button class="subtle" id="demo" type="button" hidden>借期示例</button>
+            <button class="secondary" id="reload" type="button" disabled>
+                <svg class="icon" aria-hidden="true"><use href="#rotate"/></svg>重新载入
+            </button>
+            <button class="primary" id="choose" type="button" disabled>
+                <svg class="icon" aria-hidden="true"><use href="#folder"/></svg>选择本地表
+            </button>
+        </div>
+    </div>
+    <p class="notice">
+        <svg class="icon" aria-hidden="true"><use href="#shield"/></svg>
+        <span>载入会执行 Wasm 代码。请只选择自己刻印或已核实来源的文件，文件和查询内容均不上传。</span>
+    </p>
+    <noscript><p>请在支持 WebAssembly 的浏览器中允许本地脚本运行，并将 qimo-rule.js 放在本页旁边。</p></noscript>
+    <p id="alert" role="alert" hidden></p>
+    <div class="workspace" id="workspace">
+        <form id="query" class="inputs card" aria-labelledby="inputHeading" novalidate autocomplete="off">
+            <div class="card-head">
+                <h2 id="inputHeading">输入条件</h2>
+                <button type="button" class="subtle" id="reset" disabled>
+                    <svg class="icon" aria-hidden="true"><use href="#rotate"/></svg>重置
+                </button>
+            </div>
+            <fieldset id="controls" disabled>
+                <div id="fields"></div>
+                <div class="submit-space"></div>
+                <button class="primary" type="submit" id="submit" aria-keyshortcuts="Control+Enter Meta+Enter">
+                    <svg class="icon" aria-hidden="true"><use href="#search"/></svg>查询规则
+                </button>
+            </fieldset>
+        </form>
+        <section id="verdict" class="verdict card" aria-labelledby="resultHeading">
+            <svg class="pattern" viewBox="0 0 256 216" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+                <path d="M0 214 127 87a78 78 0 0 1 110 0l27 27M17 214 135 95a66 66 0 0 1 94 0l35 35M34 214 144 104a54 54 0 0 1 76 0l44 44M51 214 152 112a42 42 0 0 1 60 0l52 52M68 214 161 121a30 30 0 0 1 42 0l61 61M85 214 169 129a18 18 0 0 1 26 0l69 69M102 214 178 138a6 6 0 0 1 8 0l78 78"/>
+                <circle cx="180" cy="29" r="17"/>
+            </svg>
+            <div class="card-head">
+                <h2 id="resultHeading">查询结果</h2>
+                <span id="row" hidden></span>
+            </div>
+            <div id="empty">
+                <p id="emptyTitle">等待载入</p>
+                <span id="emptyHint">载入一张刻印表后即可查询。</span>
+            </div>
+            <div id="decision" hidden>
+                <p id="value"></p>
+                <p class="reason-label">判定依据</p>
+                <p id="reason"></p>
+            </div>
+            <div class="verdict-footer">
+                <span id="output"></span>
+                <button id="copyResult" type="button" class="subtle" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>复制结果
+                </button>
+            </div>
+        </section>
+    </div>
+    <div class="digest-row" id="digestRow" hidden>
+        <strong>SHA-256</strong>
+        <code id="digest"></code>
+        <button id="copyDigest" type="button" class="subtle">
+            <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>复制摘要
+        </button>
+    </div>
+    <p role="status" aria-live="polite" aria-atomic="true" id="announcement"></p>
+    <p role="status" aria-live="polite" aria-atomic="true" id="spokenResult" class="visually-hidden"></p>
+</main>
+<dialog id="trust" aria-labelledby="trustHeading" aria-describedby="trustNote">
+    <h2 id="trustHeading">核对后再载入</h2>
+    <p id="pendingFile"></p>
+    <p>SHA-256</p>
+    <code class="digest" id="pendingDigest" tabindex="0"></code>
+    <p id="trustNote">请与可信来源提供的摘要比对。摘要仅用于核对文件内容，无法证明发布者身份。载入后浏览器将在本机执行该文件的代码。</p>
+    <div class="dialog-actions">
+        <button class="secondary" type="button" id="cancelLoad" autofocus>取消</button>
+        <button class="primary" type="button" id="confirmLoad">确认载入</button>
+    </div>
+</dialog>
+<dialog id="guide" aria-labelledby="guideHeading">
+    <h2 id="guideHeading">如何查自己的表</h2>
+    <p>在契墨开发包根目录用 PowerShell 刻印一份寄费表。输出文件名需要尚未使用。</p>
+    <pre tabindex="0">.\qimo.exe 刻印 示例/精确计费.qm 寄费 寄费.wasm</pre>
+    <p>选择本地表，核对摘要并确认载入。选择「邮寄」，书款填 <strong>49.98</strong>，查询得到 4.50 元。改为 <strong>49.99</strong> 后即可免邮。</p>
+    <p>数字使用半角字符，省略单位，不写千位分隔符或指数。可按 Ctrl + Enter 或 ⌘ + Enter 查询。重置会清除本地表输入，示例会恢复默认值。</p>
+    <p>更换表或关闭页面后，查询内容不会保留。文件在磁盘上改动后，请重新选择并核对新文件。</p>
+    <div class="dialog-actions"><button type="button" id="closeHelp" class="primary">知道了</button></div>
+</dialog>
+<dialog id="manual" aria-labelledby="manualTitle">
+    <h2 id="manualTitle">手动复制</h2>
+    <p>浏览器未允许自动写入剪贴板，请选中下方内容并复制。</p>
+    <pre id="manualText" tabindex="0"></pre>
+    <div class="dialog-actions"><button type="button" class="primary" id="closeManual">完成</button></div>
+</dialog>
+<script src="qimo-rule.js"></script>
+<script>
+'use strict'
+// docs/借期.qm 经 docs/借期.qmc 严约后刻印。复验命令及摘要见同目录的浏览器.md。
+const demoSHA = '29744c326d4331756fc2f411fb97b15ee2ee6374cbb4e64c4a92a8dc6ee2c06f'
+const demoBytes = 'AGFzbQEAAAABBwFgAn5+AX8DAgEABw4BCnFpbW9fbWF0Y2gAAAo/AT0AIABCAFkgAEIBV3EgAUIBUXEEQEEBDwsgAEIAUSABQgBRcQRAQQIPCyAAQgFRIAFCAFFxBEBBAw8LQQALAMkCBHFpbW97ImFiaSI6MSwibmFtZSI6IuWAn+acnyIsImlucHV0cyI6W3sibmFtZSI6Iui6q+S7vSIsInR5cGUiOiLor7vogIUiLCJpdGVtcyI6WyLlrabnlJ8iLCLmlZnluIgiXX0seyJuYW1lIjoi57G75YirIiwidHlwZSI6IuS5puexuyIsIml0ZW1zIjpbIuaZrumAmuS5piIsIuW3peWFt+S5piJdfV0sIm91dHB1dCI6IuWkqSIsInJvd3MiOlt7InZhbHVlIjoiN+WkqSIsInJlYXNvbiI6IuW3peWFt+S5pumZkOWAn+S4gOWRqCJ9LHsidmFsdWUiOiIzMOWkqSIsInJlYXNvbiI6IuWtpueUn+WAn+mYhSJ9LHsidmFsdWUiOiI2MOWkqSIsInJlYXNvbiI6IuaVmeWtpuWkh+ivviJ9XX0='
+const byId = id => document.getElementById(id)
+const show = (id, visible) => { byId(id).hidden = !visible }
+const put = (id, text) => { byId(id).textContent = text }
+let current = null
+let result = null
+let busy = false
+
+function alertUser(message = '') {
+    put('alert', message)
+    show('alert', !!message)
+}
+function announce(message) { put('announcement', message) }
+function setBusy(value) {
+    busy = value
+    byId('choose').disabled = byId('demo').disabled = value
+    byId('controls').disabled = byId('reset').disabled = value || !current || !!current.stopped
+    byId('reload').disabled = value || !current
+    byId('workspace').setAttribute('aria-busy', String(value))
+}
+function clearResult(title = '等待查询', hint = '填写条件后，点击「查询规则」。') {
+    result = null
+    put('spokenResult', '')
+    for (const id of ['decision','copyResult','row']) show(id, false)
+    for (const id of ['value','reason','row']) put(id, '')
+    put('emptyTitle', title)
+    put('emptyHint', hint)
+    show('empty', true)
+    announce('')
+}
+function renderResult(next) {
+    result = next
+    put('row', '命中第 ' + result.row + ' 行')
+    put('value', result.value === '' ? '“”' : result.value)
+    put('reason', result.reason)
+    const length = result.value.length
+    byId('value').className = length > 12 ? 'long' : length > 5 ? 'medium' : ''
+    show('empty', false)
+    for (const id of ['decision','copyResult','row']) show(id, true)
+    put('spokenResult', '命中第 ' + result.row + ' 行，结果 ' + result.value + '，依据 ' + result.reason)
+}
+function node(tag, cls, text) {
+    const e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text !== undefined) e.textContent = text
+    return e
+}
+function icon(id) {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    const use = document.createElementNS(ns, 'use')
+    svg.setAttribute('class', 'icon')
+    svg.setAttribute('aria-hidden', 'true')
+    use.setAttribute('href', '#' + id)
+    svg.append(use)
+    return svg
+}
+function makeFields(columns, example) {
+    const fragment = document.createDocumentFragment()
+    const controls = columns.map(({name, items, type, scale}, index) => {
+        const outer = node('div')
+        const head = node('div', 'label')
+        const label = node('label', '', name)
+        const hint = node('small', '', scale === undefined ? type : type + ' · ' + scale + ' 位小数')
+        const box = node('div', 'control')
+        const error = node('p', 'error')
+        error.hidden = true
+        error.id = 'error' + index
+        hint.id = 'type' + index
+        const control = node(items.length ? 'select' : 'input')
+        control.id = 'field' + index
+        control.required = true
+        label.htmlFor = control.id
+        control.setAttribute('aria-describedby', hint.id + ' ' + error.id)
+        if (items.length) {
+            control.add(new Option('请选择', '', !example, !example))
+            for (const item of items) {
+                const selected = example && item === ['教师','普通书'][index]
+                control.add(new Option(item, item, selected, selected))
+            }
+            box.append(control, icon('arrow'))
+        } else {
+            // 金额和超长整数都不经过 Number 或 valueAsNumber。
+            control.type = 'text'
+            control.inputMode = scale ? 'decimal' : 'numeric'
+            control.spellcheck = false
+            control.placeholder = scale ? '最多 ' + scale + ' 位小数，不填单位' : '请输入整数，不填单位'
+            box.append(control)
+        }
+        function changed() {
+            control.removeAttribute('aria-invalid')
+            error.hidden = true
+            error.textContent = ''
+            alertUser()
+            clearResult('等待查询', '按当前条件重新查询，查看结果和依据。')
+        }
+        control.addEventListener('input', changed)
+        control.addEventListener('change', changed)
+        head.append(label, hint)
+        outer.append(head, box, error)
+        fragment.append(outer)
+        return control
+    })
+    byId('fields').replaceChildren(fragment)
+    byId('fields').classList.toggle('many', columns.length >= 4)
+    byId('workspace').classList.toggle('tall', columns.length > 2)
+    return controls
+}
+function markInvalid(index, message) {
+    const field = current.controls[index]
+    if (!field) { alertUser(message); return }
+    put('error' + index, message)
+    show('error' + index, true)
+    field.setAttribute('aria-invalid', 'true')
+    field.focus()
+    announce(current.meta.inputs[index].name + '，' + message)
+}
+
+// 同时只能有一个载入或查表请求。只有新实例准备完毕才替换当前表。
+function request(worker, message) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            worker.terminate()
+            reject(Error('超过 8 秒未完成，已停止本次操作。'))
+        }, 8000)
+        function end() {
+            clearTimeout(timer)
+            worker.onmessage = worker.onerror = worker.onmessageerror = null
+        }
+        worker.onmessage = ({data}) => {
+            end()
+            if (data.type === 'error') reject(Error(data.message))
+            else resolve(data)
+        }
+        worker.onerror = worker.onmessageerror = () => {
+            end()
+            reject(Error('无法使用后台查表程序，请确认浏览器支持本地 Worker 和 WebAssembly。'))
+        }
+        try { worker.postMessage(message, message.bytes ? [message.bytes] : []) }
+        catch (err) { end(); reject(err) }
+    })
+}
+async function fingerprint(bytes) {
+    const sha = await crypto.subtle.digest('SHA-256', bytes)
+    return Array.from(new Uint8Array(sha), n => n.toString(16).padStart(2,'0')).join('')
+}
+function confirmFile(file, digest) {
+    put('pendingFile', file.name + ' · ' + file.size.toLocaleString('zh-CN') + ' 字节')
+    put('pendingDigest', digest)
+    const dialog = byId('trust')
+    dialog.returnValue = ''
+    return new Promise(resolve => {
+        dialog.addEventListener('close', () => {
+            const accepted = dialog.returnValue === 'load'
+            put('pendingFile', '')
+            put('pendingDigest', '')
+            resolve(accepted)
+        }, {once:true})
+        dialog.showModal()
+    })
+}
+async function openTable(file) {
+    if (busy) return
+    setBusy(true)
+    alertUser()
+    let candidate
+    let installed = false
+    try {
+        if (file && (!/\.wasm$/i.test(file.name) || file.size === 0 || file.size > 32 * 1024 * 1024))
+            throw Error('请选择非空且不超过 32 MiB 的 .wasm 文件。')
+        announce('正在核对文件摘要…')
+        const bytes = file ? await file.arrayBuffer() : Uint8Array.from(atob(demoBytes), c => c.charCodeAt(0)).buffer
+        const sha = await fingerprint(bytes)
+        if (!file && (bytes.byteLength !== 434 || sha !== demoSHA)) throw Error('内置借期示例的摘要不符，已停止载入。')
+        if (file && !await confirmFile(file, sha)) return
+        announce('正在载入刻印表…')
+        const size = bytes.byteLength
+        candidate = QimoRule.createWorker()
+        const {meta} = await request(candidate, {type:'load', bytes})
+        const controls = makeFields(meta.inputs, !file)
+        current?.worker.terminate()
+        current = {file, worker:candidate, controls, meta}
+        installed = true
+        put('tableName', meta.name)
+        put('origin', file ? '本地文件' : '内置示例')
+        byId('origin').classList.toggle('demo', !file)
+        show('origin', true)
+        show('demo', !!file)
+        put('summary', [file ? file.name : '借期.wasm', size.toLocaleString('zh-CN') + ' 字节',
+            meta.inputs.length + ' 项输入', meta.rowCount + ' 条规则'].join('  ·  '))
+        put('output', '输出类型　' + meta.output +
+            (meta.outputScale === undefined ? '' : ' · ' + meta.outputScale + ' 位小数'))
+        put('digest', sha)
+        show('digestRow', true)
+        clearResult()
+    } catch (err) {
+        if (!installed) candidate?.terminate()
+        const message = err.name === 'NotReadableError' || err.name === 'NotFoundError'
+            ? '无法读取原文件，请重新选择。' : err.message
+        alertUser('载入失败。' + message + (current ? ' 当前表仍为「' + current.meta.name + '」。' : ''))
+    } finally {
+        setBusy(false)
+        announce('')
+    }
+    if (installed) {
+        if (file) current.controls[0].focus()
+        else await decide()
+    }
+}
+
+async function decide() {
+    if (busy || !current || current.stopped) return
+    alertUser()
+    clearResult('正在查询', '正在匹配表中的规则。')
+    const cells = current.controls.map(field => field.value)
+    const missing = cells.indexOf('')
+    if (missing >= 0) {
+        clearResult('请补全条件', '填完所有项目后再查询。')
+        markInvalid(missing, current.meta.inputs[missing].items.length ? '请选择一项。' : '请填写数字。')
+        return
+    }
+    const focus = document.activeElement
+    let rejected
+    setBusy(true)
+    try {
+        const reply = await request(current.worker, {type:'decide', cells})
+        if (reply.type === 'invalid') {
+            rejected = reply
+            clearResult('请检查输入', '修改提示的项目后重新查询。')
+        } else {
+            renderResult(reply.result)
+        }
+    } catch (err) {
+        current.worker.terminate()
+        clearResult('本次查询未完成', '请重新载入表或选择其他文件。')
+        alertUser('查询失败。' + err.message)
+        current.stopped = true
+    } finally {
+        setBusy(false)
+    }
+    if (rejected) markInvalid(rejected.column, rejected.message)
+    else if (result && byId('query').contains(focus)) {
+        focus.focus({preventScroll:true})
+        if (focus === byId('submit') && matchMedia('(max-width: 725px)').matches)
+            byId('verdict').scrollIntoView({block:'nearest'})
+    }
+}
+
+async function copyText(text, label) {
+    try {
+        await navigator.clipboard.writeText(text)
+        announce(label + '已复制。')
+    } catch {
+        // 某些浏览器在本地页面禁用剪贴板，仍可手动选取完整内容。
+        put('manualText', text)
+        byId('manual').showModal()
+        const range = document.createRange()
+        range.selectNodeContents(byId('manualText'))
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+    }
+}
+byId('showHelp').onclick = () => byId('guide').showModal()
+byId('closeHelp').onclick = () => byId('guide').close()
+byId('choose').onclick = () => byId('file').click()
+byId('file').onchange = event => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (file) openTable(file)
+}
+byId('cancelLoad').onclick = () => byId('trust').close('cancel')
+byId('confirmLoad').onclick = () => byId('trust').close('load')
+byId('copyResult').onclick = () => { if (result) copyText(JSON.stringify(result), '结果') }
+byId('copyDigest').onclick = () => copyText(byId('digest').textContent, '摘要')
+byId('closeManual').onclick = () => byId('manual').close()
+byId('manual').onclose = () => put('manualText', '')
+byId('demo').onclick = () => openTable(null)
+byId('reload').onclick = () => { if (current) openTable(current.file) }
+byId('query').onsubmit = event => { event.preventDefault(); decide() }
+byId('query').onkeydown = event => {
+    if (event.key === 'Enter' && !event.isComposing && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        decide()
+    }
+}
+byId('reset').onclick = () => {
+    // 表单可按控件 ID 取值。直接通过原型调用，避免 reset 按钮遮住同名方法。
+    HTMLFormElement.prototype.reset.call(byId('query'))
+    current.controls.forEach((control, i) => {
+        control.removeAttribute('aria-invalid')
+        show('error' + i, false)
+        put('error' + i, '')
+    })
+    alertUser()
+    clearResult()
+    current.controls[0].focus()
+    if (!current.file) decide()
+}
+if (!window.QimoRule) {
+    alertUser('没有找到查表模块，请将 qimo-rule.js 和 查表.html 放在同一目录，再重新打开本页。')
+} else if (!window.crypto?.subtle || !window.Worker || !window.WebAssembly || !window.HTMLDialogElement) {
+    alertUser('请使用支持本地文件、Web Crypto、Web Worker、对话框和 WebAssembly 的新版浏览器。')
+} else {
+    openTable(null)
+}
+</script>
+</body>
+</html>

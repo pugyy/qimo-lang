@@ -23,3 +23,7 @@ Windows、Linux 和 macOS 随行版使用 Go、wazero、golang.org/x/sys 和 gol
 ## VS Code 可选扩展
 
 编辑器扩展以 [package-lock.json](编辑器/VSCode/package-lock.json) 固定依赖。VSIX 的各个依赖目录都带有原许可，包括 Microsoft 的 vscode-languageclient、vscode-languageserver-protocol、vscode-jsonrpc、vscode-languageserver-types、vscode-languageserver-textdocument 及第三方 minimatch、brace-expansion、balanced-match、@isaacs/nonrecursive-glob-match、semver。封装器验证源码归档摘要，保留各包自己的 MIT、Blue Oak 或 ISC 许可。VS Code 本身单独获取。
+
+## 离线页面验收
+
+[浏览器回归](工具/浏览器/验收.cjs)在独立的测试环境使用 Playwright Core 1.57.0（Apache-2.0），版本与完整性摘要见[依赖锁](工具/浏览器/package-lock.json)。两个页面本身只使用浏览器接口。发布附件不含 Playwright 或浏览器程序。

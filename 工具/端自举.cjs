@@ -111,6 +111,7 @@ try{
     assert.deepEqual(diff.cardinality,{total:'4',resultChanged:'1',reasonOnly:'0',unchanged:'3'})
     assert.deepEqual(diff.changes,[{record:2,id:'J002',region:1}])
     execute(['变更','借期','--禁止变化'],JSON.stringify(materials),/E001/)
+    require('./刻印验收.cjs').checkStream(execute)
     const app=execute(['编译','--目标','wasi','--工程'],item)
     assert.ok(WebAssembly.validate(app))
     execute(['编译','--目标','wasi'],'单位 天\n单位 册\n输出（1天+2册）\n',/E107/)

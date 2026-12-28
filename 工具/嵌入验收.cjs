@@ -1,6 +1,7 @@
-// 只加载本轮开发器在独立临时目录生成的 DLL 和 Wasm。Java、Go 通过参数显式启用。
+// 只加载本轮开发器在独立临时目录生成的 DLL 和 Wasm。Java、Go、C# 通过参数显式启用。
 'use strict'
 const {spawnSync} = require('node:child_process')
+const {createHash} = require('node:crypto')
 const {parseArgs} = require('node:util')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -9,12 +10,14 @@ const path = require('node:path')
 const {loadTable} = require('../示例/跨语言嵌入/match.cjs')
 const {values,positionals} = parseArgs({allowPositionals:true,options:{
     python:{type:'string',default:'python'}, go:{type:'string'},
-    java:{type:'string'}, gson:{type:'string'}
+    java:{type:'string'}, gson:{type:'string'}, pwsh:{type:'string'}
 }})
 assert.ok(positionals.length <= 1,'只接受一份 Windows 开发器')
 assert.equal(!!values.java,!!values.gson,'Java 验收同时指定 --java 和 --gson')
+if (values.pwsh !== undefined) assert(values.pwsh.trim(),'请给出 --pwsh 的 PowerShell 7.2+ 路径')
 const tool = path.resolve(positionals[0] || 'qimo.exe')
 const sample = f => path.join(__dirname,'..','示例','跨语言嵌入',f)
+const psArgs = ['-NoLogo','-NoProfile','-NonInteractive','-File']
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'qimo-embed-'))
 const tables = path.join(root,'跨语言 📚')
 const file = name => path.join(tables,name)
@@ -35,6 +38,9 @@ function run(exe,args,{input,fail,cwd}={}) {
     return r.stdout
 }
 function prepare() {
+    if (values.pwsh) {
+        hosts.push(['C#/.NET',values.pwsh,[...psArgs,sample('match.ps1')],'dll'])
+    }
     if (values.go) {
         const exe = file('Go 调用.exe')
         run(values.go,['build','-trimpath','-buildvcs=false','-o',exe,sample('match_windows_amd64.go')])
@@ -84,6 +90,77 @@ function compare(source,name,tests,reject,contract) {
     console.log('通过  刻印',name,tests.length,'组有效输入，',reject.length,'组拒绝')
     return {meta,decide}
 }
+function checkDotNet() {
+    const exe = values.pwsh
+    const flags = [...psArgs,sample('match.ps1')]
+    const price = file('寄费.dll')
+    const digest = createHash('sha256').update(fs.readFileSync(price)).digest('hex')
+    assert.deepEqual(JSON.parse(run(exe,[...flags,'-Text','-Sha256',digest,price,'邮寄','49.98'])),
+        {row:2,value:'4.50元',reason:'未满 49.99 元，收取寄费'})
+    assert.deepEqual(JSON.parse(run(exe,[...flags,'-Text',file('远界.dll'),'1','2','3','4','9007199254740993','真'])),
+        {row:4,value:'高"侧',reason:'🙂换行\n第二行'})
+    run(exe,[...flags,'-Text',price,'邮寄','49.999'],{fail:/精度/})
+    run(exe,[...flags,'-Text',price,'未知','49.99'],{fail:/枚举/})
+    run(exe,[...flags,'-Sha256','0'.repeat(64),price,'1','4999'],{fail:/SHA-256/})
+
+    // 64 为规则列数上限。单独检验动态调用到最后一个 Win64 栈参数，其他宿主沿用六列用例。
+    const fields = Array.from({length:64},(_,i)=>'列'+(i+1)+'：整数').join('，')
+    const rest = '任意，'.repeat(63)
+    const wide = file('末列.qm')
+    fs.writeFileSync(wide,'规则 末列（'+fields+'） → 文本 {\n'+
+        '    当 '+rest+'未满 9007199254740993 则 “低” 因 “阈值下方”\n'+
+        '    当 '+rest+'满 9007199254740993 则 “高” 因 “达到阈值”\n}\n',{flag:'wx'})
+    run(tool,['刻印',wide,'末列',file('末列.dll')])
+    const probe = file('重复调用.ps1')
+    fs.writeFileSync(probe,String.raw`param([string]$Source)
+$ErrorActionPreference = 'Stop'
+Add-Type -LiteralPath $Source
+function Confirm-Exception([type]$Type, [scriptblock]$Call) {
+    try { $null = & $Call } catch {
+        if ($Type.IsInstanceOfType($_.Exception.GetBaseException())) { return }
+        throw
+    }
+    throw "应抛出 $Type"
+}
+$file = Join-Path $PSScriptRoot '寄费.dll'
+$price = [Qimo.RuleTable]::new($file)
+$wide = $null
+try {
+    if ($price.Name -ne '寄费' -or $price.InputCount -ne 2 -or $price.OutputScale -ne 2) { throw '元数据不符' }
+    $wide = [Qimo.RuleTable]::new((Join-Path $PSScriptRoot '末列.dll'))
+    if ($wide.InputCount -ne 64) { throw '列数不符' }
+    $xs = [long[]]::new(64)
+    foreach ($i in 1..3) {
+        if ($price.Decide(1,4998).Row -ne 2 -or $price.DecideText('邮寄','49.99').Row -ne 3) { throw '定点边界错误' }
+        if ($price.DecideText('邮寄','-0.01').Value -ne '4.50元') { throw '负刻度错误' }
+        $xs[63] = [long]::Parse('9007199254740992')
+        if ($wide.Decide($xs).Value -ne '低') { throw '末列低值错误' }
+        $xs[63]++
+        $answer = $wide.Decide($xs)
+        if ($answer.Row -ne 2 -or $answer.Value -ne '高' -or $answer.Reason -ne '达到阈值') { throw '末列高值错误' }
+    }
+    if ($price.DecideText('邮寄','-92233720368547758.08').Row -ne 2) { throw '最小刻度错误' }
+    if ($price.DecideText('邮寄','92233720368547758.07').Row -ne 3) { throw '最大刻度错误' }
+    Confirm-Exception ([OverflowException]) { $price.DecideText('邮寄','-92233720368547758.09') }
+    Confirm-Exception ([OverflowException]) { $price.DecideText('邮寄','92233720368547758.08') }
+    Confirm-Exception ([FormatException]) { $price.DecideText('邮寄','1e2') }
+    Confirm-Exception ([ArgumentException]) { $price.Decide(2,4998) }
+    if ($price.DecideRaw('0','-1').Row -ne 1) { throw '拒绝后不能复用' }
+} finally {
+    $price.Dispose()
+    if ($null -ne $wide) { $wide.Dispose() }
+}
+$price.Dispose()
+Confirm-Exception ([ObjectDisposedException]) { $price.Decide(0,0) }
+# 已卸载的本轮临时文件可以独占打开。只取文件句柄，不改动字节。
+[IO.File]::Open($file, 'Open', 'ReadWrite', 'None').Dispose()
+$again = [Qimo.RuleTable]::new($file)
+try { if ($again.DecideText('邮寄','49.9').Row -ne 2) { throw '重载失败' } }
+finally { $again.Dispose() }
+`,{flag:'wx'})
+    run(exe,[...psArgs,probe,sample('QimoRuleTable.cs')])
+    console.log('通过  C#/.NET 摘要、枚举、定点、64 列、重复调用和释放')
+}
 try {
     fs.mkdirSync(tables)
     prepare()
@@ -126,6 +203,7 @@ try {
         test('9007199254740993',1,4),
         test('9223372036854775807',1,4)
     ],[[[1,2,3,4,0,2],/输入不合法/]])
+    if (values.pwsh) checkDotNet()
     console.log('通过  直接嵌入',hosts.map(h=>h[0]).join('、'),'，行号、结果、依据与规则源一致')
 } finally {
     fs.rmSync(root,{recursive:true,force:true,maxRetries:4})

@@ -754,6 +754,9 @@ func command(argv []string) error {
 	if cmd == "接口快照" || cmd == "兼容" {
 		return frontEnd.snapshot(argv)
 	}
+	if cmd == "刻印" {
+		return frontEnd.imprint(argv)
+	}
 	if cmd == "守约" || cmd == "严守" {
 		return frontEnd.agreement(argv)
 	}

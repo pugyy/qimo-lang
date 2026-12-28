@@ -50,6 +50,23 @@ jobs:
         run: |
           $seed = Join-Path $env:RUNNER_TEMP 'seed/Qimo-1.0.0-Standalone/qimo.exe'
           .\工具\工业验收.ps1 -Tool $seed -ExpectedSHA256 '12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e' -Stress -ExportTools "$env:RUNNER_TEMP/native"
+      - name: 在实际浏览器里离线重放借书练习、查表与金额边界
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $deps = Join-Path $env:RUNNER_TEMP qimo-browser
+          New-Item -ItemType Directory -Path $deps | Out-Null
+          Copy-Item -LiteralPath '工具/浏览器/package.json','工具/浏览器/package-lock.json' -Destination $deps
+          npm ci --prefix $deps --ignore-scripts --no-audit --no-fund
+          $env:NODE_PATH = Join-Path $deps node_modules
+          $browser = @(
+            "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+            "$env:ProgramFiles/Microsoft/Edge/Application/msedge.exe"
+            "$env:ProgramFiles/Google/Chrome/Application/chrome.exe"
+          ) | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1
+          if (!$browser) {throw '没有找到 Edge 或 Chrome'}
+          node 工具/浏览器/验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/契墨研习台.html" $browser
       - name: 验证每个入口的产物、权限和应当失败的反例
         shell: pwsh
         run: |
@@ -79,6 +96,9 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP native
           node 工具/IR验证.cjs
           node 工具/控制流验收.cjs
+          node 工具/参照/验收.cjs
+          node 工具/规范验收.cjs "$out/qimo.exe"
+          node 工具/刻印验收.cjs "$out/qimo.exe" "$out/imprint.json"
           node 工具/IR验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/ir.json"
           foreach ($name in '基座.qm','网基.qm') {
             [IO.File]::Copy((Join-Path $out $name), (Join-Path $PWD "内核/$name"), $false)
@@ -115,7 +135,7 @@ jobs:
       - name: 以真实跟踪、堆快照和竞争报告核对工具导出
         shell: pwsh
         run: node 工具/观测验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
-      - name: 刻印同一规则，核对 Node.js、Python、Go 与 Java
+      - name: 刻印同一规则，核对 Node.js、Python、Go、Java 与 C#
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -123,7 +143,10 @@ jobs:
           $java = Join-Path $env:JAVA_HOME_25_X64 bin/java.exe
           Invoke-WebRequest -Uri 'https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar' -OutFile $jar -MaximumRetryCount 2
           if ((Get-FileHash -LiteralPath $jar).Hash -ne 'DD0CE1B55A3ED2080CB70F9C655850CDA86C206862310009DCB5E5C95265A5E0') { throw 'Gson 摘要不符' }
-          node 工具/嵌入验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" --go go --java $java --gson $jar
+          node 工具/嵌入验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" --go go --java $java --gson $jar --pwsh pwsh
+      - name: 离线核对十万条业务记录、版本差异与缺失日期
+        shell: pwsh
+        run: node 工具/试点验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
       - name: 从固定历史源码构建独立 QVM 前端与运行器
         shell: pwsh
         run: |
@@ -150,6 +173,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw '整数语义差分失败'}
           node --no-warnings 工具/组合差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/composition.json"
           if ($LASTEXITCODE -ne 0) {throw '组合语义差分失败'}
+          node --no-warnings 工具/参照验收.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --report "$env:RUNNER_TEMP/native/reference.json"
+          if ($LASTEXITCODE -ne 0) {throw '契约参照执行失败'}
           node 工具/契约差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --report "$env:RUNNER_TEMP/native/contracts.json"
       - name: 按提交校验远程索引、签名与包测试
         if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
@@ -241,6 +266,12 @@ jobs:
           go build -mod=readonly -buildvcs=false -trimpath -o "../out/$BINARY" .
           go build -mod=readonly -buildvcs=false -trimpath -o "../repeat-$BINARY" .
           cmp "../out/$BINARY" "../repeat-$BINARY"
+          export QIMO_IMPRINT_TOOL
+          QIMO_IMPRINT_TOOL=$(node -p 'require("node:path").resolve(process.argv[1])' "../out/$BINARY" | tr -d '\r')
+          go test -mod=readonly -count=1 ./rules
+          if [[ "$TARGET" == 'linux-amd64' ]]; then
+            CGO_ENABLED=1 go test -race -mod=readonly -count=1 ./rules
+          fi
       - name: 四个随行目标同源验收
         shell: bash
         run: |
@@ -255,6 +286,10 @@ jobs:
           node 工具/管道验收.cjs "./out/$BINARY"
           node 工具/密码验收.cjs "./out/$BINARY"
           node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
+          node 工具/参照/验收.cjs
+          node 工具/规范验收.cjs "./out/$BINARY"
+          node 工具/刻印验收.cjs "./out/$BINARY" out/imprint.json
+          node 工具/试点验收.cjs "./out/$BINARY"
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
           node 工具/目标清单.cjs out/catalog.json --check
           node 工具/IR验收.cjs "./out/$BINARY" out/catalog.json out/ir.json
@@ -273,6 +308,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then n=100000; fi
           node --no-warnings 工具/语义差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/differential.json
           node --no-warnings 工具/组合差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/composition.json
+          node --no-warnings 工具/参照验收.cjs --portable --tool "./out/$BINARY" --count "$n" --report out/reference.json
           node 工具/契约差分.cjs --tool "./out/$BINARY" --count "$n" --report out/contracts.json
       - name: 从 SHA-512 锁和离线缓存分别生成可复现的 VSIX
         if: matrix.target == 'linux-amd64'
@@ -394,6 +430,7 @@ jobs:
           python3 工具/发行打包.py artifacts dist "${args[@]}"
           python3 工具/发行打包.py artifacts repeat "${args[@]}"
           diff -qr dist repeat
+          python3 -B 工具/基准复核.py dist/Qimo-verification.json --自检 >> "$GITHUB_STEP_SUMMARY"
           (cd dist && sha256sum --check Qimo-SHA256.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

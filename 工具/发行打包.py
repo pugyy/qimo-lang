@@ -204,6 +204,64 @@ def terminal_samples(terminal, ran):
     return {**samples, "controlFlow": {k: v for k, v in flow.items() if k != "executed"}}
 
 
+BENCH_SUITES = (("bench", "工具/基准", 11, 3),
+                ("business", "工具/基准/业务", 11, 4),
+                ("dictionary", "工具/基准/字典", 7, 9))
+
+
+def validate_benchmarks(src, reports, native_sha):
+    """从原始纳秒数重算中位数和回退率。三个套件须用同一套编译工具。"""
+    engines = {"native", "baseline", "go", "qvm"}
+    qvm = reports["differential"]["qvm"]
+    require(re.fullmatch(r"[0-9a-f]{64}", qvm) and qvm == reports["composition"]["qvm"],
+            "两套差分使用的 QVM 不一致")
+    machine = None
+    rows = []
+    for key, folder, samples, count in BENCH_SUITES:
+        table = reports[key]
+        suite = src[folder + "/bench.json"]
+        plan = json.loads(suite)
+        require(plan["schema"] == "qimo/bench-suite/1" and plan["source"] == "同轮.qm"
+                and plan["reference"] == "reference.go" and len(plan["cases"]) == count,
+                "基准计划与发布配置不符 " + key)
+        require(table["schema"] == "qimo/bench/1" and table["unit"] == "ns" and table["warmups"] == 1
+                and table["arch"] == "x64" and table["platform"] == "win32"
+                and table["ok"] is True and table["thresholdPercent"] == 20 and len(table["cases"]) == count,
+                "缺少本轮性能验收 " + key)
+        host = (table["cpu"].strip(), table["go"])
+        require(host[0] and host[1].startswith("go version go") and (machine is None or machine == host),
+                "基准宿主或 Go 版本不一致 " + key)
+        machine = host
+        h = table["sha256"]
+        require(h["nativeTool"] == native_sha and h["qvmTool"] == qvm
+                and h["baselineTool"] == "12646702694e84b2caaa86adb772e8bf15dd10a2859afc958f2e58e5b28b523e"
+                and h["suite"] == sha(suite) and h["source"] == sha(src[folder + "/同轮.qm"])
+                and h["reference"] == sha(src[folder + "/reference.go"])
+                and all(re.fullmatch(r"[0-9a-f]{64}", h[name + "Exe"]) for name in engines),
+                "基准工具、输入清单或参考程序与提交不符 " + key)
+        for case, trial in zip(table["cases"], plan["cases"]):
+            title = trial["name"]
+            require({k: case[k] for k in ("name", "args", "expected")} == trial,
+                    "基准输入、次序或校验值不符 " + title)
+            readings = case["raw"]
+            require(set(readings) == engines and all(isinstance(series, list) and
+                    len(series) in (samples, samples * 3) and all(type(v) is int and 0 < v < 2**53 for v in series)
+                    for series in readings.values()), "性能样本缺失或取值无效 " + title)
+            initial = {k: sorted(v[:samples])[samples // 2] for k, v in readings.items()}
+            extra = initial["native"] > initial["baseline"] * 1.2
+            rounds = samples * (3 if extra else 1)
+            require(all(len(v) == rounds for v in readings.values()), "基准追加样本与首轮结果不符 " + title)
+            med = {k: sorted(v)[rounds // 2] for k, v in readings.items()}
+            change = (med["native"] / med["baseline"] - 1) * 100
+            require(med == case["median"] and type(case["changePercent"]) in (float, int)
+                    and abs(change - case["changePercent"]) < 1e-9,
+                    "中位数或回退率与原始样本不符 " + title)
+            require(case["ok"] is True and med["native"] * 100 <= med["baseline"] * 120,
+                    "相对历史原生中位数回退超过 20% " + title)
+            rows.append((title, med, change, rounds))
+    return rows
+
+
 def validate_reports(src, records, proof, reports, catalog, assets):
     native = records / NATIVE
     for name in ("registry", "box", "review"):
@@ -248,6 +306,26 @@ def validate_reports(src, records, proof, reports, catalog, assets):
             all(re.fullmatch(r"[0-9a-f]{64}", randomized[key]) for key in
                 ("sourceSHA256", "modelSHA256", "resultSHA256")), "随机保证枚举或工具身份不符")
     reports["contracts"] = randomized
+    interpreter = json.loads(read(native / "reference.json"))
+    require(interpreter["schema"] == "qimo/reference/1" and interpreter["seed"] == 20261228 and
+            interpreter["count"] == interpreter["generated"] == n and interpreter["entries"] == 22 and
+            interpreter["tests"] == 3 and interpreter["checks"] == 64 and
+            interpreter["tool"] == reports["differential"]["tool"] and
+            interpreter["targets"] == ["windows-x64", "WASI"] and
+            interpreter["aborts"] == {"E301": 4, "E110": 3} and
+            min(interpreter["success"], interpreter["direct"], interpreter["propagated"]) > 0 and
+            sum(interpreter[k] for k in ("success", "direct", "propagated")) == n and
+            all(re.fullmatch(r"[0-9a-f]{64}", interpreter[k]) for k in ("sourceSHA256", "resultSHA256")),
+            "源码参照执行范围不完整")
+    reports["reference"] = interpreter
+    imprint = json.loads(read(native / "imprint.json"))
+    require(imprint["schema"] == "qimo/imprint/1" and imprint["tool"] == interpreter["tool"] and
+            imprint["builds"] == 9 and imprint["rejections"] == 8 and set(imprint["digests"]) == {"借期", "寄费"} and
+            all(set(table) == {"wasm", "dll", "exe"} and all(re.fullmatch(r"[0-9a-f]{64}", digest)
+                for digest in table.values()) for table in imprint["digests"].values()) and
+            len({digest for table in imprint["digests"].values() for digest in table.values()}) == 6,
+            "刻印验收记录不完整")
+    reports["imprint"] = imprint
     require(reports["registry"]["indexSHA256"] == sha(src["packages/index.json"]) and
             reports["registry"]["publicSHA256"] == sha(src["packages/qimo.qpub"]),
             "官方仓库与本次互验的内容不符")
@@ -277,6 +355,13 @@ def validate_reports(src, records, proof, reports, catalog, assets):
         require(json.loads(read(d / "value-flow.json")) == flow, "值流图或编译器全量验收不一致 " + target)
         require(json.loads(read(d / "contracts.json")) == {**randomized, "tool": host["sha256"]},
                 "随机保证与枚举结果不一致 " + target)
+        require(json.loads(read(d / "reference.json")) ==
+                {**interpreter, "tool": host["sha256"], "targets": [verifiers[target]], "checks": 22},
+                "源码参照执行记录不一致 " + target)
+        require(json.loads(read(d / "imprint.json")) == {**imprint, "tool": host["sha256"]},
+                "刻印输出或拒绝条件不一致 " + target)
+        host["imprint"] = {"builds": imprint["builds"], "rejections": imprint["rejections"]}
+        host["reference"] = {"checks": 22, "target": verifiers[target], "resultSHA256": interpreter["resultSHA256"]}
         host["contracts"] = {k: randomized[k] for k in ("count", "modelSHA256", "sourceSHA256", "resultSHA256")}
         for key in ("ir", "catalog", "registry", "box", "review", "escape"):
             value = json.loads(read(d / (key + ".json")))
@@ -360,10 +445,7 @@ def assemble(src, records, tag, commit, strict):
     for key in ("differential", "composition"):
         require(reports[key]["tool"] == sha(files["qimo.exe"]) and
                 reports[key]["count"] >= (100000 if strict else 4096), "缺少本轮差分 " + key)
-    for key in ("bench", "business", "dictionary"):
-        bench = reports[key]
-        require(bench["sha256"]["nativeTool"] == sha(files["qimo.exe"]) and bench["ok"] is True
-                and bench["thresholdPercent"] == 20, "缺少本轮性能验收 " + key)
+    validate_benchmarks(src, reports, sha(files["qimo.exe"]))
     assets["Qimo-verification.json"] = encoded({"schema": "qimo/verification/1", "commit": commit, **reports})
     index = json.loads(src["packages/index.json"])
     require(index["Format"] == 3 and index["revision"] > 0 and index["issuedAt"] < index["expiresAt"],
