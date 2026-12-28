@@ -6,8 +6,8 @@
         输出（“qimoc 版本 [--json]”）
         输出（“qimoc 检查|权限|严查|资源检查 [--工程] [--json] [--en]”）
         输出（“qimoc 体检 [--工程] [--json]  ·  qimoc 布局 [--工程]  ·  qimoc 格式  ·  qimoc 助写”）
-        输出（“qimoc 编译 --目标 linux-x64|macos-arm64|wasi [--测试] [--工程]”）
-        输出（“qimoc 自举 --目标 linux-x64|macos-arm64|wasi”）
+        输出（“qimoc 编译 --目标 linux-x64|linux-arm64|macos-arm64|wasi [--测试] [--工程]”）
+        输出（“qimoc 自举 --目标 linux-x64|linux-arm64|macos-arm64|wasi”）
         输出（“qimoc 契单|接口快照 [--工程] [--行为]”）
         输出（“qimoc 变更 表名 [--禁止改值|--禁止变化] [--工程]　标准输入给出旧、新、约、明细和可选限改的 JSON”）
         输出（“qimoc 目标|判表|反推|试判|求变|趋势|生成测试|说明 [参数...]”）
@@ -49,7 +49,7 @@
         i = i+1
     }
     若 命 == “编译” 或 命 == “自举” {
-        若 目标 != “linux-x64” 且 目标 != “macos-arm64” 且 目标 != “wasi” {
+        若 目标 != “linux-x64” 且 目标 != “linux-arm64” 且 目标 != “macos-arm64” 且 目标 != “wasi” {
             终止（“E001”，“请用 --目标 指定可用架构”）
         }
         接 文 = 标准输入（） 否则 错 { 终止（“E402”，错） }

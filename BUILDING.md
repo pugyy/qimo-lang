@@ -1,33 +1,32 @@
 # 用契墨重建契墨
 
-**适用本次 V1.0.0 的 Windows x64 工具和源码。** 自举从一个受信的 `qimo.exe` 开始。内核、工作台和两套代码生成器都随源码提供。重建不需要 Go、.NET SDK、bflat、Python、Node、C 编译器或外部汇编器。
+本文对应 [V1.0.0 · build.20261228](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228)。请在受信任的源码目录里操作。自举会执行刚生成的编译器。下面每个输出目录或文件都需使用新名称。
 
-## 取得同一套输入
+| 手里的输入 | 可做的事 |
+|---|---|
+| [Windows x64 完整包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-x64.zip) | 直接编译应用、自举和复建离线网页。包括两份生成的运行库和 VSIX |
+| [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Standalone-Windows-x64.zip) | 使用同样的三份 EXE、示例、手册和签名包目录。自举时另取对应标签的内核源码 |
+| [Git 源码](https://github.com/pugyy/qimo-lang/tree/v1.0.0%2Bbuild.20261228) | 用一个已核验的同版 `qimo.exe` 引导，或使用 Node.js 从头生成种子。仓库不跟踪 `基座.qm`、`网基.qm`、`front.wasm` 和离线 HTML |
 
-- 最简单的方式是下载[完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip)。先核对[发布摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt)，再解压到新目录。
-- 也可取[对应标签的源码](https://github.com/pugyy/qimo-lang/tree/v1.0.0%2Bbuild.20261227)，把本次[精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip)中的 `qimo.exe` 放在源码根目录。GitHub 自动生成的源码压缩包不带可执行种子。
-- 早先使用相同版本名的工具与本次不同。请将 `.\qimo.exe 版本 --json` 的 `toolSHA256` 与[验证记录](docs/验证.md)对照。不要把不同版的内核、网页素材和种子混放。
+先核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-SHA256.txt)和[构建清单](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-build.json)。清单把提交号、工具摘要和索引修订号放在一起。请从已信任的渠道取得摘要。仅比较同一下载位置的文件与摘要无法排除两者一起被替换。
 
-## 从三行命令开始
+## Windows 原生自举
 
-在根目录打开 PowerShell。每次选择尚不存在的新目录。路径里有空格时请加引号。
+在完整包根目录打开 PowerShell。使用同一标签的 Git 源码时，将新构建的 `qimo.exe` 或来自精简包的同版 `qimo.exe` 放在根目录。以下流程仅需契墨工具及系统组件。
 
 ~~~powershell
+.\qimo.exe 版本 --json
 .\qimo.exe 自检
-.\qimo.exe 自举 重建
+.\qimo.exe 自举 重建 --内核 内核
 .\重建\qimo.exe 自检
+.\重建\qimo.exe 研习台 研习台 重建\契墨研习台.html
 ~~~
 
-自举复制受信的 `.qm` 源码和图标到新目录，忽略现成的 `基座.qm` 与 `网基.qm`。它从[本机层](内核/本机)重建两套运行库，以新编译器继续编译下一代，并比较两代的编译器、运行库、开发命令、网页运行库和工作台。中间文件保存在 `重建/复核`。输入目录里的工具保持原样。
+[自举](内核/自举.qm)复制可信源码和图标到新目录，忽略已有的两份生成运行库。它从[本机层](内核/本机)铸出运行库，用新编译器继续编译下一代，再比较编译器、开发命令、工作台与运行库。中间结果在 `重建/复核`。网页打包器读取内核、素材和根目录的 `LICENSE`，输出单文件网页。直接打开它，可以试一次「借 11 册」。
 
-`自举通过` 表示两代产物稳定。要复现这次分发的字节，还需检查是否显示「重建的开发命令与当前工具逐字节一致」。如果源码已变，即使只改注释，嵌入程序的源码摘要也可能不同。
-
-## 复核三个程序和离线网页
-
-以下从完整包根目录继续。只从 Git 源码和一个种子开始时，请将各文件摘要与[记录](docs/验证.md)对照。
+完整包可以逐个比对以下四份文件。只从 Git 和单个工具开始时，与[验证记录](docs/验证.md)比对。
 
 ~~~powershell
-.\重建\qimo.exe 研习台 研习台 重建\契墨研习台.html
 foreach ($名 in 'qimo.exe','qmcc.exe','契墨工作台.exe','契墨研习台.html') {
     $原 = (Get-FileHash -LiteralPath $名 -Algorithm SHA256).Hash
     $新 = (Get-FileHash -LiteralPath (Join-Path '重建' $名) -Algorithm SHA256).Hash
@@ -36,25 +35,40 @@ foreach ($名 in 'qimo.exe','qmcc.exe','契墨工作台.exe','契墨研习台.ht
 }
 ~~~
 
-`研习台` 的输入还包括素材目录上层的 `LICENSE`。HTML 打包器会把网页编译器、练习、界面、运行脚本和许可文本放入同一文件。用浏览器直接打开并试一次「借 11 册」。只需要网页编译器时，用 `.\重建\qimo.exe 研习台 研习台 重建\编译器.wasm`。
+## 用独立前端复核种子
 
-## 使用另一份受信的源码
-
-`自举` 默认从执行文件旁边找 `内核`，也能显式指定。开发命令本身已包含编译能力，普通用户只编译应用时不需要内核目录。
+本节使用 Node.js 24.14.1。在 Windows x64 上可直接从 Git 源码开始，机器上无需已有的契墨程序。
 
 ~~~powershell
-.\qimo.exe 自举 从源码复建 --内核 .\内核
-.\从源码复建\qmcc.exe docs/借书.qm 复建借书.exe
-.\复建借书.exe
+node 工具/异源自举.cjs --export 异源 --report 异源.json
+.\异源\qimo.exe 自检
+.\异源\qimo.exe 自举 第二代 --内核 内核
+node 工具/异源自举.cjs --compare 第二代 --report 复核.json
 ~~~
 
-单独复建图标、字表或运行库时参阅[自铸与生成文件](docs/自铸.md)。只对可信的编译器源码和素材执行这些命令。自举会运行新生成的编译器。两代字节相等可以检查复现性，不能单独证明初始种子安全或程序行为正确。
+在 Linux、macOS 上可用 `node 工具/异源自举.cjs --seed-only --report seed.json` 生成三项种子摘要。此模式不会尝试运行 Windows EXE。Windows 工作流还从固定历史种子出发，核对下载包和程序摘要，生成过渡工具，再对照两条路线的字节。可复现性检查的信任根包括对应的源码、独立 JavaScript 引导器、Node.js、系统及验证环境。两条路线仍共用被编译的契墨源文件，字节相同无法证明源程序没有缺陷。
 
-[前端](docs/自主前端.md) · [原生内核](docs/自主内核.md) · [WebAssembly 与刻印](docs/独立编译.md) · [参与和授权](CONTRIBUTING.md)
+## 编译随行宿主与独立终端编译器
 
-## 复测与发布验收
+随行版使用 Go 1.27.5 和 Node.js 24.14.1。`go generate` 从受信的 `.qm` 源码生成嵌入式编译器。macOS ARM64 启用 `CGO_ENABLED=1` 并安装原生编译工具，其他发行目标使用 `CGO_ENABLED=0`。构建依赖及对应许可见 [portable/THIRD_PARTY.md](portable/THIRD_PARTY.md)。在 Linux 或 macOS 上执行以下命令。
 
-在 Windows x64、PowerShell 7.2 或更新版本中进入解压目录。默认检查可在两种开发包中执行。完整检查需要完整包，或源码检出加 `-Tool` 指向受信的种子。测试辅助程序使用 Node.js 内置模块运行 WASI 和协议客户端，本机验证采用 Node.js 24。契墨编译应用和自举均不需要 Node.js。
+~~~sh
+cd portable
+go mod download
+go mod verify
+go generate .
+go vet ./...
+go test -count=1 ./...
+go build -mod=readonly -buildvcs=false -trimpath -o qimo .
+./qimo 自检
+./qimo 运行 ../docs/借书.qm
+~~~
+
+Windows 下输出使用 `qimo.exe`。各随行宿主能运行终端程序和受限文件区，权限与操作系统要求见[随行隔离](docs/随行隔离.md)。独立编译器 `qimoc` 的标准输入协议、Linux x64、Linux ARM64、macOS ARM64 和 WASI 四向重建见[独立编译](docs/独立编译.md)。
+
+## 验收
+
+以下脚本在 Windows x64 完整开发包中使用 PowerShell 7.2 或更高版本。源码检出也可用 `-Tool` 指定已核实的种子。
 
 ~~~powershell
 .\工具\工业验收.ps1
@@ -62,10 +76,10 @@ foreach ($名 in 'qimo.exe','qmcc.exe','契墨工作台.exe','契墨研习台.ht
 .\工具\工业验收.ps1 -Stress -RequireSameTool
 ~~~
 
-- 默认检查工具报告、七项自检、依赖摘要、算法与应用测试，以及寄单的接口兼容性。
-- `-Full` 重建当前目录的内核，用生成的工具复建网页、验证示例、调试器、包复装、语言服务、沙箱与交付流程，实际运行原生和 WASI 程序，比较增量和独立构建。需要系统允许创建 AppContainer。
-- `-Stress` 包含完整检查，并将普通函数的增量用例由 20 个模块扩大到 1,000 个。临时项目和生成物在退出时删除。
-- `-RequireSameTool` 还要求新生成的三个 EXE 分别与种子目录中的同名程序一致。编译器源码改动后首次重建时，可以先省略该项，审阅差异后再以新工具复测。
-- `-ExpectedSHA256` 在运行种子前核对指定的 64 位十六进制摘要。手动触发的仓库工作流先检查精简包和种子摘要，再用当前检出的内核执行压力检查。替换下载包时同步更新工作流中固定的摘要。
+- 默认检查工具版本、自检、示例、包锁、接口与行为基线。
+- `-Full` 需要 Node.js 和可用的 AppContainer。会重建内核和网页、比较独立引导结果，并验证文法、权限、参考文档、编辑器、竞争检查、应用打包与目标一致性。
+- `-Stress` 包含完整验收，并把增量编译用例扩大到 1,000 个模块。
+- `-RequireSameTool` 对比重建的三份 EXE 与种子旁的同名程序。源码发生变化时可先检查新一代，再以新一代重跑。
+- `-ExpectedSHA256` 在执行种子前核对 64 位十六进制 SHA-256。`-ExportTools` 保留本轮重建产物与 DDC 报告，供独立测试使用。
 
-查看[集成用例](工具/集成回归.cjs)和[当前结果](docs/验证.md)。
+所有平台的实际工具版本、命令和依赖摘要以[工作流](.github/workflows/industrial.yml)为准。另见[生成文件](docs/自铸.md)、[显式 IR](docs/显式IR.md)、[试验结果](docs/验证.md)和[发行打包](docs/发布.md)。

@@ -580,6 +580,19 @@ function targets() {
 }
 
 function delivery() {
+    // 直接复现首页命令。模板里约束整张表的文件和允许变更的文件各自独立。
+    const demo=temp('演示 书房')
+    q('新建',demo,'规则')
+    const child=name=>path.join(demo,name)
+    const changes=q('变更',child('原案.qm'),demo,'借期','--明细',child('借阅.csv'),
+        '--严约',child('借期.qmc'),'--限改',child('只改教师.qmc'),'--报告',temp('新项目借期.html'))
+    assert.match(changes,/通过\s+限改/)
+    assert.deepEqual(changes.match(/J00\d/g),['J002'])
+    assert.match(changes,/45天 → 60天/)
+    const table=temp('借期.wasm')
+    q('刻印',demo,'借期',table,'--严约',child('借期.qmc'))
+    const {decide}=require('../示例/跨语言嵌入/match.cjs').loadTable(fs.readFileSync(table))
+    assert.deepEqual(decide('教师','普通书'),{row:3,value:'60天',reason:'教学备课'})
     assert.match(fail('E301','测试','示例/反例.qm'),/重放/)
     assert.match(q('巡检','示例/小书房','--严查','--托管','--严约','示例/小书房/借期.qmc','--沙箱'),/沙箱测试通过/)
     assert.match(q('覆盖','示例/小书房','--全判表','--至少','100','--沙箱'),/100%/)

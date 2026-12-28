@@ -73,6 +73,27 @@ function New-QimoBridge([string]$Folder) {
             $s = $s.Replace('令 页 = 核词页（原文，编号，路径）','接 页 = 词元页（原文，编号） 否则 错 { 终止（错） }')
             $s = $s -creplace '终止（“(E[0-9]{3})”，(路径|清单|锁径)，(?:行号|0)，0，','终止（“[$1] ” + $2 + “ ” + '
             $s = $s -creplace '终止（“(E[0-9]{3})”，','终止（“[$1] ” + '
+            # 首发种子不能传递排序比较器。首轮用同一版在前函数做稳定插入排序。
+            # 第二轮恢复标准库的比较器排序，随后与异源重建逐字节核对。
+            if ($file.Name -eq '版本求解.qm') {
+                $sort = '排序（取值（集，名，无版本（）），版在前）'
+                if (!$s.Contains($sort)) {throw '过渡版本排序位置已改变'}
+                $s = $s.Replace($sort,'过渡排序（取值（集，名，无版本（）））') + @"
+
+函数 过渡排序（原：列表[语义版本]） → 列表[语义版本] {
+    令 可变 列 = 原
+    遍历 i，版 在 原 {
+        令 可变 j = i
+        当 j > 0 且 版在前（版，列[j-1]） {
+            列[j] = 列[j-1]
+            j = j-1
+        }
+        列[j] = 版
+    }
+    返回 列
+}
+"@
+            }
             if ($s -ceq $raw) {continue}
             $restore.Add($file.FullName,$raw)
             [IO.File]::WriteAllText($file.FullName,$s)

@@ -26,8 +26,8 @@ const batch = integer('batch',128,1,512)
 const tool = path.resolve(opt.tool || 'qimo.exe')
 const vm = opt.qvm ?? (opt.portable ? '' : process.env.QIMO_QVM || '')
 const here = process.platform+'-'+process.arch
-const local = {'win32-x64':'windows-x64','linux-x64':'linux-x64','darwin-arm64':'macos-arm64'}[here]
-if (!opt.portable && local!=='windows-x64' || !local && here!=='linux-arm64') {
+const local = {'win32-x64':'windows-x64','linux-x64':'linux-x64','linux-arm64':'linux-arm64','darwin-arm64':'macos-arm64'}[here]
+if (!opt.portable && local!=='windows-x64' || !local) {
     throw Error('原生开发工具需要 Windows x64，随行工具请指定 --portable')
 }
 const native = opt.portable ? local && local!=='windows-x64' : true

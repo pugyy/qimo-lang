@@ -1,4 +1,4 @@
-// 从 Windows 的契墨源码编译器构建三种终端编译器。随后由每种编译器独立重建全部三份。
+// 从 Windows 的契墨源码编译器构建四种终端编译器。随后由每种编译器独立重建全部四份。
 'use strict'
 const fs = require('node:fs')
 const os = require('node:os')
@@ -6,7 +6,7 @@ const path = require('node:path')
 const {spawnSync} = require('node:child_process')
 const {createHash} = require('node:crypto')
 const assert = require('node:assert/strict')
-const targets = {'linux-x64':'qimoc-linux-x64','macos-arm64':'qimoc-macos-arm64',wasi:'qimoc.wasm'}
+const targets = {'linux-x64':'qimoc-linux-x64','linux-arm64':'qimoc-linux-arm64','macos-arm64':'qimoc-macos-arm64',wasi:'qimoc.wasm'}
 const sha = b=>createHash('sha256').update(b).digest('hex')
 const [mode,inDir,other]=process.argv.slice(2)
 if(mode==='--wasi'){
@@ -39,7 +39,7 @@ if(mode==='铸端'){
     }
     target='wasi'
 }
-assert.ok(Object.hasOwn(targets,target),'用法 node 工具/端自举.cjs 铸端 新目录 Windows工具 | linux-x64|macos-arm64|wasi 目录')
+assert.ok(Object.hasOwn(targets,target),'用法 node 工具/端自举.cjs 铸端 新目录 Windows工具 | linux-x64|linux-arm64|macos-arm64|wasi 目录')
 const dir=path.resolve(inDir)
 const compiler=path.join(dir,targets[target])
 const input=fs.readFileSync(path.join(dir,'qimoc-source.json'))
@@ -58,7 +58,7 @@ for(const name of Object.keys(material.files)){
 console.log('源卷',Object.keys(material.files).length,'份',sha(input))
 const isWasi=target==='wasi'
 if(!isWasi){
-    assert.equal(here,target==='linux-x64'?'linux-x64':'darwin-arm64')
+    assert.equal(here,target==='macos-arm64'?'darwin-arm64':target)
     fs.chmodSync(compiler,0o700)
     if(here==='darwin-arm64')command('/usr/bin/codesign',['--verify','--strict',compiler],['ignore','ignore','pipe'])
 }

@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-2025
     env:
       PYTHONUTF8: '1'
-    timeout-minutes: 150
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +77,7 @@ jobs:
           python -X utf8 工具/展开验收.py --全栈 "$out"
           node --no-warnings 工具/随机散列验收.cjs "$out/qmcc.exe"
           node 工具/普通文件验收.cjs "$out/qimo.exe"
+          node 工具/沙箱清理验收.cjs "$out/qimo.exe"
           node 工具/网络验收.cjs "$out/qimo.exe"
           node 工具/格式验收.cjs "$out/qimo.exe" --report "$out/formats.json"
           node 工具/调试验收.cjs "$out/qimo.exe"
@@ -90,7 +91,7 @@ jobs:
       - name: 核对隔离文件区的取回、撤销与任务序号
         shell: pwsh
         run: node 工具/文件区验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/box.json"
-      - name: 铸造自主终端编译器，WASI 从源码重建三份编译器
+      - name: 铸造自主终端编译器，WASI 从源码重建四份编译器
         timeout-minutes: 20
         shell: pwsh
         run: node --no-warnings 工具/端自举.cjs 铸端 "$env:RUNNER_TEMP/native/core" "$env:RUNNER_TEMP/native/qimo.exe"
@@ -174,7 +175,7 @@ jobs:
 
   portable:
     name: 随行版 ${{ matrix.target }}
-    timeout-minutes: 100
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
@@ -271,7 +272,7 @@ jobs:
           retention-days: 14
 
   compilers:
-    name: 源卷三向重建 ${{ matrix.target }}
+    name: 源卷四向重建 ${{ matrix.target }}
     needs: native
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -280,6 +281,7 @@ jobs:
       matrix:
         include:
           - {runner: ubuntu-24.04, target: linux-x64}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64}
           - {runner: macos-15, target: macos-arm64}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -358,7 +360,7 @@ jobs:
           const expectedTargets={
             'qimo-native-windows-x64':['QVM-1.1','windows-x64','WASI','BigInt'],
             'qimo-portable-windows-amd64':['WASI','BigInt'],
-            'qimo-portable-linux-arm64':['WASI','BigInt'],
+            'qimo-portable-linux-arm64':['linux-arm64','BigInt'],
             'qimo-portable-linux-amd64':['linux-x64','BigInt'],
             'qimo-portable-darwin-arm64':['macos-arm64','BigInt']
           }
@@ -419,9 +421,9 @@ jobs:
           assert.ok(registries[0].revision>0)
           console.log('五路签名仓库、锁文件和复装逐项一致', registries[0].chosen.lockSHA256)
           const native=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/terminal.json')))
-          for (const target of ['linux-x64','macos-arm64']) {
+          for (const target of ['linux-x64','linux-arm64','macos-arm64']) {
             const reports=native.filter(x=>x.targets.includes(target))
-            assert.equal(reports.length,4)
+            assert.equal(reports.length,5)
             assert.equal(reports.filter(x=>x.ran===all[0].built).length,1)
             const imgs=x=>x.rows.map(r=>[r.source,r.entry,r[target]])
             for(const x of reports){
@@ -431,7 +433,37 @@ jobs:
               assert.equal(x.rows.length,all[0].rows.length)
               assert.equal(x.rows.filter(r=>/^[a-f0-9]{64}$/.test(r[target])).length,all[0].built)
             }
-            console.log(target,'四份原生映像逐项一致，系统直接执行',all[0].built,'项')
+            console.log(target,'五份原生映像逐项一致，系统直接执行',all[0].built,'项')
           }
           console.log('五份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
           JS
+
+  release:
+    name: 从同一提交和验收制品重建两份发行目录
+    needs: [consensus, compilers, interoperability]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+      - name: 对照源卷、自举、压缩包、宿主架构和差分记录
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--commit "$GITHUB_SHA")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 工具/发行打包.py artifacts dist "${args[@]}"
+          python3 工具/发行打包.py artifacts repeat "${args[@]}"
+          diff -qr dist repeat
+          (cd dist && sha256sum --check Qimo-SHA256.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qimo-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

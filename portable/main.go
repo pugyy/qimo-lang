@@ -86,33 +86,67 @@ func (frontEnd compiler) project(arg string, flags ...string) ([]byte, error) {
 }
 
 func (frontEnd compiler) readProject(arg, mode string, machine bool, flags ...string) ([]byte, error) {
-	return frontEnd.readSources(arg, mode, machine, nil, frontEnd.compile, flags...)
+	entry, err := locateSource(arg, nil)
+	if err != nil {
+		return nil, err
+	}
+	return frontEnd.readSources(entry, mode, machine, nil, frontEnd.compile, flags...)
 }
 
 type compileSource func(string, []byte, []string) ([]byte, error)
 
-// The LSP host supplies in-memory UTF-8 overlays and captures all compiler output.
-// Resolve imports and package locks in the same order as command-line builds.
-func (frontEnd compiler) readSources(arg, mode string, machine bool, overlay map[string]string, call compileSource, flags ...string) ([]byte, error) {
+// A directory or explicit manifest selects the declared entry. A .qm file
+// selects itself, but @ imports and locks belong to the nearest enclosing
+// project, just as in 内核/工程.qm. Never reinterpret a standalone file as
+// an entry in an unrelated volume root.
+type sourceEntry struct {
+	folder, main string
+}
+
+func locateSource(arg string, overlay map[string]string) (sourceEntry, error) {
 	abs, e := filepath.Abs(arg)
 	if e != nil {
-		return nil, e
+		return sourceEntry{}, e
 	}
 	entry, e := os.Lstat(abs)
 	_, open := overlay[editorKey(abs)]
 	if e != nil && (!open || !errors.Is(e, fs.ErrNotExist)) {
-		return nil, e
+		return sourceEntry{}, e
 	}
 	if entry != nil && entry.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("入口不得为链接 [E402]")
+		return sourceEntry{}, fmt.Errorf("入口不得为链接 [E402]")
 	}
-	folder, main := abs, ""
-	if entry == nil || !entry.IsDir() {
-		folder = filepath.Dir(abs)
-		if filepath.Base(abs) != "契墨.json" {
-			main = filepath.Base(abs)
+	if entry != nil && entry.IsDir() {
+		return sourceEntry{folder: abs}, nil
+	}
+	folder := filepath.Dir(abs)
+	if filepath.Base(abs) == "契墨.json" {
+		return sourceEntry{folder: folder}, nil
+	}
+	for dir := folder; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		manifest, err := os.Lstat(filepath.Join(dir, "契墨.json"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return sourceEntry{}, err
+		}
+		if !manifest.Mode().IsRegular() || manifest.Size() > 1<<20 {
+			return sourceEntry{}, fmt.Errorf("契墨.json 须为不超过 1 MiB 的普通文件 [E402]")
+		}
+		name, err := filepath.Rel(dir, abs)
+		if err != nil {
+			return sourceEntry{}, err
+		}
+		return sourceEntry{dir, filepath.ToSlash(name)}, nil
 	}
+	return sourceEntry{folder, filepath.Base(abs)}, nil
+}
+
+// The LSP host supplies in-memory UTF-8 overlays and captures all compiler output.
+// Resolve imports and package locks in the same order as command-line builds.
+func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine bool, overlay map[string]string, call compileSource, flags ...string) ([]byte, error) {
+	folder, main := entry.folder, entry.main
 	root, e := os.OpenRoot(folder)
 	if e != nil {
 		return nil, e
@@ -128,10 +162,19 @@ func (frontEnd compiler) readSources(arg, mode string, machine bool, overlay map
 			var m struct {
 				Main string `json:"入口"`
 			}
-			if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &m) != nil || m.Main == "" {
+			if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &m) != nil || !strings.HasSuffix(m.Main, ".qm") {
 				return nil, fmt.Errorf("契墨.json 需要有效入口 [E402]")
 			}
-			main = strings.ReplaceAll(m.Main, "\\", "/")
+			// Accept explicit current-directory components as the native
+			// compiler does. Preserve empty and ".." components for rejection.
+			parts := strings.Split(strings.ReplaceAll(m.Main, "\\", "/"), "/")
+			kept := parts[:0]
+			for _, part := range parts {
+				if part != "." {
+					kept = append(kept, part)
+				}
+			}
+			main = strings.Join(kept, "/")
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
@@ -664,7 +707,7 @@ func command(argv []string) error {
 	if cmd == "签库" {
 		return frontEnd.signRepository(argv)
 	}
-	if cmd == "入库" || cmd == "撤回" {
+	if cmd == "入库" || cmd == "撤回" || cmd == "弃用" {
 		return frontEnd.updateRepository(argv)
 	}
 	if cmd == "--入库验测" && len(argv) == 1 {

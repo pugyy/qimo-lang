@@ -21,6 +21,251 @@
     若 非 长(folder) { 返回 0 }
     返回 folder
 }
+# 沙箱登记是可选的恢复路径。原始随机数绝不交给来宾，配置名和票号取同一摘要的不同半段。
+# 当前用户的 DPAPI 封存创建时确认过的目录身份和两端进程身份。外部输入只可选择票号。
+布局 箱凭 {
+    签, 种子[4], 卷号, 文件号, 创建时刻, 宿主号, 宿主起点, 孩子号, 孩子起点
+}
+布局 箱登 { 凭据, 摘要值, 票号, 门, 注册表, 封文, 未停止 }
+常量 箱用户键 = -2147483647
+常量 箱票上限 = 4096
+函数 箱票键() { 返回 宽(文("Software\\Qimo\\SandboxTicketsV1")) }
+函数 箱凭摘要(p) {
+    令 h=0
+    若 派(系统(6,"BCryptOpenAlgorithmProvider"),址(h),宽(文("SHA256")),0,0)!=0 { 返回 0 }
+    令 hash=新文(0,32)
+    令 rc=派(系统(6,"BCryptHash"),h,0,0,p+箱凭.种子,32,数据(hash),32)
+    派(系统(6,"BCryptCloseAlgorithmProvider"),h,0)
+    若 rc!=0 { 返回 0 }
+    返回 编解(hash,1)
+}
+函数 箱名据(hash) { 返回 合(文("Qimo.Box."),新文(数据(hash),32)) }
+函数 箱号据(hash) { 返回 新文(数据(hash)+32,32) }
+函数 箱号可用(id) {
+    若 长(id)!=32 { 返回 0 }
+    令 i=0
+    当 i<32 {
+        令 ch=字节(数据(id)+i)
+        若 非 (ch>=48 且 ch<=57 或 ch>=65 且 ch<=70) { 返回 0 }
+        i=i+1
+    }
+    返回 1
+}
+函数 箱封存(p) {
+    令 v=数据(新文(0,32)); 存(v,箱凭.大小); 存(v+8,p)
+    若 非 派(系统(8,"CryptProtectData"),v,0,0,0,0,1,v+16) { 返回 0 }
+    令 n=低字(v+16); 令 buf=取(v+24); 令 data=0
+    若 buf 且 n>0 且 n<=箱票上限 { data=新文(buf,n) }
+    LocalFree(buf)
+    返回 data
+}
+函数 箱开封(blob) {
+    令 v=数据(新文(0,32)); 存(v,长(blob)); 存(v+8,数据(blob))
+    若 非 派(系统(8,"CryptUnprotectData"),v,0,0,0,0,1,v+16) { 返回 0 }
+    令 n=低字(v+16); 令 buf=取(v+24); 令 p=0
+    若 buf 且 n==箱凭.大小 且 同串(buf,"QIMOSBX1",8) { p=数据(新文(buf,n)) }
+    若 buf { 清(buf,n); LocalFree(buf) }
+    返回 p
+}
+函数 箱开门(id) {
+    令 name=宽(合(文("Global\\Qimo.Sandbox.V1."),id))
+    令 h=派(系统(0,"CreateMutexW"),0,0,name)
+    若 非 h { 返回 0 }
+    令 state=WaitForSingleObject(h,0)
+    若 state==0 或 state==128 { 返回 h }
+    CloseHandle(h)
+    返回 0
+}
+函数 箱关门(h) {
+    若 h { 派(系统(0,"ReleaseMutex"),h); CloseHandle(h) }
+}
+函数 箱目录指纹(sid,p,save) {
+    令 folder=箱位置(sid)
+    若 非 folder { 返回 0 }
+    令 h=CreateFileW(宽(folder),128,3,0,3,35651584,0)
+    若 h== -1 { 返回 0 }
+    令 f=数据(新文(0,64))
+    令 ok=派(系统(0,"GetFileType"),h)==1 且 派(系统(0,"GetFileInformationByHandle"),h,f)
+    CloseHandle(h)
+    若 非 ok 或 (低字(f) & 1040)!=16 或 非 低字(f+28) 或 非 取(f+44) 或 非 取(f+4) { 返回 0 }
+    若 save {
+        存(p+箱凭.卷号,低字(f+28)); 存(p+箱凭.文件号,取(f+44)); 存(p+箱凭.创建时刻,取(f+4))
+        返回 1
+    }
+    返回 取(p+箱凭.卷号)==低字(f+28) 且 取(p+箱凭.文件号)==取(f+44) 且 取(p+箱凭.创建时刻)==取(f+4)
+}
+函数 箱查目录(name,p) {
+    令 sid=0
+    若 派(系统(11,"DeriveAppContainerSidFromAppContainerName"),宽(name),址(sid))!=0 或 非 sid { 返回 0 }
+    令 ok=箱目录指纹(sid,p,0)
+    派(系统(12,"FreeSid"),sid)
+    返回 ok
+}
+函数 箱进程起点(h) {
+    令 start=0; 令 end=0; 令 kernel=0; 令 user=0
+    若 非 派(系统(0,"GetProcessTimes"),h,址(start),址(end),址(kernel),址(user)) { 返回 0 }
+    返回 start
+}
+# 0 为已退出；1 为活跃；拒绝访问、PID 被重用或查询不完整均属未知。
+函数 箱进程态(id,stamp) {
+    若 id<=0 或 id>4294967295 或 stamp<=0 { 返回 -1 }
+    令 h=派(系统(0,"OpenProcess"),1052672,0,id)
+    若 非 h {
+        若 GetLastError()==87 { 返回 0 }
+        返回 -1
+    }
+    令 actual=箱进程起点(h)
+    令 wait=WaitForSingleObject(h,0)
+    CloseHandle(h)
+    若 actual!=stamp { 返回 -1 }
+    若 wait==0 { 返回 0 }
+    若 wait==258 { 返回 1 }
+    返回 -1
+}
+函数 箱取票(key,id) {
+    令 n=箱票上限; 令 kind=0; 令 v=数据(新文(0,n))
+    若 派(系统(12,"RegQueryValueExW"),key,宽(id),0,址(kind),v,址(n)) 或 kind!=3 或 n<=0 或 n>箱票上限 { 返回 0 }
+    返回 新文(v,n)
+}
+函数 箱销票(key,id,blob) {
+    令 now=箱取票(key,id)
+    若 非 now 或 非 文同(now,blob) { 返回 0 }
+    返回 派(系统(12,"RegDeleteValueW"),key,宽(id))==0
+}
+函数 箱登记(ticket,s) {
+    令 hash=取(ticket+箱登.摘要值)
+    若 非 hash { 返回 0 }
+    令 p=取(ticket+箱登.凭据)
+    存(p+箱凭.宿主号,派(系统(0,"GetCurrentProcessId")) & 4294967295)
+    存(p+箱凭.宿主起点,箱进程起点(-1))
+    存(p+箱凭.孩子号,低字(s+192))
+    存(p+箱凭.孩子起点,箱进程起点(取(s+176)))
+    若 非 取(p+箱凭.宿主号) 或 非 取(p+箱凭.宿主起点) 或 非 取(p+箱凭.孩子号) 或 非 取(p+箱凭.孩子起点) { 返回 0 }
+    令 blob=箱封存(p)
+    若 非 blob { 返回 0 }
+    令 id=箱号据(hash)
+    令 gate=箱开门(id)
+    若 非 gate { 返回 0 }
+    令 key=0; 令 which=0
+    令 ok=派(系统(12,"RegCreateKeyExW"),箱用户键,箱票键(),0,0,0,3,0,址(key),址(which))==0
+    若 ok {
+        令 n=0
+        ok=派(系统(12,"RegQueryValueExW"),key,宽(id),0,0,0,址(n))==2
+        若 ok { ok=派(系统(12,"RegSetValueExW"),key,宽(id),0,3,数据(blob),长(blob))==0 }
+    }
+    若 非 ok {
+        若 key { 派(系统(12,"RegCloseKey"),key) }
+        箱关门(gate)
+        返回 0
+    }
+    存(ticket+箱登.门,gate); 存(ticket+箱登.票号,id)
+    存(ticket+箱登.注册表,key); 存(ticket+箱登.封文,blob)
+    返回 1
+}
+函数 箱落锁(ticket,removed) {
+    令 key=取(ticket+箱登.注册表)
+    若 key {
+        若 removed { 箱销票(key,取(ticket+箱登.票号),取(ticket+箱登.封文)) }
+        派(系统(12,"RegCloseKey"),key)
+    }
+    箱关门(取(ticket+箱登.门))
+    清(取(ticket+箱登.凭据),箱凭.大小)
+}
+函数 箱核启动(s,caps,ticket) {
+    若 非 已隔离(取(s+176),取(caps)) { 返回 0 }
+    # 先校验令牌和作业，在来宾首条指令前登记。普通进程不传票据，登记失败也不放宽隔离。
+    伴用(隔离程序) {
+        若 ticket {
+            箱登记(ticket,s)
+            清(取(ticket+箱登.凭据)+箱凭.种子,32)
+        }
+    }
+    返回 1
+}
+# 系统负责销毁配置，不自行遍历工作目录。允许临时扫描器在退出后短时持有成品句柄。
+函数 箱销配置(name,p) {
+    令 tries=0; 令 wait=25
+    当 1 {
+        若 (非 p 或 箱查目录(窄(name),p)) 且 派(系统(11,"DeleteAppContainerProfile"),name)==0 { 返回 1 }
+        若 tries==8 { 返回 0 }
+        Sleep(wait); 若 wait<800 { wait=wait*2 }; tries=tries+1
+    }
+    返回 0
+}
+函数 箱查一票(key,id,confirm) {
+    令 blob=箱取票(key,id)
+    若 非 blob { 返回 0 }
+    令 p=箱开封(blob)
+    若 非 p { 返回 0 }
+    令 hash=箱凭摘要(p)
+    清(p+箱凭.种子,32)
+    若 非 hash 或 非 文同(id,箱号据(hash)) { 返回 0 }
+    令 name=箱名据(hash)
+    若 非 箱查目录(name,p) { 返回 0 }
+    令 owner=取(p+箱凭.宿主号); 令 child=取(p+箱凭.孩子号)
+    令 a=箱进程态(owner,取(p+箱凭.宿主起点))
+    令 b=箱进程态(child,取(p+箱凭.孩子起点))
+    若 非 confirm {
+        令 status=文("可清理")
+        若 a<0 或 b<0 { status=文("状态未知") }
+        若 a==1 或 b==1 { status=文("活动中") }
+        令 row=合(合(合(文("票号 "),id),文(" ")),status)
+        row=合(合(row,文(" 宿主 ")),数文(owner))
+        row=合(合(row,文(" 子进程 ")),数文(child))
+        返回 合(合(row,文(" 配置 ")),name)
+    }
+    若 a 或 b { 返回 败("宿主或子进程活动中，或无法确认已退出，未清理") }
+    # 在单票互斥区重新核对原始登记。删除目标只从密封材料生成，不使用命令行、路径或目录名。
+    令 now=箱取票(key,id)
+    若 非 now 或 非 文同(now,blob) 或 非 箱查目录(name,p) { 返回 0 }
+    若 非 箱销配置(宽(name),p) { 返回 败("系统未能清理隔离配置，已保留票据") }
+    若 非 箱销票(key,id,blob) { 返回 败("系统已清理隔离配置，原票据无法移除") }
+    令 rows=列()
+    加(rows,合(文("已清理票号 "),id))
+    返回 成(rows)
+}
+函数 箱预览(key) {
+    令 rows=列(); 令 i=0
+    令 name=数据(新文(0,68))
+    当 i<1024 {
+        令 n=34
+        令 rc=派(系统(12,"RegEnumValueW"),key,i,name,址(n),0,0,0,0)
+        若 rc==259 { 返回 成(rows) }
+        若 rc!=0 且 rc!=234 { 返回 败("无法枚举本机沙箱票据") }
+        若 非 rc 且 n==32 {
+            令 id=新文(0,32); 令 j=0
+            当 j<32 且 半字(name+2*j)<128 {
+                存八(数据(id)+j,半字(name+2*j)); j=j+1
+            }
+            若 j==32 且 箱号可用(id) {
+                令 row=箱查一票(key,id,0)
+                若 row { 加(rows,row) }
+            }
+        }
+        i=i+1
+    }
+    返回 败("沙箱票据超过枚举上限，未执行清理")
+}
+函数 沙箱票据(id,confirm) {
+    若 confirm 且 非 箱号可用(id) 或 非 confirm 且 长(id) { 返回 败("清理时只接受预览中的单个票号") }
+    令 key=0; 令 access=1
+    若 confirm { access=3 }
+    # 预览只读，首次运行前没有此键时不创建任何登记。
+    令 rc=派(系统(12,"RegOpenKeyExW"),箱用户键,箱票键(),0,access,址(key))
+    若 rc==2 且 非 confirm { 返回 成(列()) }
+    若 rc!=0 { 返回 败("找不到沙箱票据或无法访问登记") }
+    令 out=0
+    若 confirm {
+        令 gate=箱开门(id)
+        若 gate {
+            out=箱查一票(key,id,1)
+            箱关门(gate)
+        } 否则 { out=败("票据活动中或无法取得独占权，未清理") }
+    } 否则 { out=箱预览(key) }
+    派(系统(12,"RegCloseKey"),key)
+    若 非 out { 返回 败("未找到可验证的沙箱票据，未清理") }
+    返回 out
+}
 函数 箱变量(out,key,value) {
     令 v=合(文(key),value)
     令 w=宽(v); 令 n=0
@@ -122,7 +367,7 @@
     }
     返回 1
 }
-函数 箱运行(caps,raw,args,files,allow,ms,live,pipe,take,inline) {
+函数 箱运行(caps,raw,args,files,allow,ms,live,pipe,take,inline,ticket) {
     令 home=箱位置(取(caps))
     若 非 home { 返回 败("无法取得 AppContainer 目录 [E305]") }
     令 work=拼路径(home,文("Work"))
@@ -150,7 +395,7 @@
         dir=CreateFileW(宽(work),128,3,0,3,35651584,0)
         若 dir== -1 { 关柄(s); 返回 败("无法锁定隔离工作目录 [E305]") }
     }
-    令 ok=起子(s,exe,line,1+live)
+    令 ok=带票起子(s,exe,line,1+live,ticket)
     关柄(s)
     清启动(s)
     令 r=0
@@ -160,6 +405,8 @@
         若 stage==2 { r=败("AppContainer 令牌或作业限制核对失败 [E305]") }
         否则 { r=二联(0,合(文("无法启动 AppContainer [E305] 系统码 "),数文(取(s+224)))) }
     }
+    关柄(s+24)
+    若 取(s+176) 且 WaitForSingleObject(取(s+176),5000)!=0 { 存(ticket+箱登.未停止,1) }
     收子(s)
     若 dir {
         令 row=项(r,0)
@@ -203,20 +450,24 @@
     权限闸(mask)
     令 raw=编解(image,0)
     若 长(raw)<512 或 半字(数据(raw))!=23117 { 返回 败("编译结果不是可执行文件 [E305]") }
-    令 nonce=新文(0,16)
-    若 派(系统(6,"BCryptGenRandom"),0,数据(nonce),16,2)!=0 { 返回 败("无法创建随机隔离标识 [E305]") }
-    令 name=宽(合(文("Qimo.Box."),编解(nonce,1)))
+    令 ticket=数据(新文(0,箱登.大小))
+    令 p=数据(新文(0,箱凭.大小)); 存(ticket+箱登.凭据,p)
+    搬(p,"QIMOSBX1",8)
+    若 派(系统(6,"BCryptGenRandom"),0,p+箱凭.种子,32,2)!=0 { 返回 败("无法创建随机隔离标识 [E305]") }
+    令 hash=箱凭摘要(p)
+    令 name=0
+    若 hash { name=宽(箱名据(hash)) }
+    否则 { name=宽(合(文("Qimo.Box."),编解(新文(p+箱凭.种子,16),1))) }
     令 caps=数据(新文(0,24))
     令 hr=派(系统(11,"CreateAppContainerProfile"),name,name,name,0,0,caps)
     若 hr!=0 或 非 取(caps) { 返回 败("无法创建 AppContainer，不会在沙箱外运行 [E305]") }
-    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take,inline)
+    若 hash 且 箱目录指纹(取(caps),p,1) { 存(ticket+箱登.摘要值,hash) }
+    令 r=箱运行(caps,raw,项(opts,0),项(opts,1),项(项(opts,2),1),ms,live,pipe,take,inline,ticket)
     派(系统(12,"FreeSid"),取(caps))
-    # Defender 等过滤器可能在短时间内持有新程序。指数退避总计约 3.1 秒，
-    # 让正常清理有机会完成，同时避免把残留容器悄悄留给下一次运行。
-    令 tries=0; 令 wait=25
-    当 tries<8 {
-        若 派(系统(11,"DeleteAppContainerProfile"),name)==0 { 返回 r }
-        Sleep(wait); 若 wait<800 { wait=wait*2 }; tries=tries+1
-    }
+    令 proof=0
+    若 取(ticket+箱登.摘要值) { proof=p }
+    令 removed=非 取(ticket+箱登.未停止) 且 箱销配置(name,proof)
+    箱落锁(ticket,removed)
+    若 removed { 返回 r }
     返回 二联(0,合(文("AppContainer 清理不完整 [E305] "),窄(name)))
 }

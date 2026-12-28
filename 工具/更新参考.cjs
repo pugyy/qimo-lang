@@ -196,7 +196,7 @@ assert.ok(travelCommands.every(({name})=>nativeCommands.some(item=>item.name===n
 const sections=[...new Set(nativeCommands.map(item=>item.category))]
 const manual=[
     '# 命令参考','',tag,'',
-    'Windows 原生版提供 '+nativeCommands.length+' 个命令。三平台随行版提供 '+travel.size+' 个命令。'+code('qimo 帮助 --json')+' 返回当前工具的清单，'+code('qimo 帮助 变更')+' 单查一项。Windows 原生版还可用 '+code('qimo 帮助 --随行 --json')+' 查看另一份清单。独立终端编译器 '+code('qimoc')+' 从标准输入读取源码，详见[独立编译](独立编译.md)。','',
+    'Windows 原生版提供 '+nativeCommands.length+' 个命令。Windows x64、Linux x64、Linux ARM64 与 macOS ARM64 随行版各提供 '+travel.size+' 个命令。'+code('qimo 帮助 --json')+' 返回当前工具的清单，'+code('qimo 帮助 变更')+' 单查一项。Windows 原生版还可用 '+code('qimo 帮助 --随行 --json')+' 查看另一份清单。独立终端编译器 '+code('qimoc')+' 从标准输入读取源码，详见[独立编译](独立编译.md)。','',
     '下表第一列给出原生版的用法。随行版参数有区别时在下方另列。项目可以是入口 '+code('.qm')+' 文件或含 '+code('契墨.json')+' 的目录。方括号表示可选，竖线表示任选一项，省略号表示可以重复。标为「新」的目标须使用尚不存在的路径。','',
     '~~~powershell','.\\qimo.exe 检查 示例/小书房 --json','.\\qimo.exe 试判 示例/小书房 借期 教师 普通书','.\\qimo.exe 变更 示例/小书房/原案.qm 示例/小书房 借期 --限改 示例/小书房/只改教师.qmc','.\\qimo.exe 沙箱 示例/寄单 --带入 示例/寄单/订单.csv --取回 明细.csv 新明细.csv -- 订单.csv 明细.csv','~~~','',
     '静态命令如 '+code('检查')+'、'+code('目标')+'、'+code('判表')+' 和 '+code('变更')+' 不运行项目。执行入口、测试、调试及重放会运行代码。Windows 原生版的 '+code('运行 --受信 项目')+' 与 '+code('测试 --受信 项目')+' 允许直接使用本机权限。'+code('运行 项目 --受信')+' 会把该词当成应用参数。直接打开已生成的程序也按当前用户权限执行。','',

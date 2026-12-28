@@ -112,6 +112,89 @@ func TestEditorSessionWorkspaceLinks(t *testing.T) {
 	}
 }
 
+func TestEditorNestedProject(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	dir := t.TempDir()
+	main := filepath.Join(dir, "代码", "主程序.qm")
+	helper := filepath.Join(dir, "代码", "同级.qm")
+	dep := filepath.Join(dir, "包", "读数包.qm")
+	const lib = "函数 取数（） → 整数 { 返回 7 }\n"
+	putFile(t, dir, "契墨.json", `{"入口":"代码/主程序.qm"}`)
+	putFile(t, dir, "代码/同级.qm", "函数 示范（） → 整数 { 返回 2 }\n")
+	putFile(t, dir, "包/读数包.qm", lib)
+	putFile(t, dir, lockFile, fmt.Sprintf(`{"读数包":%q}`, sumText([]byte(lib))))
+	// The entry does not exist on disk yet. Its overlay must still resolve
+	// imports relative to the document and packages relative to the manifest.
+	const body = "引入 “@读数包” 为 库\n引入 “同级.qm” 为 辅\n输出（库.取数（））\n输出（辅.示范（））\n"
+	var out bytes.Buffer
+	s := editorSession{c: testEditorCompiler(t, ctx), state: 1, out: &out, en: true, docs: map[string]*editorDocument{}, roots: map[string]string{editorKey(dir): dir}}
+	defer s.stopWorker()
+	uri := editorURI(main)
+	version := int32(1)
+	text := body
+	var p editorParams
+	p.TextDocument.URI, p.TextDocument.Version, p.TextDocument.Text = uri, &version, &text
+	s.sync("textDocument/didOpen", main, p)
+	query := func(method string, line int) []byte {
+		t.Helper()
+		params := fmt.Sprintf(`{"textDocument":{"uri":%q},"position":{"line":%d,"character":5},"newName":"演示","context":{"includeDeclaration":true}}`, uri, line)
+		reply, failure := s.dispatch(rpcMessage{Method: "textDocument/" + method, Params: json.RawMessage(params)})
+		result, err := json.Marshal(reply)
+		if failure != nil || err != nil {
+			t.Fatalf("查询 %s 失败 %v %v", method, failure, err)
+		}
+		return result
+	}
+	for i, expected := range []string{dep, helper} {
+		var target editorFile
+		result := query("definition", 2+i)
+		if json.Unmarshal(result, &target) != nil || target.URI != editorURI(expected) {
+			t.Fatalf("未跳到 %s %s", expected, result)
+		}
+	}
+	// The package directory is excluded from workspace scans. The definition
+	// must still be included when requested alongside the reference site.
+	var refs []editorFile
+	result := query("references", 2)
+	if json.Unmarshal(result, &refs) != nil || len(refs) != 2 || refs[0].URI != uri || refs[1].URI != editorURI(dep) {
+		t.Fatalf("包引用缺少声明 %s", result)
+	}
+	var edits struct{ Changes map[string][]editorEdit }
+	result = query("rename", 3)
+	if json.Unmarshal(result, &edits) != nil || len(edits.Changes) != 2 || len(edits.Changes[uri]) != 1 || len(edits.Changes[editorURI(helper)]) != 1 {
+		t.Fatalf("跨文件改名缺少声明或引用 %s", result)
+	}
+	out.Reset()
+	version++
+	p.ContentChanges = []json.RawMessage{json.RawMessage(fmt.Sprintf(`{"text":%q}`, body+"令 错 = 错误值\n"))}
+	s.sync("textDocument/didChange", main, p)
+	frame, err := readEditorFrame(bufio.NewReader(&out))
+	var msg struct {
+		Params struct {
+			Diagnostics []struct {
+				Range   editorRange
+				Code    string
+				Message string
+			}
+		}
+	}
+	if err != nil || json.Unmarshal(frame, &msg) != nil || len(msg.Params.Diagnostics) != 1 ||
+		msg.Params.Diagnostics[0].Code != "E107" || msg.Params.Diagnostics[0].Range.Start != (editorPosition{4, 6}) {
+		t.Fatalf("子目录文稿诊断位置错误 %s %v", frame, err)
+	}
+	out.Reset()
+	version++
+	p.ContentChanges = []json.RawMessage{json.RawMessage(`{"text":"引入 “缺失.qm” 为 辅\n"}`)}
+	s.sync("textDocument/didChange", main, p)
+	frame, err = readEditorFrame(bufio.NewReader(&out))
+	if err != nil || json.Unmarshal(frame, &msg) != nil || len(msg.Params.Diagnostics) != 1 ||
+		msg.Params.Diagnostics[0].Code != "E402" || !strings.HasPrefix(msg.Params.Diagnostics[0].Message, "Cannot read the project.") ||
+		!strings.Contains(msg.Params.Diagnostics[0].Message, "缺失.qm") {
+		t.Fatalf("宿主诊断应在英文提示后保留文件名 %s %v", frame, err)
+	}
+}
+
 func TestEditorSyncAtomicVersion(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stop()

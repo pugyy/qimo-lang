@@ -760,3 +760,237 @@
 # </arm64>
     返回 指令
 }
+
+# Linux ARM64 共用 AArch64 的算术、帧、访存、参数和控制流模板。
+# 入口从内核初始栈取 argc、argv。四项系统调用为 read 63、write 64、exit 93、getrandom 278。
+# 填充和重叠搬移只在核对完整区间后执行。系统调用被信号中断时重新发起。
+函数 终端Linux臂指令（） → 列表[文本] {
+    令 可变 指令 = 终端ARM64指令（）
+# <linux-arm64>
+    # adr x24, #-64
+    # ldr w8, [x24,#8]
+    # add x26, x24, x8
+    # add x27, x26, #4, lsl #12
+    # mov x8, #1048576
+    # ldr w9, [x24,#32]
+    # stp x8, x9, [x26]
+    # ldr w8, [x24,#28]
+    # lsl x8, x8, #16
+    # str x8, [x26,#16]
+    # ldr x0, [sp]
+    # add x1, sp, #8
+    # stp x0, x1, [x26,#24]
+    # ldr w8, [x24,#12]
+    # str x8, [x26,#40]
+    # ldr w8, [x24,#36]
+    # str x8, [x26,#48]
+    # ldr w8, [x24,#4]
+    # add x25, x24, x8
+    # add x0, x27, #256, lsl #12
+    # ldr w1, [x24,#20]
+    # add x1, x24, x1
+    # ldr w2, [x24,#24]
+    # cbz x2, 2f
+    # 1:
+    # ldrb w3, [x1],#1
+    # strb w3, [x0],#1
+    # subs x2, x2, #1
+    # b.ne 1b
+    # 2:
+    # ldr w8, [x24,#16]
+    # add x8, x24, x8
+    # blr x8
+    # mov w0, wzr
+    # mov w8, #93
+    # svc #0
+    # brk #0
+    指令[256] = “18FEFF10080B40B91A03088B5B1340910802A0D2092340B9482700A9081F40B908BD70D3480B00F9E00340F9E1230091408701A9080F40B9481700F9082740B9481B00F9080740B91903088B60034491011740B90103018B021B40B9A20000B42314403803140038420400F1A1FFFF54081340B90803088B00013FD6E0031F2AA80B8052010000D4000020D4”
+    # 1:
+    # ldr w0, [sp,#48]
+    # sub w8, w0, #1
+    # cmp w8, #1
+    # b.hi 3f
+    # ldr w8, [sp,#16]
+    # cmp w8, #1
+    # b.ne 3f
+    # ldr x10, [x26,#16]
+    # ldr w8, [sp]
+    # add x8, x8, #4
+    # cmp x8, x10
+    # b.hi 3f
+    # ldr w8, [sp,#32]
+    # add x9, x8, #8
+    # cmp x9, x10
+    # b.hi 3f
+    # add x8, x8, x27
+    # ldp w1, w2, [x8]
+    # add x8, x1, x2
+    # cmp x8, x10
+    # b.hi 3f
+    # add x1, x1, x27
+    # mov w8, #64
+    # svc #0
+    # cmn x0, #4
+    # b.eq 1b
+    # tbnz x0, #63, 3f
+    # ldr w8, [sp]
+    # str w0, [x27,x8]
+    # mov w0, wzr
+    # add sp, sp, #64
+    # ret
+    # 3:
+    # mov w0, #1
+    # add sp, sp, #64
+    # ret
+    指令[257] = “E03340B9080400511F050071A8030054E81340B91F050071410300544A0B40F9E80340B9081100911F010AEBA8020054E82340B9092100913F010AEB2802005408011B8B010940292800028B1F010AEB8801005421001B8B08088052010000D41F1000B1E0FCFF54C000F8B7E80340B9606B28B8E0031F2AFF030191C0035FD620008052FF030191C0035FD6”
+    # 1:
+    # ldr w0, [sp,#48]
+    # cbnz w0, 3f
+    # ldr w8, [sp,#16]
+    # cmp w8, #1
+    # b.ne 3f
+    # ldr x10, [x26,#16]
+    # ldr w8, [sp]
+    # add x8, x8, #4
+    # cmp x8, x10
+    # b.hi 3f
+    # ldr w8, [sp,#32]
+    # add x9, x8, #8
+    # cmp x9, x10
+    # b.hi 3f
+    # add x8, x8, x27
+    # ldp w1, w2, [x8]
+    # add x8, x1, x2
+    # cmp x8, x10
+    # b.hi 3f
+    # add x1, x1, x27
+    # mov w8, #63
+    # svc #0
+    # cmn x0, #4
+    # b.eq 1b
+    # tbnz x0, #63, 3f
+    # ldr w8, [sp]
+    # str w0, [x27,x8]
+    # mov w0, wzr
+    # add sp, sp, #64
+    # ret
+    # 3:
+    # mov w0, #1
+    # add sp, sp, #64
+    # ret
+    指令[258] = “E03340B9A0030035E81340B91F050071410300544A0B40F9E80340B9081100911F010AEBA8020054E82340B9092100913F010AEB2802005408011B8B010940292800028B1F010AEB8801005421001B8BE8078052010000D41F1000B120FDFF54C000F8B7E80340B9606B28B8E0031F2AFF030191C0035FD620008052FF030191C0035FD6”
+    # ldr w0, [sp]
+    # mov w8, #93
+    # svc #0
+    # brk #0
+    指令[259] = “E00340B9A80B8052010000D4000020D4”
+    # ldr w2, [sp]
+    # ldr w1, [sp,#16]
+    # ldr w0, [sp,#32]
+    # ldr x8, [x26,#16]
+    # add x9, x0, x2
+    # cmp x9, x8
+    # b.hi 4f
+    # add x0, x0, x27
+    # mov x3, x0
+    # dup v0.16b, w1
+    # 1:
+    # cmp x2, #16
+    # b.lo 2f
+    # str q0, [x3],#16
+    # sub x2, x2, #16
+    # b 1b
+    # 2:
+    # cbz x2, 3f
+    # strb w1, [x3],#1
+    # sub x2, x2, #1
+    # b 2b
+    # 3:
+    # add sp, sp, #48
+    # ret
+    # 4:
+    # brk #0
+    指令[262] = “E20340B9E11340B9E02340B9480B40F90900028B3F0108EBE801005400001B8BE30300AA200C014E5F4000F1830000546004813C424000D1FCFFFF17820000B461140038420400D1FDFFFF17FFC30091C0035FD6000020D4”
+    # ldr w2, [sp]
+    # ldr w1, [sp,#16]
+    # ldr w0, [sp,#32]
+    # ldr x8, [x26,#16]
+    # add x9, x0, x2
+    # cmp x9, x8
+    # b.hi 7f
+    # add x9, x1, x2
+    # cmp x9, x8
+    # b.hi 7f
+    # add x0, x0, x27
+    # add x1, x1, x27
+    # mov x3, x0
+    # cmp x3, x1
+    # b.ls 3f
+    # add x3, x3, x2
+    # add x1, x1, x2
+    # 1:
+    # cmp x2, #16
+    # b.lo 2f
+    # ldr q0, [x1,#-16]!
+    # str q0, [x3,#-16]!
+    # sub x2, x2, #16
+    # b 1b
+    # 2:
+    # cbz x2, 6f
+    # ldrb w4, [x1,#-1]!
+    # strb w4, [x3,#-1]!
+    # sub x2, x2, #1
+    # b 2b
+    # 3:
+    # cmp x2, #16
+    # b.lo 4f
+    # ldr q0, [x1],#16
+    # str q0, [x3],#16
+    # sub x2, x2, #16
+    # b 3b
+    # 4:
+    # cbz x2, 6f
+    # ldrb w4, [x1],#1
+    # strb w4, [x3],#1
+    # sub x2, x2, #1
+    # b 4b
+    # 6:
+    # add sp, sp, #48
+    # ret
+    # 7:
+    # brk #0
+    指令[263] = “E20340B9E11340B9E02340B9480B40F90900028B3F0108EB680400542900028B3F0108EB0804005400001B8B21001B8BE30300AA7F0001EBC90100546300028B2100028B5F4000F1A3000054200CDF3C600C9F3C424000D1FBFFFF17020200B424FC5F3864FC1F38420400D1FCFFFF175F4000F1A30000542004C13C6004813C424000D1FBFFFF17A20000B42414403864140038420400D1FCFFFF17FFC30091C0035FD6000020D4”
+    # ldr w3, [sp,#16]
+    # ldr w1, [sp]
+    # add x8, x3, x1
+    # ldr x9, [x26,#16]
+    # cmp x8, x9
+    # b.hi 4f
+    # add x3, x27, x3
+    # mov w2, wzr
+    # cbz x1, 2f
+    # 1:
+    # mov x0, x3
+    # mov w8, #278
+    # svc #0
+    # cmn x0, #4
+    # b.eq 1b
+    # cmp x0, #0
+    # b.le 3f
+    # add x3, x3, x0
+    # subs x1, x1, x0
+    # b.ne 1b
+    # 2:
+    # mov w0, wzr
+    # add sp, sp, #32
+    # ret
+    # 3:
+    # mov w0, #1
+    # add sp, sp, #32
+    # ret
+    # 4:
+    # brk #0
+    指令[280] = “E31340B9E10340B96800018B490B40F91F0109EB880200546303038BE2031F2A610100B4E00303AAC8228052010000D41F1000B180FFFF541F0000F1ED0000546300008B210000EBE1FEFF54E0031F2AFF830091C0035FD620008052FF830091C0035FD6000020D4”
+# </linux-arm64>
+    返回 指令
+}

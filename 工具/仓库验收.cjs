@@ -156,13 +156,15 @@ async function freshness(url) {
         {revision:0},{revision:-1},{revision:1.5},{revision:2**53},{issuedAt:now+7200},
         {expiresAt:now-1},{expiresAt:now-300},{expiresAt:now+367*86400},
         {expiresAt:'123'},{issuedAt:null},{revision:undefined},{rotations:undefined},
+        {弃用:{}},{弃用:{'不存在@1.0.0':'请迁移'}},{弃用:{'计词@1.0.1':'\n'}},
         {Format:4},{root:other.key},{root:undefined},{unknown:1},{撤回:['缺失@1.0.0']},{Packages:[...v3.Packages,...v3.Packages]}
     ])await viewAs(snapshot(first,{...later,...changes}),true,true)
     const m=v3.Packages[0]
     for(const changes of [
         ...['../越界','子\\成员','A:B','Aux','COM¹','lpt2','夹.点','坏?名','多@号','a\u0000b'].map(Name=>({Name})),
-        ...['0.0','1.0.0.0','01.2.3','+1.2.3','1.-1.0','1.0.0-rc1','1.0.0+build','1000000.0.0'].map(Version=>({Version})),
-        {Minimum:'1.0.1'},{Requires:{坏库:'^^1.0.0'}},{Requires:{[m.Name]:'1.0.0'}}
+        ...['0.0','1.0.0.0','01.2.3','+1.2.3','1.-1.0','1.0.0-01','1.0.0+','1.0.0-rc.','1.0.0-rc_1',
+            '1.0.0-测试','1.0.0-rc..2','1.0.0+build+2','1.0.0+001.','1.0.0-'+'a'.repeat(123),'1000000.0.0'].map(Version=>({Version})),
+        {Minimum:'1.0.1'},{Minimum:'1.0.1-rc.1'},{Minimum:'1.0.0-rc.02'},{Requires:{坏库:'^^1.0.0'}},{Requires:{[m.Name]:'1.0.0'}}
     ])await viewAs(snapshot(first,{...later,Packages:[{...m,...changes}]}),true)
     await viewAs(snapshot(first,wire(later).replace('"revision":20','"revision":15,"revision":20'),3),true)
     await viewAs(snapshot(first,later,2),true)
@@ -378,16 +380,33 @@ function sampleRepo(folder,packages) {
 async function versionRanges() {
     const text='函数 样本值（） → 整数 { 返回 1 }\n'
     const body='引入 “@基础库” 为 共\n函数 引用值（） → 整数 { 返回 共.样本值（） }\n'
+    // SemVer 2.0.0 §11 的顺序。每对高低版本逆序入库，避免碰巧取到最后插入的一项。
+    const chain = ['alpha','alpha.1','alpha.beta','beta','beta.2','beta.11','rc.1']
+        .map(tag=>'1.0.0-'+tag).concat('1.0.0')
+    const huge='1.0.0-'+'1'.repeat(122)
     const cases=[
+        ...chain.slice(1).map((v,i)=>['顺序库'+i,'^'+chain[i],[v,chain[i]],v]),
         ['精确库','0.0.0',['0.0.0','0.0.1'],'0.0.0'],
         ['零次库','^0.0.7',['0.0.7','0.0.8','0.1.0'],'0.0.7'],
         ['补丁库','~0.0.7',['0.0.7','0.0.9','0.1.0'],'0.0.9'],
         ['次版库','^0.2.0',['0.2.1','0.3.0','0.2.3'],'0.2.3'],
         ['主版库','^1.2.0',['1.2.0','1.10.0','1.9.9','2.0.0'],'1.10.0'],
+        ['预览库','^0.0.7-rc.9',['0.0.7-rc.10','0.0.7-rc.9','0.0.8-alpha'],'0.0.7-rc.10'],
+        ['仅正式库','^1.0.0',['1.2.0','1.3.0-beta.1','1.3.0-beta.2'],'1.2.0'],
+        ['先行库','~1.2.3-beta',['1.2.3-beta.8','1.2.4-alpha','1.2.3-rc-X'],'1.2.3-rc-X'],
+        ['先行转正库','^0.2.0-rc.1',['0.2.1','0.2.0','0.2.2-alpha','0.3.0'],'0.2.1'],
+        ['混合库','~1.0.0-X',['1.0.0-A','1.0.0-x','1.0.0-X.1'],'1.0.0-x'],
+        ['大数库','^1.0.0-0',[huge,'1.0.0-'+'9'.repeat(121)],huge],
+        ['指定构建库','1.0.0-rc.1+001',['1.0.0-rc.1+001','1.0.0-rc.1+002','1.0.0'],'1.0.0-rc.1+001'],
+        ['同级库','^1.2.3+b',['1.2.3+b','1.2.3+a','1.2.3'],'1.2.3'],
+        ['同级附注库','~1.2.3',['1.2.3+a.2','1.2.3+a.10','1.2.3+b'],'1.2.3+a.10'],
         ['极限库','^999999.0.0',['999999.0.0','999999.999999.999999'],'999999.999999.999999']
     ]
     const repo=sampleRepo('版本约束',[
         ...cases.flatMap(([name,,versions])=>versions.map(v=>[name,text,{},v])),
+        ['弃用库',text,{},'1.0.0'],['弃用库',text,{},'1.1.0+003'],
+        ['预览依赖库',text,{},'1.1.0-beta.1'],['预览依赖库',text,{},'1.1.0-beta.2'],
+        ['仅构建库',text,{},'1.0.0+x'],
         ['基础库',text,{},'1.0.0'],['基础库',text,{},'1.0.1'],
         ['引用库',body,{基础库:'1.0.1'},'1.0.0'],['引用库',body,{基础库:'1.0.1'},'1.0.1'],
         ['引用库',body,{基础库:'1.0.0'},'1.0.2'],['引用库',text,{},'2.0.0']
@@ -396,14 +415,34 @@ async function versionRanges() {
     fs.writeFileSync(path.join(root,'主程序.qm'),'输出（1）\n')
     const graph=path.join(root,'包','依赖.lock')
     const installed=()=>JSON.parse(fs.readFileSync(graph)).Packages
-    for(const req of ['精确库@','精确库@*','精确库@^','精确库@~^0.0.0','精确库@0.00.0','../坏库@1.0.0']){
+    for(const req of ['精确库@','精确库@*','精确库@^','精确库@~^0.0.0','精确库@0.00.0','../坏库@1.0.0',
+        '预览依赖库@^1.0.0','仅构建库@1.0.0','仅构建库@1.0.0+y','指定构建库@1.0.0-rc.1']){
         await fail('取包',root,repo,req)
         assert(!fs.existsSync(path.dirname(graph)))
+    }
+    const id='弃用库@1.1.0+003', reason='请改用仍受支持的版本'
+    const indexPath=path.join(repo,'index.json')
+    await q('弃用',repo,id,reason)
+    const published=sha(indexPath)
+    assert((await q('逛包',repo,'弃用库')).includes('已弃用 '+reason))
+    for(const [bad,why] of [[id,reason],['弃用库@1.0.0',' '],['弃用库@1.0.0','a'.repeat(257)],
+        ['弃用库@1.1.0',reason],['弃用库@^1.0.0',reason]]) {
+        await fail('弃用',repo,bad,why)
+        assert.equal(sha(indexPath),published)
     }
     await q('取包',root,repo,...cases.map(([n,range])=>n+'@'+range),'引用库@1.0.0')
     for(const [name,,,expected] of cases)assert.equal(installed()[name].Version,expected)
     assert.equal(installed().基础库.Version,'1.0.1')
+    await q('加包',root,repo,'弃用库@^1.0.0','预览依赖库@1.1.0-beta.1')
+    assert.equal(installed().弃用库.Version,'1.0.0')
+    assert((await q('升包',root,repo,id,'预览依赖库@^1.1.0-beta.1')).includes('已弃用 '+id+' '+reason))
+    assert.equal(installed().预览依赖库.Version,'1.1.0-beta.2')
+    assert.equal(installed().弃用库.Version,'1.1.0+003')
+    await q('升包',root,repo,'同级库@1.2.3+b')
+    await q('升包',root,repo,'同级库@^1.2.3')
+    assert.equal(installed().同级库.Version,'1.2.3+b')
     const old=sha(graph)
+    await fail('升包',root,repo,'预览依赖库@1.1.0-beta.1')
     await fail('升包',root,repo,'引用库@1.0.2')
     assert.equal(sha(graph),old)
     await q('升包',root,repo,'引用库@^1.0.0')
@@ -420,7 +459,7 @@ async function versionRanges() {
         assert(!fs.existsSync(path.join(clean,'包')))
     }
     const report={graphSHA256:sha(graph)}
-    await q('复装',clean,repo,graph)
+    assert((await q('复装',clean,repo,graph)).includes('已弃用 '+id+' '+reason))
     assert.equal(sha(path.join(clean,'包','依赖.lock')),report.graphSHA256)
     return report
 }

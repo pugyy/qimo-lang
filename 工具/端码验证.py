@@ -36,7 +36,7 @@ def assemble(parts, arm, assembler):
     return {key:text[limits[j]:limits[j+1]].hex().upper() for j,key in enumerate(parts)}
 
 def check(source):
-    for arm,key in enumerate(['x64','arm64']):
+    for arm,key in enumerate(['x64','arm64','linux-arm64']):
         lines=source.split('# <'+key+'>\n')[1].split('# </'+key+'>')[0].splitlines()
         code={}
         got={}
@@ -52,7 +52,11 @@ def check(source):
             code[index]='\n'.join(asm)
             got[index]=m[2]
             asm=[]
-        assert not asm and len(got)>40
+        assert not asm
+        if key=='linux-arm64':
+            assert set(got)=={256,257,258,259,262,263,280}
+        else:
+            assert len(got)>40
         actual=assemble(code,bool(arm),['clang'])
         for i,body in actual.items():
             if got[i]!=body:raise ValueError(f'{key} 模板 {i} 与独立汇编器不符')

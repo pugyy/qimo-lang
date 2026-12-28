@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
 type packageSnapshot struct {
@@ -140,6 +141,14 @@ func (c compiler) install(r *repository, project string, args []string, mode str
 	if err != nil {
 		return err
 	}
+	// Only read notices after the shared compiler has validated the index and graph.
+	var notices struct {
+		Deprecated map[string]string `json:"弃用"`
+	}
+	if r != nil && json.Unmarshal(bytes.TrimPrefix(r.index, []byte("\xef\xbb\xbf")), &notices) != nil {
+		return fmt.Errorf("仓库弃用记录格式错误 [E401]")
+	}
+	var warnings []string
 	files := map[string][]byte{}
 	if len(graph.Packages) > 0 {
 		files["依赖.lock"] = graphData
@@ -149,6 +158,10 @@ func (c compiler) install(r *repository, project string, args []string, mode str
 		m, err := metadata(raw)
 		if err != nil || m.Name != name {
 			return fmt.Errorf("依赖图包名不一致 [E401]")
+		}
+		key := name + "@" + m.Version
+		if reason := notices.Deprecated[key]; reason != "" {
+			warnings = append(warnings, "已弃用 "+key+" "+reason)
 		}
 		src, record := name+".qm", name+".qm.json"
 		if mode == "删包" {
@@ -182,6 +195,10 @@ func (c compiler) install(r *repository, project string, args []string, mode str
 		fmt.Println("已装入", len(graph.Packages), "个包", filepath.Join(project, "包", "依赖.lock"))
 	}
 	fmt.Println("请审阅源码与引入，再执行 qimo 锁定 项目")
+	sort.Strings(warnings)
+	for _, line := range warnings {
+		fmt.Println(line)
+	}
 	return nil
 }
 

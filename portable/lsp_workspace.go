@@ -291,7 +291,7 @@ type editorIndex struct {
 	Uses  []symbolUse    `json:"引用"`
 }
 
-func (a analysis) index(path string) (editorIndex, error) {
+func (a analysis) index() (editorIndex, error) {
 	var idx editorIndex
 	if err := json.Unmarshal(a.idx, &idx); err != nil {
 		return idx, err
@@ -304,7 +304,7 @@ func (a analysis) index(path string) (editorIndex, error) {
 		if !ok || !fs.ValidPath(name) {
 			continue
 		}
-		idx.Items[i].Site.File = editorKey(filepath.Join(filepath.Dir(path), filepath.FromSlash(name)))
+		idx.Items[i].Site.File = editorKey(filepath.Join(a.entry.folder, filepath.FromSlash(name)))
 	}
 	return idx, nil
 }
@@ -366,7 +366,7 @@ type editorEdit struct {
 }
 
 func (s *editorSession) crossQuery(method string, d *editorDocument, p editorParams, a analysis, overlay map[string]string) (any, error) {
-	idx, e := a.index(d.path)
+	idx, e := a.index()
 	if e != nil {
 		return nil, e
 	}
@@ -432,7 +432,7 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 				}
 				continue
 			}
-			if ix, e = other.index(file.path); e != nil {
+			if ix, e = other.index(); e != nil {
 				return nil, e
 			}
 		}
@@ -490,7 +490,7 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 	if !rename {
 		if p.Context.IncludeDeclaration && !declaration {
 			for name, text := range a.src.Files {
-				file := filepath.Join(filepath.Dir(d.path), filepath.FromSlash(name))
+				file := filepath.Join(a.entry.folder, filepath.FromSlash(name))
 				if editorKey(file) == sym.Site.File {
 					loc, start, end := sourceLocation(text, sym.Site.Line, sym.Site.Column, utf8.RuneCountInString(sym.Name))
 					if start >= 0 && text[start:end] == sym.Name {
@@ -522,7 +522,7 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 		if e != nil {
 			return nil, fmt.Errorf("改名后 %s 未通过检查，%w", filepath.Base(file.path), e)
 		}
-		ix, e := after.index(file.path)
+		ix, e := after.index()
 		if e != nil {
 			return nil, e
 		}

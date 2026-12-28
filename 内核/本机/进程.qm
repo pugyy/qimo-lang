@@ -120,6 +120,9 @@
     返回 派(系统(0,"SetHandleInformation"),h,1,1)
 }
 函数 起子(s,exe,line,capture) {
+    返回 带票起子(s,exe,line,capture,0)
+}
+函数 带票起子(s,exe,line,capture,ticket) {
     令 info=s+64; 令 proc=s+176
     令 i=0
     当 i<3 {
@@ -168,7 +171,7 @@
         返回 0
     }
     若 caps { 存(s+216,2) }
-    若 非 派(系统(0,"AssignProcessToJobObject"),job,取(proc)) 或 caps 且 非 已隔离(取(proc),取(caps)) 或 派(系统(0,"ResumeThread"),取(proc+8))==4294967295 {
+    若 非 派(系统(0,"AssignProcessToJobObject"),job,取(proc)) 或 caps 且 非 箱核启动(s,caps,ticket) 或 派(系统(0,"ResumeThread"),取(proc+8))==4294967295 {
         派(系统(0,"TerminateProcess"),取(proc),1)
         WaitForSingleObject(取(proc),5000)
         返回 0

@@ -6,7 +6,7 @@
 
 1. 从 [契墨发布页](https://github.com/pugyy/qimo-lang/releases/latest) 下载本机工具链和 `Qimo-VSCode-1.0.0.vsix`，核对发布摘要。
 2. 打开扩展视图，在「…」菜单中选择「从 VSIX 安装」。也可运行 `code --install-extension Qimo-VSCode-1.0.0.vsix`。
-3. 打开本机已审阅的工作区。运行命令「契墨 · 选择编译器」，选择 Windows 原生版或三平台随行版的 `qimo.exe` 或 `qimo`。若已放入 PATH，可直接打开示例。最低构建号为 20261227。此处要选择带语言服务的 `qimo`，独立终端编译器 `qimoc` 只处理标准流。
+3. 打开本机已审阅的工作区。运行命令「契墨 · 选择编译器」，选择 Windows 原生版或对应本机的随行版提供的 `qimo.exe` 或 `qimo`。若已放入 PATH，可直接打开示例。最低构建号为 20261227。此处要选择带语言服务的 `qimo`，独立终端编译器 `qimoc` 只处理标准流。
 
 扩展只在受信任的工作区启动编译器。选择的路径存在用户级设置 `qimo.executable`，不接受工程指定的可执行路径。勾选 `qimo.englishDiagnostics` 可切换英文诊断。切换工具后如需重连，运行「契墨 · 重启语言服务」。
 

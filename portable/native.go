@@ -16,11 +16,23 @@ func nativeTarget() string {
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "linux/amd64":
 		return "linux-x64"
+	case "linux/arm64":
+		return "linux-arm64"
 	case "darwin/arm64":
 		return "macos-arm64"
 	default:
 		return ""
 	}
+}
+
+// The two Linux outputs share ELF64, little-endian and ET_DYN. Match the
+// machine field as well, including when cross-compiling on another CPU.
+const elfPrefix = "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x00"
+
+var nativeHeaders = map[string]string{
+	"linux-x64":   elfPrefix + "\x3e\x00",
+	"linux-arm64": elfPrefix + "\xb7\x00",
+	"macos-arm64": "\xcf\xfa\xed\xfe\x0c\x00\x00\x01\x00\x00\x00\x00\x02\x00\x00\x00",
 }
 
 func nativeArgs(args []string) (string, bool, error) {
@@ -38,21 +50,15 @@ func nativeArgs(args []string) (string, bool, error) {
 			return "", false, fmt.Errorf("原编参数无效或重复 [E001]")
 		}
 	}
-	if target != "linux-x64" && target != "macos-arm64" {
-		return "", false, fmt.Errorf("请指定 --目标 linux-x64 或 --目标 macos-arm64。Windows EXE 请用 Windows 原生版 [E001]")
+	if nativeHeaders[target] == "" {
+		return "", false, fmt.Errorf("请指定 --目标 linux-x64、--目标 linux-arm64 或 --目标 macos-arm64。Windows EXE 请用 Windows 原生版 [E001]")
 	}
 	return target, tests, nil
 }
 
 func writeExecutable(path, target string, code []byte) error {
-	var header []byte
-	switch target {
-	case "linux-x64":
-		header = []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x00\x3e\x00")
-	case "macos-arm64":
-		header = []byte("\xcf\xfa\xed\xfe\x0c\x00\x00\x01\x00\x00\x00\x00\x02\x00\x00\x00")
-	}
-	if len(header) == 0 || len(code) < 4096 || !bytes.HasPrefix(code, header) {
+	header := nativeHeaders[target]
+	if header == "" || len(code) < 4096 || !bytes.HasPrefix(code, []byte(header)) {
 		return fmt.Errorf("原生映像与目标不符 [E510]")
 	}
 	// Exclusive creation. Do not make the output executable until every byte
@@ -76,7 +82,7 @@ func writeExecutable(path, target string, code []byte) error {
 
 func (frontEnd compiler) buildNative(argv []string) error {
 	if len(argv) < 3 || argv[2] == "" || strings.HasPrefix(argv[2], "--") {
-		return fmt.Errorf("用法 qimo 原编 项目 新文件 [--目标 linux-x64|macos-arm64] [--测试] [E001]")
+		return fmt.Errorf("用法 qimo 原编 项目 新文件 [--目标 linux-x64|linux-arm64|macos-arm64] [--测试] [E001]")
 	}
 	target, tests, err := nativeArgs(argv[3:])
 	if err != nil {

@@ -1,6 +1,6 @@
 # <img src="docs/契墨印.svg" width="36" height="36" alt=""> 契墨 · Qimo
 
-**一门用中文表达程序逻辑、把约定写进代码的静态类型编程语言**
+**一门让业务约定可以编译、验证、追溯的中文静态类型语言**
 
 **契，是约定。** 写一个函数时，你可以先写下它接受什么输入，算完以后又必须满足什么条件。
 
@@ -8,7 +8,13 @@
 
 契墨把这种写法带进了日常编程。你可以用它处理表格、编写命令行工具，也可以做带窗口和数据库的桌面应用。当程序涉及多条规则时，还能反过来问它「哪些条件会得到这个结果」「改动会影响谁」。
 
-**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
+**[在线试写 ↗](https://pugyy.github.io/qimo-lang/#borrow)**　·　**[下载 V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228)**　·　[语言手册](docs/语言手册.md)　·　[命令与示例](docs/命令参考.md)　·　[English](README.en.md)
+
+## 从业务规则开始
+
+如果你用过易语言，可以先从第二期视频熟悉契墨的文本语法。契墨有自己的类型系统、模块格式和编译器，不兼容易语言源码与支持库。这里的核心场景是**让写规则、审规则和调用规则的人共用一张表**。
+
+比如老师借普通书的上限从 45 天改到 60 天。用契墨，可以在运行应用之前找出所有受影响的输入，把它们与借阅记录对照，再检查是否只改了获准的部分。现有 Java、Go、Python 或 Node.js 应用可以直接[调用审核过的规则](示例/跨语言嵌入)，保留自己的界面、数据库和部署方式。
 
 ## 视频教程
 
@@ -26,11 +32,11 @@
 
 | 特点 | 在项目里的落点 |
 |---|---|
-| 约定可执行 | `要求`、`保证`、`失败时` 和 `原值` 有固定求值顺序，失败时先还原可变参数，再给出带编号的回执。 |
+| 约定可执行 | `要求` 检查输入，`保证` 检查输出。声明 `失败还原` 后，返回失败回执时先恢复可变参数，再核对 `保证 失败时`。[写回顺序](docs/规范.md) |
 | 业务量纲 | `册`、`元`、`天` 等单位进入静态类型，金额使用定点表示，单位错误在编译时拒绝。 |
-| 规则可解释 | `试判`、`反推`、`变更` 会返回命中依据、源码位置和受影响区域，`限改` 可以只允许指定记录变化。 |
-| 一份代码多目标 | 同一份源码可编译为 Windows 原生、Linux x64、macOS ARM64 和 WASI 终端程序，回归按标准流和失败结果逐入口比较。 |
-| 默认收紧边界 | 普通运行没有文件、网络、窗口或进程权限，文件区沙箱使用内存副本和取回清单，桌面能力需要显式授权。 |
+| 规则可解释 | `试判`、`反推`、`变更` 会返回命中依据、源码位置和受影响区域，`--限改` 可约束允许变化的输入范围和新结果。 |
+| 一份代码多目标 | 同一份源码可编译为 Windows 原生、Linux x64、Linux ARM64、macOS ARM64 和 WASI 终端程序，回归按标准流和失败结果逐入口比较。 |
+| 按入口核对权限 | `权限` 分开列出主程序和测试的能力。Windows 原生 `运行` 和 `测试` 默认在 AppContainer 中执行。用 [`沙箱`](docs/隔离文件.md) 显式带入或取回文件，确认来源后才使用 `--受信`。 |
 
 库存、计费、审批和数据清洗都可以用这套写法。需要把规则做成应用时，可以用 SQLite 保存记录，用 HTTP 提供服务，用 LSP 和 DAP 接入编辑器和调试器。
 
@@ -52,6 +58,8 @@
 ~~~
 
 运行得到 **7册**。`册` 是类型的一部分。再声明一个单位 `元`，把 `3元` 传给 `借出`，编译时就会发现单位不对。
+
+运行 `qimo 体检 docs/借书.qm`，还可以看到第 5 行的保证已经静态证明。只要满足第 4 行要求，剩余册数就不会为负，加回借阅数也恰好等于库存。默认构建仍会执行契约检查。
 
 [打开这段程序](https://pugyy.github.io/qimo-lang/#borrow)，试试两个按钮。
 
@@ -88,15 +96,15 @@
 
 ## 在自己的电脑上写
 
-[发行页](https://github.com/pugyy/qimo-lang/releases/latest)还提供 Linux x64 和 macOS ARM64 随行版、WASI 编译器及 [VS Code 扩展](编辑器/VSCode)。随行版适合终端程序，支持范围见[已知边界](docs/验证.md#已知边界)。
+[发行页](https://github.com/pugyy/qimo-lang/releases/latest)还提供 Windows x64、Linux x64、Linux ARM64 和 macOS ARM64 [随行版](docs/随行隔离.md)，以及自主终端编译器和 [VS Code 扩展](编辑器/VSCode)。[目标清单](docs/目标清单.md)列出各入口能在哪里运行，以及遇到平台限制时的处理方式。
 
 | 入口 | 适合做什么 |
 |---|---|
-| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Lab-Offline.html) | 14 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
-| [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
-| [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
+| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) | 14 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
+| [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
+| [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
 
-核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261227/Qimo-SHA256.txt)，解压到一个新目录。双击 `契墨工作台.exe`，或在 `qimo.exe` 所在目录打开 PowerShell。两个 Windows 包都可以执行下面的命令。
+核对[下载摘要](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-SHA256.txt)，解压到一个新目录。双击 `契墨工作台.exe`，或在 `qimo.exe` 所在目录打开 PowerShell。两个 Windows 包都可以执行下面的命令。
 
 ~~~powershell
 .\qimo.exe 自检
@@ -104,7 +112,7 @@
 .\qimo.exe 运行 书房
 .\qimo.exe 测试 书房
 .\qimo.exe 反推 书房 借期 7天
-.\qimo.exe 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --报告 借期.html
+.\qimo.exe 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --限改 书房/只改教师.qmc --报告 借期.html
 .\qimo.exe 构建 书房 书房.exe
 .\书房.exe
 ~~~
@@ -116,7 +124,22 @@
 教师借普通书 60天 教学备课
 ~~~
 
-> **已经安装旧版？** 本构建使用 `v1.0.0+build.20261227`，不会覆盖历史 `v1.0.0`。请在新目录解压，用 `.\qimo.exe 版本 --json` 对照[验证记录](docs/验证.md)。旧源码仍在 [Git 历史](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898)。
+### 把同一张表交给已有应用
+
+接着上面的练习，安装了 Node.js 的读者可以直接试一次。第一行先按独立约定核对整个输入域，再生成一个可嵌入的 Wasm 文件。第二行传入教师和普通书的枚举序号。
+
+~~~powershell
+.\qimo.exe 刻印 书房 借期 借期.wasm --严约 书房/借期.qmc
+node 示例/跨语言嵌入/match.cjs 借期.wasm 1 0
+~~~
+
+~~~json
+{"row":3,"value":"60天","reason":"教学备课"}
+~~~
+
+调用方一次加载后可以连续查询。使用 Windows x64 的其他宿主可以生成 DLL，见[四种语言的调用示例](示例/跨语言嵌入)和[接口约定](docs/独立编译.md)。分发和商业使用请先核对[授权范围](LICENSE)。
+
+> **已经安装旧版？** 本构建使用 `v1.0.0+build.20261228`，不会覆盖历史 `v1.0.0`。请在新目录解压，用 `.\qimo.exe 版本 --json` 对照[验证记录](docs/验证.md)。旧源码仍在 [Git 历史](https://github.com/pugyy/qimo-lang/tree/2da9d855dabac964d0d3b0fde46d4a8ce8937898)。
 
 ## 也可以练习算法题
 
@@ -131,8 +154,9 @@
 
 ## 从一份代码到整个项目
 
-- **编辑与调试**　[语言服务](docs/自主前端.md)可以搜索已打开文稿里的符号、折叠代码块。多个目录有同名文件时，断点可以指定项目相对路径。
-- **协作与复现**　用 [`核包 项目 --json`](docs/原生与工程.md)检查依赖，发现锁文件和实际引入不一致时返回错误。用 `连编` 在同一进程里检查和构建。
+- **编辑与调试**　[语言服务](docs/自主前端.md)支持增量同步、工作区符号检索、引用与重命名。Windows 调试器支持条件断点、变量展开与只读求值。
+- **协作与复现**　用 [`核包 项目 --json`](docs/原生与工程.md)检查依赖，发现锁文件和实际引入不一致时返回错误。用 `连编` 在同一进程里检查和构建。[包索引](docs/索引安全.md)支持版本约束、撤回、签名轮换和已见修订号检查。
+- **定位成本**　[剖析与竞争检查](docs/并发排查.md)记录函数分配、回收暂停与特定的并发文件访问。可以导出时间线和 Prometheus 指标。
 - **自己复测**　[验证记录](docs/验证.md)列出本次工具摘要、原生与 WASI 对照和千模块增量测试。[审计复核](docs/审计复核.md)逐项说明已修复项与保留边界。安全问题见 [SECURITY.md](SECURITY.md)，发布门见 [发布流程](docs/发布.md)。[构建说明](BUILDING.md)给出复测命令。
 
 ## 还能做什么？
@@ -147,13 +171,13 @@
 
 ## 契墨怎样编译自己？
 
-从词法、类型检查到 x64 机器码和 PE 文件生成，源码都在 [内核](内核)。Windows 版直接生成本机程序，不需要安装 Go、.NET、Python、C 编译器或汇编器。窗口、网络、数据库等功能调用 Windows 系统组件。网页端由契墨生成 WebAssembly，JavaScript 负责浏览器交互。Linux 和 macOS 随行版使用 Go 编写的宿主运行终端程序。
+从词法、类型检查到 x64 机器码和 PE 文件生成，源码都在 [内核](内核)。Windows 版直接生成本机程序，不需要安装 Go、.NET、Python、C 编译器或汇编器。窗口、网络、数据库等功能调用 Windows 系统组件。网页端由契墨生成 WebAssembly，JavaScript 负责浏览器交互。随行版由 Go 宿主承载。终端原编可以生成直接运行的 Linux x64、Linux ARM64 ELF 和 macOS ARM64 Mach-O。[控制流与 SSA 报告](docs/显式IR.md)允许逐个基本块检查分支、合流和求值次序。
 
-在完整包里运行 `.\qimo.exe 自举 重建`，可以用随包工具从源码连续重建，核对两代编译器、运行库、开发命令和工作台。第一次构建需要可信的契墨种子。[自举步骤](BUILDING.md) · [实现与边界](docs/自主内核.md) · [实测记录](docs/验证.md)
+在完整包里运行 `.\qimo.exe 自举 重建`，可以用随包工具从源码连续重建，核对两代编译器、运行库、开发命令和工作台。还可用 Node.js 从源码独立引导，交叉核对运行库与编译器字节。[自举步骤](BUILDING.md) · [实现与边界](docs/自主内核.md) · [实测记录](docs/验证.md)
 
 ## 继续读
 
-[语言设计](docs/语言设计.md)　·　[语言手册](docs/语言手册.md)　·　[标准库](docs/标准库.md)　·　[排查错误](docs/诊断.md)　·　[应用开发](docs/应用开发.md)　·　[权限与沙箱](docs/权限与日常库.md)　·　[工程与验收](docs/原生与工程.md)
+[语言规范](docs/规范.md)　·　[语言设计](docs/语言设计.md)　·　[语言手册](docs/语言手册.md)　·　[标准库](docs/标准库.md)　·　[排查错误](docs/诊断.md)　·　[应用开发](docs/应用开发.md)　·　[权限与沙箱](docs/权限与日常库.md)　·　[工程与验收](docs/原生与工程.md)
 
 遇到问题可以[提交最短复现](https://github.com/pugyy/qimo-lang/issues/new/choose)。请使用虚构数据，移除密钥、个人信息和内部路径。
 

@@ -1,5 +1,5 @@
-// Linux x64、macOS ARM64 直接运行本机终端样本。Windows x64 和 Linux ARM64
-// 交叉构建并核对两种目标映像，不执行非本机指令，也不使用 Node WASI 中转。
+// 五种工具均交叉构建全部三个终端架构，比较生成字节。
+// Linux 和 macOS 另直接装载本机产物，不使用外部模拟器或 WASI 中转。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -14,9 +14,9 @@ const streams=require('./管道验收.cjs')
 const catalog=JSON.parse(fs.readFileSync(catalogPath))
 assert.equal(catalog.schema,'qimo/platform/2')
 const here=process.platform+'-'+process.arch
-const local=({'linux-x64':'linux-x64','darwin-arm64':'macos-arm64'})[here]
-assert.ok(local || here==='win32-x64' || here==='linux-arm64','不支持的原编验收平台 '+here)
-const targets=local?[local]:['linux-x64','macos-arm64']
+const local=({'linux-x64':'linux-x64','linux-arm64':'linux-arm64','darwin-arm64':'macos-arm64'})[here]
+assert.ok(local || here==='win32-x64','不支持的原编验收平台 '+here)
+const targets=['linux-x64','linux-arm64','macos-arm64']
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qimo-native-'))
 const file=name=>path.join(tmp,name)
 let counter=0, ran=0
@@ -40,12 +40,34 @@ function verifyPages(b) {
     assert.equal(le(4),0x0100000c)
     assert.equal(le(12),2)
     assert.ok(le(24)&0x200000)
-    let p=32,hit=0
+    const segments=[]
+    let p=32,hit=0,execLimit=0,bind=0,bindSize=0
     for(let i=0;i<le(16);i++){
         const n=le(p+4)
         assert.ok(n>=8&&n%8===0&&p+n<=b.length)
         if(le(p)===25){
-            assert.equal(le(p+60)&6,le(p+60)&4?4:le(p+60)&2,'禁止同时可写可执行的段')
+            const tag=i=>b.toString('ascii',i,i+16).split('\0')[0]
+            const name=tag(p+8), off=Number(b.readBigUInt64LE(p+40)), size=Number(b.readBigUInt64LE(p+48))
+            assert.equal(le(p+56),le(p+60))
+            const sections=Array.from({length:le(p+64)},(_,i)=>{
+                const section=p+72+i*80
+                assert.equal(tag(section+16),name)
+                return tag(section)
+            })
+            segments.push([name,le(p+60),sections])
+            assert.equal(off%16384,0)
+            if(name==='__TEXT') {
+                assert.equal(off,0)
+                execLimit=size
+            } else if(name==='__RODATA'){
+                assert.equal(off,execLimit)
+                assert.equal(off,16384+le(16384+4))
+                assert.equal(off+size,16384+le(16384+8))
+            }
+        }
+        if(le(p)===0x80000022){
+            bind=le(p+16)
+            bindSize=le(p+20)
         }
         if(le(p)===29){
             hit++
@@ -59,6 +81,8 @@ function verifyPages(b) {
             assert.equal(be(c+12),0x20002)
             assert.equal(be(c+32),pos)
             assert.equal(be(c+36),0x2002000c)
+            assert.ok(execLimit>16384)
+            assert.equal(b.readBigUInt64BE(c+72),BigInt(execLimit))
             assert.equal(count,Math.ceil(pos/4096))
             assert.equal(base+32*count,b.length)
             for(let j=0;j<count;j++){
@@ -69,18 +93,56 @@ function verifyPages(b) {
     }
     assert.equal(p,32+le(20))
     assert.equal(hit,1)
+    assert.deepEqual(segments,[['__PAGEZERO',0,[]],['__TEXT',5,['__text']],['__RODATA',1,['__const']],
+        ['__DATA',3,['__data','__bss']],['__LINKEDIT',1,[]]])
+    // 只绑定在 __DATA，不允许 dyld 写只读页。
+    assert.ok(bind>execLimit && bind+bindSize<=b.length)
+    assert.equal(b[bind],0x51) // BIND_OPCODE_SET_TYPE_IMM | BIND_TYPE_POINTER
+    let cursor=bind+1
+    for(const [i,func] of ['_read','_write','_exit','_memmove','_memset','___error','_arc4random_buf'].entries()) {
+        assert.deepEqual([...b.subarray(cursor,cursor+4)],[0x73,64+8*i,0x11,0x40])
+        cursor+=4
+        assert.equal(b.toString('ascii',cursor,cursor+func.length),func)
+        cursor+=func.length
+        assert.equal(b[cursor++],0)
+        assert.equal(b[cursor++],0x90)
+    }
+    assert.ok(cursor<bind+bindSize && b.subarray(cursor,bind+bindSize).every(n=>n===0))
 }
-function verifyELF(b){
+function verifyELF(b,target){
     assert.equal(b.subarray(0,7).toString('hex'),'7f454c46020101')
     assert.equal(b.readUInt16LE(16),3)
-    assert.equal(b.readUInt16LE(18),62)
-    const ph=Number(b.readBigUInt64LE(32))
-    const kinds=[]
-    for(let i=0;i<b.readUInt16LE(56);i++){
-        const h=ph+i*b.readUInt16LE(54)
-        kinds.push([b.readUInt32LE(h),b.readUInt32LE(h+4)])
-    }
-    assert.deepEqual(kinds,[[1,5],[1,6],[0x6474e551,6]])
+    const arm=target==='linux-arm64', page=arm?65536:4096
+    assert.equal(b.readUInt16LE(18),arm?183:62)
+    const word=i=>Number(b.readBigUInt64LE(i))
+    const ph=word(32)
+    assert.equal(ph,64)
+    assert.equal(word(24),page)
+    assert.equal(b.readUInt16LE(54),56)
+    assert.equal(b.readUInt16LE(56),4)
+    assert.equal(b.length%page,0)
+    const segments=Array.from({length:4},(_,i)=>{
+        const h=ph+i*56
+        assert.equal(word(h+8),word(h+16))
+        assert.equal(word(h+8),word(h+24))
+        assert.equal(word(h+8)%page,0)
+        return [b.readUInt32LE(h),b.readUInt32LE(h+4),word(h+8),word(h+32),word(h+40),word(h+48)]
+    })
+    const ro=page+b.readUInt32LE(page+4)
+    const context=page+b.readUInt32LE(page+8)
+    assert.ok(ro>page && ro<context)
+    assert.equal(context,b.length)
+    // 代码页不可写，函数表、数据和许可不可执行。上下文与线性内存从零填充区开始。
+    assert.deepEqual(segments,[
+        [1,5,0,ro,ro,page],
+        [1,4,ro,context-ro,context-ro,page],
+        [1,6,context,0,b.readUInt32LE(page+36)*65536+16384,page],
+        [0x6474e551,6,0,0,0,16],
+    ])
+    const data=page+b.readUInt32LE(page+20)
+    assert.equal(data,ro+b.readUInt32LE(page+12)*8)
+    assert.ok(data+b.readUInt32LE(page+24)<=context)
+    assert.ok(page+b.readUInt32LE(page+16)<ro)
 }
 function build(src,test,target,excluded=false) {
     const dest=file('程序'+counter++)
@@ -92,7 +154,7 @@ function build(src,test,target,excluded=false) {
         return null
     }
     const b=fs.readFileSync(dest)
-    if(target==='linux-x64')verifyELF(b)
+    if(target.startsWith('linux-'))verifyELF(b,target)
     else verifyPages(b)
     if(local===target){
         assert.ok(fs.statSync(dest).mode&0o100)
@@ -126,7 +188,7 @@ function cases(target) {
         call(tool,['构建',src,def])
         assert.equal(digest(fs.readFileSync(def)),one.sha256)
     }
-    console.log('通过 ',target,'映像布局、可复现性和拒绝覆盖',local?'及系统装载、参数与标准流':'')
+    console.log('通过 ',target,'映像布局、可复现性和拒绝覆盖',local===target?'及系统装载、参数与标准流':'')
     return one.sha256
 }
 const rows=[],samples={}

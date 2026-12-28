@@ -183,12 +183,12 @@ func (c compiler) updateRepository(args []string) error {
 	if test {
 		args = args[:len(args)-1]
 	}
-	if add && len(args) < 5 || !add && len(args) != 3 {
-		return fmt.Errorf("用法 qimo 入库 库.qm或包目录 版本 仓库 许可 [依赖名@版本范围]... [--验测] 或 qimo 撤回 仓库 包名@版本 [E001]")
+	if add && len(args) < 5 || args[0] == "撤回" && len(args) != 3 || args[0] == "弃用" && len(args) != 4 {
+		return fmt.Errorf("用法 qimo 入库 库.qm或包目录 版本 仓库 许可 [依赖名@版本范围]... [--验测]、qimo 撤回 仓库 包名@版本 或 qimo 弃用 仓库 包名@版本 原因 [E001]")
 	}
 	for _, a := range args[1:] {
 		if a == "" || strings.HasPrefix(a, "--") {
-			return fmt.Errorf("入库或撤回参数无效 [E001]")
+			return fmt.Errorf("入库、弃用或撤回参数无效 [E001]")
 		}
 	}
 	location := args[1]
@@ -244,7 +244,7 @@ func (c compiler) updateRepository(args []string) error {
 			return err
 		}
 	} else {
-		updated, err = c.registryQuery("撤回", input, args[2])
+		updated, err = c.registryQuery(args[0], input, args[2:]...)
 		if err != nil {
 			return err
 		}
@@ -275,7 +275,7 @@ func (c compiler) updateRepository(args []string) error {
 	if add {
 		fmt.Println("已入库", args[1], args[2], sumText(archive))
 	} else {
-		fmt.Println("已撤回", args[2])
+		fmt.Println("已"+args[0], args[2])
 	}
 	if _, err = root.Lstat("index.qsig"); !errors.Is(err, fs.ErrNotExist) {
 		fmt.Println("索引已变更，请重新签库。")

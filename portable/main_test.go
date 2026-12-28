@@ -84,6 +84,50 @@ func TestInputs(t *testing.T) {
 		t.Fatal("包图漏检")
 	}
 }
+func TestProjectFileRoots(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	c := testEditorCompiler(t, ctx)
+	dir := t.TempDir()
+	const main = "代码/主程序.qm"
+	const lib = "函数 取数（） → 整数 { 返回 7 }\n"
+	putFile(t, dir, "契墨.json", `{"入口":"./代码/./主程序.qm"}`)
+	putFile(t, dir, main, "引入 “@读数包” 为 库\n引入 “同级.qm” 为 辅\n输出（库.取数（），辅.示范（））\n")
+	putFile(t, dir, "代码/同级.qm", "函数 示范（） → 整数 { 返回 2 }\n")
+	putFile(t, dir, "包/读数包.qm", lib)
+	putFile(t, dir, lockFile, `{"读数包":"`+sumText([]byte(lib))+`"}`)
+	var previous []byte
+	for _, entry := range []string{dir, filepath.Join(dir, "契墨.json"), filepath.Join(dir, main)} {
+		data, err := c.project(entry)
+		var s sources
+		if err != nil || json.Unmarshal(data, &s) != nil || s.Main != main || len(s.Files) != 3 || s.Locks["读数包"] != sumText([]byte(lib)) {
+			t.Fatalf("工程根或锁定包错误 %s %s %v", entry, data, err)
+		}
+		if previous != nil && !bytes.Equal(data, previous) {
+			t.Fatalf("目录、清单、子目录入口得到不同的工程 %s", entry)
+		}
+		previous = data
+	}
+	// An explicit file always selects itself, including a non-entry module.
+	helper := filepath.Join(dir, "代码", "同级.qm")
+	for _, expected := range []string{"代码/同级.qm", "同级.qm"} {
+		entry, err := locateSource(helper, nil)
+		if err != nil || entry.main != expected {
+			t.Fatalf("没有采用最近工程的相对路径 %v %v", entry, err)
+		}
+		putFile(t, dir, "代码/契墨.json", `{"入口":"主程序.qm"}`)
+	}
+	if _, err := c.project(filepath.Join(dir, main)); err == nil {
+		t.Fatal("子工程不得借用外层包目录或锁")
+	}
+	for _, bad := range []string{"代码/../代码/主程序.qm", "/代码/主程序.qm", "代码//主程序.qm", "代码/主程序.qm/."} {
+		putFile(t, dir, "契墨.json", `{"入口":"`+bad+`"}`)
+		if _, err := c.project(dir); err == nil || !strings.Contains(err.Error(), "E402") {
+			t.Fatalf("接受了非法入口 %q %v", bad, err)
+		}
+	}
+}
+
 func TestLimits(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "结果.wasm")
 	if e := writeNew(p, []byte("old")); e != nil {

@@ -65,6 +65,7 @@ type editorParams struct {
 }
 type editorDocument struct {
 	uri, path, text string
+	main            string // project-relative name from the last analysis
 	version         int32
 	lost            bool
 }
@@ -369,18 +370,25 @@ func (s *editorSession) publish(d *editorDocument, err error, closed bool) {
 		var problem *editorError
 		if errors.As(err, &problem) {
 			code, msg = problem.code, problem.message
-			if problem.file == "" || problem.file == ":工程/"+filepath.Base(d.path) || problem.file == filepath.Base(d.path) {
+			if problem.file == "" || strings.TrimPrefix(problem.file, ":工程/") == d.main {
 				span, _, _ = sourceLocation(d.text, problem.line, problem.column, 1)
 			} else {
 				msg = fmt.Sprintf("%s:%d %s", strings.TrimPrefix(problem.file, ":工程/"), problem.line, msg)
 			}
-		} else if d.lost || strings.Contains(msg, "[E321]") {
-			code = "E321"
-			if s.en {
-				msg = "Language service protocol error. Check Content-Length in UTF-8 bytes, document versions and UTF-16 positions. Send a full document to resynchronize.\n" + msg
+		} else {
+			// The compiler translates its own diagnostics. Project reads and
+			// rejected edits can fail in the host before the compiler runs.
+			hint := "Cannot read the project. Check the manifest, entry file and dependencies."
+			if d.lost || strings.Contains(msg, "[E321]") {
+				code = "E321"
+				hint = "Language service protocol error. Check Content-Length in UTF-8 bytes, document versions and UTF-16 positions. Send a full document to resynchronize."
+			} else if strings.Contains(msg, "[E401]") {
+				code = "E401"
+				hint = "Package verification failed. Check the dependency graph, package sources and lockfile."
 			}
-		} else if strings.Contains(msg, "[E401]") {
-			code = "E401"
+			if s.en {
+				msg = hint + "\n" + msg
+			}
 		}
 		list = append(list, rpcObject{"range": span, "severity": 1, "code": code, "source": "契墨", "message": msg})
 	}
@@ -465,7 +473,8 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 	}
 	d.text = text
 	d.lost = false
-	_, err := s.analyze(path, s.overlays())
+	a, err := s.analyze(path, s.overlays())
+	d.main = a.entry.main
 	s.publish(d, err, false)
 }
 
@@ -554,11 +563,11 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 	}
 	if err != nil {
 		name := filepath.Base(path)
-		a = analysis{src: sources{name, map[string]string{name: d.text}, map[string]string{}}, idx: json.RawMessage(`{"项目":[],"引用":[],"库":{},"项":{}}`)}
+		a = analysis{entry: sourceEntry{filepath.Dir(path), name}, src: sources{name, map[string]string{name: d.text}, map[string]string{}}, idx: json.RawMessage(`{"项目":[],"引用":[],"库":{},"项":{}}`)}
 	}
 	links := map[string]string{}
 	for name := range a.src.Files {
-		file := filepath.Join(filepath.Dir(path), filepath.FromSlash(name))
+		file := filepath.Join(a.entry.folder, filepath.FromSlash(name))
 		if doc := s.docs[editorKey(file)]; doc != nil {
 			links[name] = doc.uri
 		} else {
@@ -573,9 +582,10 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 }
 
 type analysis struct {
-	src sources
-	idx json.RawMessage
-	key [sha256.Size]byte
+	entry sourceEntry
+	src   sources
+	idx   json.RawMessage
+	key   [sha256.Size]byte
 }
 
 func (s *editorSession) analyze(path string, overlay map[string]string) (analysis, error) {
@@ -583,7 +593,12 @@ func (s *editorSession) analyze(path string, overlay map[string]string) (analysi
 	if e := s.c.ctx.Err(); e != nil {
 		return a, e
 	}
-	input, e := s.c.readSources(path, "", false, overlay, s.call, "--json")
+	entry, e := locateSource(path, overlay)
+	if e != nil {
+		return a, e
+	}
+	a.entry = entry
+	input, e := s.c.readSources(entry, "", false, overlay, s.call, "--json")
 	if e != nil {
 		return a, e
 	}

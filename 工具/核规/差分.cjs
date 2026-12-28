@@ -104,7 +104,7 @@ function generate(seed){
 module.exports=function({file,material,run,portable},seed=20261227){
     const {program,expected,axes,tables}=generate(seed)
     const source=material('交叉规则.qm',program)
-    const target=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','win32-x64':'windows-x64'})[process.platform+'-'+process.arch]
+    const target=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','linux-arm64':'linux-arm64','win32-x64':'windows-x64'})[process.platform+'-'+process.arch]
     const compare=(name,text)=>{
         const actual=text.trim().split(/，|\r?\n/u)
         assert.equal(actual.length,expected.length,name+' 规则返回值数量')

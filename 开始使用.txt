@@ -7,6 +7,7 @@
   将压缩包完整解压到一个新目录。只运行来自可信渠道的程序和测试。
   双击「契墨工作台.exe」，打开 docs\借书.qm。
   按 F6 检查、F5 运行、F7 测试。借出三册，应该还剩 7 册。
+  在命令行用 .\qimo.exe 体检 docs/借书.qm 查看静态证明。
   试着把 3册 改成 11册，查看第 4 行的「要求」。
 
 在 qimo.exe 所在目录打开 PowerShell
@@ -16,7 +17,7 @@
   .\qimo.exe 运行 书房
   .\qimo.exe 测试 书房
   .\qimo.exe 反推 书房 借期 7天
-  .\qimo.exe 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --报告 借期.html
+  .\qimo.exe 变更 书房/原案.qm 书房 借期 --明细 书房/借阅.csv --严约 书房/借期.qmc --限改 书房/只改教师.qmc --报告 借期.html
   .\qimo.exe 构建 书房 书房.exe
   .\书房.exe
 
@@ -37,12 +38,12 @@
   在完整包内执行 .\qimo.exe 自举 重建 可以从源码重建工具，详见 BUILDING.md。
   精简包如需自举，请另取同一提交的完整内核源码。
 
-  本页对应构建 20261227。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
-  a4d01c2431fb49ef2e19b2a6aac5efc706371b5a395f9add16688a2f3229f86f
+  本页对应构建 20261228。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
+  dd1c58e16ad4d519ce0e4e4d3333a7f9d88545d8d2a8af0af9e0753082542b7a
 
   视频教程    https://github.com/pugyy/qimo-lang#视频教程
   在线练习    https://pugyy.github.io/qimo-lang/#borrow
-  发布页      https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261227
+  发布页      https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228
 
 请先阅读 LICENSE 和 NOTICE.md。个人非商业学习、教学、研究和评估请遵守协议。
 参与开发、修改、再分发及商业用途须事先取得书面许可。
