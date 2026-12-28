@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -106,9 +105,6 @@ func boxOptions(args []string) (boxRequest, string, error) {
 
 func (c compiler) runBox(req boxRequest, input io.Reader) (boxReport, error) {
 	var reply boxReport
-	if runtime.GOOS == "darwin" {
-		return reply, fmt.Errorf("macOS 随行版尚无内核级文件沙箱，已拒绝沙箱运行 [E305]")
-	}
 	if len(req.Project) > 16<<20 || req.Timeout < 100 || req.Timeout > 120000 || len(req.Args) > 1024 ||
 		req.Take != "" && !boxLeaf(req.Take) {
 		return reply, fmt.Errorf("沙箱参数无效 [E305]")
@@ -137,14 +133,16 @@ func (c compiler) runBox(req boxRequest, input io.Reader) (boxReport, error) {
 	if err = verifyModule(mod, true); err != nil {
 		return reply, err
 	}
-	if err = isolate(); err != nil {
-		return reply, fmt.Errorf("无法启用运行隔离 [E305] %w", err)
-	}
+	// wazero compiles the host adapter too. Finish both compilations
+	// before lockdown, but do not instantiate the guest until it succeeds.
 	host, err := c.rt.NewHostModuleBuilder("qimo_memory_v1").NewFunctionBuilder().WithFunc(f.exchange).Export("exchange").Instantiate(c.ctx)
 	if err != nil {
 		return reply, err
 	}
 	defer host.Close(c.ctx)
+	if err = isolate(); err != nil {
+		return reply, fmt.Errorf("无法启用运行隔离 [E305] %w", err)
+	}
 	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(req.Timeout)*time.Millisecond)
 	defer cancel()
 	var out, diag bytes.Buffer

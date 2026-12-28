@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
@@ -291,7 +292,8 @@ func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledM
 	}
 	dst := &limitWriter{w: output, left: limit}
 	errOut := &limitWriter{w: errorsTo, left: 1 << 20}
-	config := wazero.NewModuleConfig().WithName("").WithArgs(append([]string{"qimo"}, args...)...).WithStdin(input).WithStdout(dst).WithStderr(errOut)
+	config := wazero.NewModuleConfig().WithName("").WithArgs(append([]string{"qimo"}, args...)...).
+		WithStdin(input).WithStdout(dst).WithStderr(errOut).WithRandSource(rand.Reader)
 	mod, e := rt.InstantiateModule(ctx, compiled, config)
 	if mod != nil {
 		mod.Close(ctx)
