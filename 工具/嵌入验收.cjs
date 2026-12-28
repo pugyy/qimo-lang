@@ -15,8 +15,9 @@ assert.ok(positionals.length <= 1,'只接受一份 Windows 开发器')
 assert.equal(!!values.java,!!values.gson,'Java 验收同时指定 --java 和 --gson')
 const tool = path.resolve(positionals[0] || 'qimo.exe')
 const sample = f => path.join(__dirname,'..','示例','跨语言嵌入',f)
-const root = fs.mkdtempSync(path.join(os.tmpdir(),'qimo-embed 跨语言-'))
-const file = name => path.join(root,name)
+const root = fs.mkdtempSync(path.join(os.tmpdir(),'qimo-embed-'))
+const tables = path.join(root,'跨语言 📚')
+const file = name => path.join(tables,name)
 const hosts = [
     ['Node.js',process.execPath,[sample('match.cjs')],'wasm'],
     ['Python',values.python,['-B',sample('match.py')],'dll']
@@ -44,8 +45,8 @@ function prepare() {
         const javac = path.join(path.dirname(values.java),'javac.exe')
         // 非中文 Windows 上 javac 启动器可能把命令行中的中文转为问号。使用相对文件名，
         // 仍以 UTF-8 传递带中文的真实 DLL 路径，在同一份刻印文件上验收。
-        fs.copyFileSync(jar,file('gson.jar'),fs.constants.COPYFILE_EXCL)
-        fs.copyFileSync(sample('Match.java'),file('Match.java'),fs.constants.COPYFILE_EXCL)
+        fs.copyFileSync(jar,path.join(root,'gson.jar'),fs.constants.COPYFILE_EXCL)
+        fs.copyFileSync(sample('Match.java'),path.join(root,'Match.java'),fs.constants.COPYFILE_EXCL)
         run(javac,['-encoding','UTF-8','-proc:none','-cp','gson.jar','-d','.','Match.java'],{cwd:root})
         hosts.push(['Java',values.java,['--enable-native-access=ALL-UNNAMED','-cp','.'+path.delimiter+'gson.jar','Match'],'dll'])
     }
@@ -84,6 +85,7 @@ function compare(source,name,tests,reject,contract) {
     return {meta,decide}
 }
 try {
+    fs.mkdirSync(tables)
     prepare()
     const loan = compare('docs/借期.qm','借期',[
         {raw:[0,0],text:['学生','普通书'],row:2},

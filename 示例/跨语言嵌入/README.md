@@ -42,7 +42,7 @@ console.log(loan.decide('教师','工具书'))
 console.log(loan.decide(0n,0n))
 ~~~
 
-[Python](match.py) 的 `Table` 保存 DLL 与函数签名。将示例目录加入项目模块路径后，可先调用 `loan = Table("借期.dll")`，再调用 `loan.decide(1, 1)` 和 `loan.decide(0, 0)`。[Go](match_windows_amd64.go) 按 PE 节边界读取 `qimo_meta`，在 `dll.Release()` 前可复用 `match` 和元数据。[Java](Match.java) 通过 `SymbolLookup` 获取数据和函数符号，在同一 `Arena` 的生命周期内复用 `Table`。
+[Python](match.py) 的 `Table` 保存 DLL 与函数签名。将示例目录加入项目模块路径后，可先调用 `loan = Table("借期.dll")`，再调用 `loan.decide(1, 1)` 和 `loan.decide(0, 0)`。[Go](match_windows_amd64.go) 按 PE 节边界读取 `qimo_meta`，在 `dll.Release()` 前可复用 `match` 和元数据。[Java](Match.java) 用 [`LoadLibraryExW`](https://learn.microsoft.com/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw) 读取完整的 UTF-16 文件名，依赖只在系统目录搜索。通过 `GetProcAddress` 获取数据和函数符号，在同一 [`Arena`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/MemorySegment.html) 的生命周期内复用 `Table`，关闭时释放 DLL。若系统代码页不能表示参数，可在示例目录中先编译 `Match.java`，再把 `--dll-stdin` 作为第一个参数，通过 UTF-8 标准输入传一行 DLL 路径。
 
 ## 精度与边界
 

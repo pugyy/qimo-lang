@@ -15,20 +15,61 @@ public final class Match {
     record Meta(int abi, List<JsonObject> inputs, List<Row> rows) {}
     record Answer(int row, String value, String reason) {}
 
+    // 让 Windows 用 UTF-16 解析完整路径，避免本地代码页改变文件名。
+    // 只加载自己生成、核对过的表。依赖库的搜索范围限制在 System32。
+    static final class WinLibrary {
+        private static final Linker LINKER = Linker.nativeLinker();
+        private static final SymbolLookup KERNEL = SymbolLookup.libraryLookup("kernel32.dll", Arena.global());
+        private static MethodHandle api(String name, MemoryLayout result, MemoryLayout... args) {
+            return LINKER.downcallHandle(KERNEL.find(name).orElseThrow(), FunctionDescriptor.of(result, args));
+        }
+        private static final MethodHandle LOAD = api("LoadLibraryExW", ValueLayout.ADDRESS,
+                ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT);
+        private static final MethodHandle FIND = api("GetProcAddress", ValueLayout.ADDRESS,
+                ValueLayout.ADDRESS, ValueLayout.ADDRESS);
+        private static final MethodHandle FREE = api("FreeLibrary", ValueLayout.JAVA_INT, ValueLayout.ADDRESS);
+        private final Arena lifetime;
+        private final MemorySegment module;
+
+        WinLibrary(Path file, Arena lifetime) throws Throwable {
+            this.lifetime = lifetime;
+            int searchSystem32 = 0x800;
+            var name = lifetime.allocateFrom(ValueLayout.JAVA_CHAR, (file.toString() + "\0").toCharArray());
+            var handle = (MemorySegment) LOAD.invokeExact(name, MemorySegment.NULL, searchSystem32);
+            if (handle.address() == 0) throw new IllegalArgumentException("无法打开刻印文件 " + file);
+            module = handle.reinterpret(lifetime, WinLibrary::release);
+        }
+
+        private static void release(MemorySegment handle) {
+            try {
+                int result = (int) FREE.invokeExact(handle);
+                if (result == 0) throw new IllegalStateException("无法释放刻印文件");
+            } catch (Throwable t) {
+                throw new IllegalStateException(t);
+            }
+        }
+
+        MemorySegment require(String name) throws Throwable {
+            var address = (MemorySegment) FIND.invokeExact(module, lifetime.allocateFrom(name));
+            if (address.address() == 0) throw new IllegalArgumentException("刻印文件缺少 " + name);
+            return address.reinterpret(lifetime, null);
+        }
+    }
+
     static final class Table {
         private final Meta meta;
         private final MethodHandle match;
 
-        Table(Path file, Arena lifetime) throws Exception {
-            var library = SymbolLookup.libraryLookup(file, lifetime);
+        Table(Path file, Arena lifetime) throws Throwable {
+            var library = new WinLibrary(file, lifetime);
             // 数据符号本身指向以零结尾的 UTF-8，其地址不用再解引用一次。
-            var data = library.find("qimo_meta").orElseThrow().reinterpret(Files.size(file));
+            var data = library.require("qimo_meta").reinterpret(Files.size(file));
             meta = new Gson().fromJson(data.getString(0, StandardCharsets.UTF_8), Meta.class);
             if (meta.abi() != 1 || meta.inputs() == null || meta.rows() == null)
                 throw new IllegalArgumentException("刻印元数据无效或 ABI 不符");
             var params = new MemoryLayout[meta.inputs().size()];
             Arrays.fill(params, ValueLayout.JAVA_LONG);
-            match = Linker.nativeLinker().downcallHandle(library.find("qimo_match").orElseThrow(),
+            match = Linker.nativeLinker().downcallHandle(library.require("qimo_match"),
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, params));
         }
 
