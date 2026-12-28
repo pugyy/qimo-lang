@@ -12,7 +12,10 @@ if(!isMainThread){
     globalThis.self=globalThis
     globalThis.postMessage=(result,list)=>parentPort.postMessage(result,list)
     require(path.join(__dirname,'../研习台/运行.js'))
-    parentPort.on('message',data=>self.onmessage({data}))
+    parentPort.on('message',data=>{
+        if(data===null){parentPort.close();return}
+        return self.onmessage({data})
+    })
     return
 }
 const q=path.resolve(process.argv[2]||'qimo.exe')
@@ -199,7 +202,22 @@ function orders(){
     invalid('E301',body.replace('原值（计）','原值（原值（计））'))
     console.log('通过  具名实参、快照、失败写回和还原',count,'单，成功',count-failed,'主动失败',direct,'传递失败',failed-direct)
 }
+// 正常完成时主动关闭通信口，等压缩流、摘要和 Wasm 编译收尾。只在超时/失败时强制结束。
+async function closeRunner(worker){
+    if(worker.threadId===-1)throw Error('研习台工作线程提前退出')
+    await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('研习台工作线程退出超时')),5000)
+        worker.once('exit',code=>{
+            clearTimeout(timer)
+            if(code!==0)reject(Error('研习台工作线程退出码 '+code))
+            else resolve()
+        })
+        worker.once('error',reject)
+        worker.postMessage(null)
+    })
+}
 async function browser(){
+    console.log('研习台  核对嵌入资源与缺少摘要能力时的诊断')
     const lab=fs.readFileSync(process.argv[3]||path.join(__dirname,'../契墨研习台.html'),'utf8')
     // 工作线程单测读取磁盘源码，先核对最终交付的 HTML，避免错测另一版脚本。
     const normalized=lab.replaceAll('\r\n','\n')
@@ -212,11 +230,13 @@ async function browser(){
     let worker=new Worker(__filename,{workerData:{noCrypto:true}})
     function request(data){
         return new Promise((resolve,reject)=>{
-            const timer=setTimeout(()=>fail(Error('研习台执行超时')),15000)
-            function clear(){clearTimeout(timer);worker.off('message',received);worker.off('error',fail)}
+            const label=data.mode||'校验编译器'
+            const timer=setTimeout(()=>fail(Error('研习台执行超时 '+label)),15000)
+            function exited(code){fail(Error('研习台在 '+label+' 时提前退出，退出码 '+code))}
+            function clear(){clearTimeout(timer);worker.off('message',received);worker.off('error',fail);worker.off('exit',exited)}
             function fail(e){clear();reject(e)}
             function received(r){clear();resolve(r)}
-            worker.once('message',received);worker.once('error',fail)
+            worker.once('message',received);worker.once('error',fail);worker.once('exit',exited)
             worker.postMessage(data)
         })
     }
@@ -224,7 +244,8 @@ async function browser(){
         const unsupported=await request({init:true,data:data.trim(),hash})
         assert.equal(unsupported.initError,true)
         assert.match(unsupported.err,/SHA-256/)
-        await worker.terminate()
+        await closeRunner(worker)
+        console.log('研习台  校验错误摘要、正确摘要与编译器加载')
         worker=new Worker(__filename)
         const changed=await request({init:true,data:data.trim(),hash:'0'.repeat(64)})
         assert.equal(changed.initError,true)
@@ -233,6 +254,7 @@ async function browser(){
         assert.ok(init.ready,init.err)
         assert.ok(examples.length>=16)
         assert.equal(new Set(examples.map(x=>x.id)).size,examples.length)
+        console.log('研习台  运行课程与变更单',examples.length)
         for(const x of examples){
             const r=await request({mode:'运行',source:x.code,file:x.file,input:x.input||''})
             assert.equal(r.code,0,x.id+' '+r.err)
@@ -257,6 +279,7 @@ async function browser(){
                 assert.match(JSON.parse(bad.out).summary,/越界改动/)
             }
         }
+        console.log('研习台  对照模块、体检、文件名与输入限额')
         const body=examples.find(x=>x.id==='borrow').code
         const badUnit=body.replace('单位 册\n\n','单位 册\n单位 元\n').replace('10册，3册','10册，3元')
         const file='05-Contract (借书).qm'
@@ -290,11 +313,12 @@ async function browser(){
         const large=await request({mode:'检查',source:' '.repeat(262145),file})
         assert.notEqual(large.code,0)
         assert.match(large.err,/256 KiB/)
+        await closeRunner(worker)
         console.log('通过  离线研习台实际编译器与运行器、练习',examples.length,'及借阅限改、同名导出、诊断和草稿限额')
-    }finally{await worker.terminate()}
+    }finally{if(worker.threadId!==-1)await worker.terminate()}
 }
 async function main(){
     try{recursion();rules();orders();listSnapshots();await browser()}
     finally{fs.rmSync(cwd,{recursive:true,force:true,maxRetries:4})}
 }
-main().catch(e=>{console.error(e.message.slice(0,1700));process.exitCode=1})
+main().catch(e=>{console.error(String(e?.stack||e).slice(0,2000));process.exitCode=1})

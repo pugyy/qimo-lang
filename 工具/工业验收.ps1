@@ -184,7 +184,7 @@ try {
         & node "$PSScriptRoot/竞争验收.cjs" $Tool
         if ($LASTEXITCODE -ne 0) { throw '文件竞争检查验收失败' }
         & node --no-warnings "$PSScriptRoot/语言验收.cjs" $Tool "$work/复建.html"
-        if ($LASTEXITCODE -ne 0) { throw '语言与研习台验收失败' }
+        if ($LASTEXITCODE -ne 0) { throw "语言与研习台验收失败，Node 退出码 $LASTEXITCODE" }
     }
     if ($ExportTools) {
         if (!$Full -and !$Stress) {throw '仅完整验收可导出工具'}
