@@ -33,7 +33,7 @@ function human(report) {
     for (const fn of report.functions) {
         lines.push('', '函数 '+fn.id+' '+clean(fn.name))
         for (const site of fn.sites) {
-            const head = '  '+location(site)+' · '+site.value+' '+kinds[site.kind]+' · '
+            const head = '  '+location(site)+' · '+(site.value || '未知槽位')+' '+kinds[site.kind]+' · '
             if (site.local) {
                 const {values,uses,example} = site.local
                 lines.push(head+'局部，'+values+' 个关联值，'+uses+' 处使用'+

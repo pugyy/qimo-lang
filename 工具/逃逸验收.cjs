@@ -123,7 +123,7 @@ expect('读出可选',result,'option/local',result)
 expect('临时帧',local)
 expect('拼两项',result)
 const reorder = expect('交换实参','list/direct_call','list/direct_call')
-assert(reorder.every(s=>s.escape.via.some(x=>x.action === 'permutation')))
+assert(reorder.every(s=>s.escape.via.filter(x=>x.action === 'permutation').length === 1))
 expect('其他内置','list/builtin_effect','list/builtin_effect')
 assert.deepEqual(named(tests,'取内层').sites.map(s=>s.status),['may_escape','local'])
 assert.equal(analyze(ir,{functionId:callee}).summary.sites,0)
@@ -143,19 +143,25 @@ const unknown = inspect(replaceBuiltin(999),'unknown')
 assert(named(unknown,'其他内置').sites.every(s=>s.escape?.reason === 'unknown_builtin'))
 assert.equal(unknown.summary.degradedFunctions,1)
 assert.throws(()=>analyze(replaceBuiltin(17)),/参数数量不符/)
-const opaque = structuredClone(ir)
-const f = named(opaque,'移出内容')
-const graph = valueFlow(ir,{functionId:f.id}).function
-const first = graph.trace.find(x=>x.builtin === 285).take[0]
-const def = graph.definitions.find(d=>d.id === first)
-const literal = f.blocks.flatMap(b=>b.instructions)[def.instruction-1]
-assert.equal(literal.value,'6')
-literal.value = '50' // 同一机器参数形状，值流不再给出已知托管整数槽号
-assert.equal(valueFlow(opaque).stats.opaqueSlotEffects,1)
-const fallback = inspect(opaque,'unknown_slot')
+function unknownSlot(name,builtin) {
+    const opaque = structuredClone(ir)
+    const f = named(opaque,name)
+    const graph = valueFlow(ir,{functionId:f.id}).function
+    const first = graph.trace.find(x=>x.builtin === builtin).take[0]
+    const def = graph.definitions.find(d=>d.id === first)
+    const literal = f.blocks.flatMap(b=>b.instructions)[def.instruction-1]
+    assert.equal(literal.value,'6')
+    literal.value = '50' // 同一机器参数形状，值流不再给出已知托管整数槽号
+    assert.equal(valueFlow(opaque).stats.opaqueSlotEffects,1)
+    return opaque
+}
+const fallback = inspect(unknownSlot('移出内容',285),'unknown_slot')
 assert.equal(fallback.summary.degradedFunctions,1)
 assert(named(fallback,'移出内容').sites.every(s=>s.escape?.reason === 'unknown_slots'))
 assert.deepEqual(named(fallback,'读字段'),named(main,'读字段'))
+const reset = named(inspect(unknownSlot('重置',289),'unknown_reset'),'重置')
+assert(reset.sites.every(s=>s.escape?.reason === 'unknown_slots'))
+assert.equal(reset.sites[1].value,null)
 
 // 即使只查别的函数，也要拒绝结构或托管栈损坏的图。
 const broken = structuredClone(ir)

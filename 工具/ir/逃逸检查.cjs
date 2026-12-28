@@ -19,7 +19,8 @@ const widths = new Map([
 ].flatMap(([n,ids])=>ids.map(id=>[id,n])))
 const outside = Symbol('外部或来源未知')
 const budget = Symbol('指向关系超限')
-const maxPath = 12
+const maxPath = 12, maxFacts = 250000, maxWork = 2000000
+const lastBuiltin = 306 // 本机/运行库.qm 的操作值
 
 function at(op,extra) {
     const ref = {block:op.block,instruction:op.id}
@@ -37,9 +38,10 @@ function inspect(fn,raw) {
             !(op.builtin === 26 && op.take.length === 1))
             throw Error('函数 '+fn.id+' 指令 '+op.id+' 内置 '+op.builtin+' 参数数量不符')
         if (op.slotEffectUnknown) opaque ||= at(op,{reason:'unknown_slots'})
-        if (op.target === 23 && op.builtin > 306) opaque ||= at(op,{reason:'unknown_builtin'})
+        if (op.target === 23 && op.builtin > lastBuiltin) opaque ||= at(op,{reason:'unknown_builtin'})
         if (!kind) continue
-        const value = op.builtin === 289 ? op.writes[0].value : op.give[0]
+        // 不把未知槽效果中列出的第一个候选误认成清空的写回位置。
+        const value = op.builtin !== 289 ? op.give[0] : op.slotEffectUnknown ? null : op.writes[0].value
         const site = at(op,{kind,value})
         if (op.callee !== undefined) site.callee = op.callee
         sites.set(op.id,site)
@@ -75,7 +77,7 @@ function solve(fn,raw,sites) {
     }
     function add(v,obj,from,step) {
         if (v.facts.has(obj)) return
-        if (queue.length >= 250000) throw budget
+        if (queue.length >= maxFacts) throw budget
         // 多保留一步用于识别过长的证据链。截断证据不截断求解。
         const path = !from || obj === outside ? [] :
             !step || from.path.length > maxPath ? from.path : from.path.concat(step)
@@ -84,7 +86,7 @@ function solve(fn,raw,sites) {
         queue.push({v,fact})
     }
     function dispatch(listener,fact) {
-        if (++work > 2000000) throw budget
+        if (++work > maxWork) throw budget
         listener(fact)
     }
     function watch(v,listener) {
@@ -204,7 +206,7 @@ function solve(fn,raw,sites) {
         case 53: {
             // 常量池只给交换表摘要。经一个中间值合并整段栈，避免猜测排列。
             const joined = variable()
-            for (const id of take) copy(value(id),joined,step('permutation'))
+            for (const id of take) copy(value(id),joined)
             for (const id of give) copy(joined,value(id),step('permutation'))
             break
         }
@@ -271,7 +273,7 @@ function solve(fn,raw,sites) {
     // 先找越过边界的值，再沿内含关系向子对象传播。对象至多出队一次，可处理循环。
     const escaped = []
     function retain(fact,reason,sink,tail=[]) {
-        if (++work > 2000000) throw budget
+        if (++work > maxWork) throw budget
         const {obj,path} = fact
         if (obj === outside || obj.site.escape) return
         const via = path.concat(tail).slice(0,maxPath+1)
@@ -305,6 +307,7 @@ function analyze(ir,{functionId}={}) {
     let i = 0
     const graph = valueFlow(ir,{functionId,onFunction(fn) {
         const raw = ir.functions[i++]
+        if (fn.id !== raw.id) throw Error('值图与中间码函数顺序不符')
         if (functionId !== undefined && fn.id !== functionId) return
         const result = inspect(fn,raw)
         for (const site of result.sites) {
