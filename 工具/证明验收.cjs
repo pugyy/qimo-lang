@@ -36,10 +36,21 @@ const rows = [
     ['反例归零', '甲：整数', '', '(结果 + 1) * 0 == 0', '返回 甲', false],
     ['日期辨识', '甲：整数', '', '结果 == 2024', '返回 2024年1月1日', false],
     ['前提乘', '甲：整数', '甲 >= -1 且 甲 <= 1', '结果 == 0', '令 乘数 = 甲 * 9223372036854775807\n    返回 乘数 - 乘数', true],
+    ['明示整数', '甲：整数', '', '结果 == 甲', '令 余量：整数 = 甲\n    返回 余量', true],
+    ['明示单位', '库存：册，借阅：册', '借阅 > 0册 且 借阅 <= 库存', '结果 + 借阅 == 库存', '令 余量：册 = 库存 - 借阅\n    返回 余量', true, '册'],
+    ['外层括号', '甲：整数', '（（甲 >= 0 且 甲 < 100））', '（结果 == 甲 + 1）', '返回 甲 + 1', true],
+    ['分支括号', '甲：整数', '', '结果 >= 0', '若 （甲 < 0） { 返回 0 }\n    返回 甲', true],
+    ['显式可变', '甲：整数', '', '结果 == 甲', '令 可变 值：整数 = 甲\n    返回 值', false],
+    ['内层重名', '甲：整数', '', '结果 == 甲', '若 甲 == 0 { 令 甲：整数 = 1；返回 甲 }\n    返回 甲', false],
+    ['局部遮蔽', '甲：整数', '', '结果 == 甲', '令 余：整数 = 甲\n    若 甲 == 0 { 令 余：整数 = 1；返回 余 }\n    返回 余', false],
+    ['析取括号', '甲：整数', '（甲 > 0 或 甲 < 0）', '结果 >= 0', '返回 甲', false],
+    ['注解溢出', '甲：整数', '', '结果 == 甲', '令 后：整数 = 甲 + 1\n    返回 后 - 1', false],
+    ['括号溢出', '甲：整数', '', '（（结果 + 1） - 1 == 甲）', '返回 甲', false],
+    ['复合量纲', '甲：整数', '', '结果 == 甲', '令 面积：册*册 = 2册 * 2册\n    返回 甲', false],
 ]
-function define([name, params, pre, post, body]) {
+function define([name, params, pre, post, body, , type = '整数']) {
     const requireLine = pre ? '    要求 ' + pre + '\n' : ''
-    return `函数 ${name}（${params}） → 整数
+    return `函数 ${name}（${params}） → ${type}
 ${requireLine}    保证 ${post}
 {
     ${body}
@@ -47,7 +58,7 @@ ${requireLine}    保证 ${post}
 `
 }
 // 即使有同名单位，2024年1月1日 仍然按日期字面量编译。
-const program = '单位 年1月1日\n' + rows.map(define).join('\n') + `
+const program = '单位 年1月1日\n单位 册\n' + rows.map(define).join('\n') + `
 令 情况 = 参数（）[0]
 若 情况 == “加” { 输出（中间加（9223372036854775807）） }
 若 情况 == “减” { 输出（中间减（-9223372036854775808）） }
@@ -59,14 +70,24 @@ const program = '单位 年1月1日\n' + rows.map(define).join('\n') + `
 若 情况 == “错支” { 输出（错支（1，-1）） }
 若 情况 == “前提” { 输出（转借（1，2）） }
 若 情况 == “缺界” { 输出（缺界（9223372036854775807，-1）） }
+若 情况 == “注解” { 输出（注解溢出（9223372036854775807）） }
+若 情况 == “括号” { 输出（括号溢出（9223372036854775807）） }
+若 情况 == “重名” { 输出（内层重名（0）） }
+若 情况 == “遮蔽” { 输出（局部遮蔽（0）） }
+若 情况 == “析取” { 输出（析取括号（-1）） }
 若 情况 == “成功” {
     输出（转借（9223372036854775807，1））
     输出（较大（-9223372036854775808，9223372036854775807））
     输出（跨界（-9223372036854775808，-1，9223372036854775807））
     输出（过大倍数（-1））
     输出（自减（-9223372036854775808））
+    输出（明示单位（10册，3册））
+    输出（外层括号（99））
 }
-测试 “守恒” { 断言 转借（7，1） == 6 }
+测试 “守恒” {
+    断言 转借（7，1） == 6
+    断言 明示单位（7册，1册） == 6册
+}
 `
 
 function run(tool, args, expected) {
@@ -81,6 +102,16 @@ function run(tool, args, expected) {
 }
 function inspect(tool, source) {
     return JSON.parse(run(tool, ['体检',source,'--json']))
+}
+function diagnostic(tool, name, code) {
+    const p = spawnSync(tool, ['体检',file(name),'--json'], {windowsHide:true, encoding:'utf8', timeout:90000})
+    if (p.error) throw p.error
+    assert.equal(p.status, 1, p.stdout + p.stderr)
+    assert.equal(p.stderr, '')
+    const doc = JSON.parse(p.stdout)
+    assert.equal(doc.schema, 'qimo/check/1')
+    assert.equal(doc.ok, false)
+    assert.equal(doc.diagnostics[0].code, code)
 }
 
 // 独立用 BigInt 穷举小整数区间，不依赖契墨的区间表示或代码生成器。
@@ -110,6 +141,9 @@ function finiteCases() {
     return cases
 }
 function verify(tool, generated) {
+    diagnostic(tool,'量纲错.qm','E107')
+    diagnostic(tool,'未创建.qm','E402')
+    run(tool,['体检',file('量纲错.qm')],'E107')
     for (const sample of ['docs/借书.qm','示例/小书房','示例/分支证明.qm']) {
         const report = inspect(tool, sample)
         assert.equal(report.总计, 1, sample)
@@ -146,14 +180,16 @@ function builds() {
     for (const target of [normal,optimized,test]) {
         const image = fs.readFileSync(target)
         assert.equal(image.includes('转借 未满足保证'),target !== optimized)
+        assert.equal(image.includes('明示单位 未满足保证'),target !== optimized)
         assert.ok(image.includes('转借 未满足要求'))
         if (target !== test) assert.ok(image.includes('假保证 未满足保证'))
     }
     assert.match(run(test,[]),/通过\s+守恒/)
-    const expected = ['9223372036854775806','9223372036854775807','-9223372036854775808','-9223372036854775807','0'].join('\n')
+    const expected = ['9223372036854775806','9223372036854775807','-9223372036854775808','-9223372036854775807','0','7册','100'].join('\n')
     for (const target of [normal,optimized]) assert.equal(run(target,['成功']),expected)
-    for (const scenario of ['加','减','乘','负','归零','缺界','错','错支','前提','日期']) {
-        const code = ['错','错支','前提','日期'].includes(scenario) ? 'E301' : 'E110'
+    const contractErrors = ['错','错支','前提','日期','重名','遮蔽','析取']
+    for (const scenario of ['加','减','乘','负','归零','缺界','注解','括号',...contractErrors]) {
+        const code = contractErrors.includes(scenario) ? 'E301' : 'E110'
         const a = run(normal,[scenario],code)
         const b = run(optimized,[scenario],code)
         assert.equal(b,a)
@@ -162,6 +198,7 @@ function builds() {
 try {
     const generated = finiteCases()
     fs.writeFileSync(file('保证.qm'),program,{flag:'wx'})
+    fs.writeFileSync(file('量纲错.qm'),'单位 册\n令 借阅：册 = 1\n',{flag:'wx'})
     fs.writeFileSync(file('有限域.qm'),generated.map(define).join('\n') + '\n输出（0）\n',{flag:'wx'})
     const baseline = verify(native,generated)
     for (const tool of tools.slice(1)) assert.deepEqual(verify(tool,generated),baseline)

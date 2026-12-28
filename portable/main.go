@@ -387,7 +387,7 @@ func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledM
 func (frontEnd compiler) compile(cmd string, src []byte, extra []string) ([]byte, error) {
 	var out bytes.Buffer
 	if e := run(frontEnd.ctx, frontEnd.rt, frontEnd.mod, append([]string{cmd}, extra...), bytes.NewReader(src), &out, os.Stderr, 32<<20); e != nil {
-		if (cmd == "工程/直接依赖" || checkCommand(strings.TrimPrefix(cmd, "工程/")) || cmd == "说明") && json.Valid(out.Bytes()) {
+		if (cmd == "工程/直接依赖" || cmd == "工程/体检" || checkCommand(strings.TrimPrefix(cmd, "工程/")) || cmd == "说明") && json.Valid(out.Bytes()) {
 			if _, w := os.Stdout.Write(out.Bytes()); w != nil {
 				return nil, w
 			}
@@ -813,6 +813,9 @@ func command(argv []string) error {
 		case "目标", "体检":
 			if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
 				return fmt.Errorf("用法 qimo %s 项目 [--json] [E001]", cmd)
+			}
+			if cmd == "体检" && len(args) == 1 {
+				return frontEnd.check(cmd, argv[1:])
 			}
 		case "反推", "试判", "求变", "趋势", "生成测试":
 			if len(args) < 1 {

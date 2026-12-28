@@ -39,7 +39,7 @@
   精简包如需自举，请另取同一提交的完整内核源码。
 
   本页对应构建 20261228。请查看 .\qimo.exe 版本 --json，比对本次 qimo.exe 的 SHA-256。
-  86186a1c3eca492f79d947a6e20f5b963b9f7a243684e05774f388020a2ed29d
+  779b00cc6b6e52713fff280c857c9c64108b939386765c207875b0368b226f29
 
   视频教程    https://github.com/pugyy/qimo-lang#视频教程
   在线练习    https://pugyy.github.io/qimo-lang/#borrow

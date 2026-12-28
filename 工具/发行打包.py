@@ -181,6 +181,29 @@ def source_archive(src, files, data):
     require(reached == set(source["files"]), "编译器源卷有多余文件")
 
 
+def compare_catalog(catalog):
+    # 回收量随运行库而变。单独保留该项观测；仍完整比较计算输出、权限与模块摘要。
+    rows, stats = [], []
+    for row in catalog["rows"]:
+        if row["source"] == "示例/回收压力.qm" and row["entry"] == "main":
+            require(re.fullmatch(r"[0-9]+ [0-9]+ [0-9]+", row["heap"]), "堆统计无效")
+            stats.append(row["heap"])
+            row = {k: v for k, v in row.items() if k != "heap"}
+        rows.append(row)
+    require(len(stats) == 1, "缺少唯一的回收压力入口")
+    return {**catalog, "rows": rows}, stats[0]
+
+
+def terminal_samples(terminal, ran):
+    samples = terminal["samples"]
+    flow = samples["controlFlow"]
+    require(flow["executed"] == ran, "分辨样例执行平台不符")
+    require(set(flow["images"]) == set(terminal["targets"]), "分辨样例目标不全")
+    for digest in [flow[k] for k in ("sourceSHA256", "irSHA256", "wasmSHA256", "stdoutSHA256")] + list(flow["images"].values()):
+        require(re.fullmatch(r"[0-9a-f]{64}", digest), "分辨样例摘要无效")
+    return {**samples, "controlFlow": {k: v for k, v in flow.items() if k != "executed"}}
+
+
 def validate_reports(src, records, proof, reports, catalog, assets):
     native = records / NATIVE
     for name in ("registry", "box", "review"):
@@ -195,7 +218,9 @@ def validate_reports(src, records, proof, reports, catalog, assets):
     reports["hosts"] = {}
     verifiers = {"darwin-arm64": "macos-arm64", "linux-amd64": "linux-x64", "linux-arm64": "linux-arm64",
                  "windows-amd64": "WASI"}
+    common_catalog, _ = compare_catalog(catalog)
     reference = reports["terminal"]
+    common_sample = terminal_samples(reference, ["WASI", "windows-x64"])
     require(sorted(reference["targets"]) == sorted(set(verifiers.values()) - {"WASI"})
             and len(reference["rows"]) == len(catalog["rows"]), "原编报告缺少目标或入口")
     for target, asset in PORTABLE.items():
@@ -205,22 +230,18 @@ def validate_reports(src, records, proof, reports, catalog, assets):
         terminal = json.loads(read(d / "terminal.json"))
         require(boot["host"] == identity == terminal["here"] and boot["seed"] == proof["seed"],
                 "宿主或种子不相符 " + target)
+        ran = ["WASI"] if target == "windows-amd64" else ["WASI", verifiers[target]]
         require(terminal["ran"] == (0 if target == "windows-amd64" else catalog["built"])
-                and terminal["targets"] == reference["targets"] and terminal["samples"] == reference["samples"]
+                and terminal["targets"] == reference["targets"] and terminal_samples(terminal, ran) == common_sample
                 and terminal["rows"] == reference["rows"], "原生映像或实机执行数量不一致 " + target)
-        host = {"bootstrap": boot, "ranNative": terminal["ran"], "sha256": sha(assets[asset])}
+        host = {"bootstrap": boot, "ranNative": terminal["ran"], "controlFlow": ran, "sha256": sha(assets[asset])}
         for key in ("ir", "catalog", "registry", "box", "review"):
             value = json.loads(read(d / (key + ".json")))
+            expected = reports[key]
             if key == "catalog":
-                # 回收次数、回收量与堆峰值取决于运行库。只在指定样例保留各自计数，
-                # 仍要求该例的计算输出、诊断、权限和模块摘要与其他样例一样完全一致。
-                for row in value["rows"]:
-                    if row["source"] == "示例/回收压力.qm" and row["entry"] == "main":
-                        require(re.fullmatch(r"[0-9]+ [0-9]+ [0-9]+", row["heap"]), "堆统计无效 " + target)
-                        host["heap"] = row["heap"]
-                        row["heap"] = next(r["heap"] for r in catalog["rows"]
-                                           if r["source"] == row["source"] and r["entry"] == row["entry"])
-            require(value == reports[key], "宿主报告不一致 " + target + "/" + key)
+                value, host["heap"] = compare_catalog(value)
+                expected = common_catalog
+            require(value == expected, "宿主报告不一致 " + target + "/" + key)
         for key in ("differential", "composition"):
             value = json.loads(read(d / (key + ".json")))
             common = {k: v for k, v in reports[key].items() if k not in {"tool", "qvm", "targets"}}

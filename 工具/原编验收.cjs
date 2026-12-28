@@ -191,8 +191,75 @@ function cases(target) {
     console.log('通过 ',target,'映像布局、可复现性和拒绝覆盖',local===target?'及系统装载、参数与标准流':'')
     return one.sha256
 }
+// 从同一份正常源码进入生产 CFG、Wasm 和终端选指器。逐项断言可查出表项对调，
+// 独立求和再核对两层循环中继续、跳出及回边的执行次数。
+function controlFlow() {
+    const names=Array.from({length:144},(_,i)=>'项'+String(i).padStart(3,'0'))
+    const text=`枚举 选项 { ${names.join('，')} }
+函数 折算（当前：选项，偏移：整数） → 整数 {
+    令 加 = 函（值：整数） → 偏移 + 值
+    返回 分辨 当前 {
+        ${names.map((name,i)=>name+' → 加（'+i+'）').join('\n        ')}
+    }
+}
+令 可变 总和 = 0
+令 可变 次序 = 0
+遍历 项 在 成员（选项） {
+    令 实数 = 折算（项，7）
+    断言 实数 == 次序 + 7
+    次序 = 次序 + 1
+    若 实数 % 3 == 0 { 继续 }
+    遍历 次 在 范围（0，3） {
+        若 次 == 2 { 跳出 }
+        总和 = 总和 + 实数 + 次
+    }
+}
+输出（次序，总和）
+`
+    const src=fixture('分辨与回边',text)
+    const ir=JSON.parse(call(tool,['中间码',src,'--json']).stdout)
+    require('./IR验证.cjs').verify(ir)
+    const blocks=ir.functions.flatMap(f=>f.blocks).filter(b=>b.reachable)
+    assert.ok(blocks.some(b=>b.instructions.at(-1)?.op==='switch' &&
+        b.successors.length===names.length && new Set(b.successors).size===names.length))
+    assert.ok(blocks.filter(b=>b.successors.some(t=>t<=b.id)).length>=2)
+    assert.ok(ir.functions.some(f=>{
+        const ops=f.blocks.flatMap(b=>b.instructions)
+        return ops.some(i=>i.op==='call' && i.value==='65' &&
+            ops[i.inputs[1]-1]?.op==='closure' && ops[i.inputs[2]-1]?.value==='1')
+    }),'应当绑定一个捕获值')
+    const sum=names.reduce((s,_,i)=>s+((i+7)%3?2*(i+7)+1:0),0)
+    const expected=names.length+' '+sum+'\n'
+    const executed=[],images={}
+    function check(name,bin,args=[]) {
+        const r=call(bin,args)
+        assert.equal(r.stderr,'',name)
+        assert.equal(r.stdout.replaceAll('\r\n','\n'),expected,name)
+        executed.push(name)
+    }
+    const wasm=file('分辨与回边.wasm')
+    call(tool,['网编',src,wasm])
+    const runner="const {WASI}=require('node:wasi');const w=new WASI({version:'preview1',args:['qimo']});"+
+        "const m=new WebAssembly.Module(require('node:fs').readFileSync(process.argv[1]));"+
+        "w.start(new WebAssembly.Instance(m,{wasi_snapshot_preview1:w.wasiImport}))"
+    check('WASI',process.execPath,['--no-warnings','-e',runner,wasm])
+    if(here==='win32-x64' && JSON.parse(call(tool,['版本','--json']).stdout).schema==='qimo/version/1'){
+        const exe=file('分辨与回边.exe')
+        call(tool,['构建',src,exe])
+        check('windows-x64',exe)
+    }
+    for(const target of targets){
+        const app=build(src,false,target)
+        images[target]=app.sha256
+        if(target===local)check(target,app.dest)
+    }
+    console.log('通过  144 项分辨、捕获闭包、双循环和回边',executed.join(' / '),expected.trim())
+    return {sourceSHA256:digest(text),irSHA256:digest(JSON.stringify(ir)),
+        wasmSHA256:digest(fs.readFileSync(wasm)),stdoutSHA256:digest(expected),images,executed}
+}
 const rows=[],samples={}
 try {
+    samples.controlFlow=controlFlow()
     for(const target of targets)samples[target]=cases(target)
     for(const entry of catalog.rows) {
         const {source,entry:name}=entry

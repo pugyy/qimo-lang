@@ -139,6 +139,47 @@ function jsonFixtures() {
     add('JSON', '['.repeat(65) + '0' + ']'.repeat(65), /64 层/)
 }
 
+// 路径提取要保留数字拼写，不能用 JSON.parse 后的双精度值当期望结果。
+function numberFields(number, label) {
+    const total = '{"金额":' + number + ',"门店":' + JSON.stringify(label) + '}'
+    const source = '{"记录": [ ' + total + ' ], "标签":' + JSON.stringify(label) + '}'
+    add('JSON路径', source, same(number), {键:['记录','0','金额']})
+    add('JSON路径', source, same('[' + total + ']'), {键:['记录']})
+    add('JSON文本', source, same(label), {式:'标签'})
+}
+
+function numberFixtures() {
+    for (const n of [...corpus.json.syntaxOnly,'12345678901234567.89','0.123456789012345678','10.10','1.2300e+03']) {
+        add('JSON路径', ' \t' + n + '\r\n', same(n))
+        numberFields(n, '甲🌊')
+    }
+    const bill = '{"门店":"\\u7532","订单号":18446744073709551615,"金额":10.10}'
+    add('JSON文本', bill, same('甲'), {式:'门店'})
+    add('JSON路径', bill, same('10.10'), {键:['金额']})
+    add('JSON路径', bill, same('18446744073709551615'), {键:['订单号']})
+    add('JSON文本', bill, /文本字段/, {式:'订单号'})
+    // 即使字段已经找到，也必须核对其余字段、层数及全部尾部内容。
+    for (const rest of ['{"k":1,"\\u006b":2}','1e+','01','"\\ud800"','['.repeat(65)+'0'+']'.repeat(65)]) {
+        const raw = '{"名":"甲","其他":' + rest + '}'
+        add('JSON路径', raw, /JSON/, {键:['名']})
+        add('JSON文本', raw, /JSON/, {式:'名'})
+    }
+    // 已有类型仍按自己的范围和规范写法处理，不把原文混进 JSON（值）。
+    add('JSON定点', '10.10', same('10.1'))
+    add('JSON定点', '-0', same('0'))
+    add('JSON定点', '1.2300e+03', same('1230'))
+    add('JSON定点', '0.123456789012345678', same('0.123456789012345678'))
+    add('JSON定点', '1E+500', /定点/)
+    add('JSON单据', '{"名":"甲","件":18446744073709551615,"完成":true,"标签":[]}', /^JSON 第 /)
+}
+
+function generateNumber() {
+    const digits = count => list(count, () => String(integer(10))).join('')
+    const number = pick(['','-']) + (1 + integer(9)) + digits(integer(40)) +
+        '.' + digits(1 + integer(24)) + pick(['e+','e-','E+','E-']) + digits(4)
+    numberFields(number, '订单' + round)
+}
+
 // RFC 4180 使用 CRLF。契墨输出固定 LF，并保护首字段中的 BOM。
 // https://www.rfc-editor.org/rfc/rfc4180.html
 function csv(rows) {
@@ -328,6 +369,7 @@ function main() {
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'qimo-formats-'))
     try {
         build('读写')
+        const terminal = probe
         jsonFixtures()
         csvFixtures()
         gzipFixtures()
@@ -345,10 +387,18 @@ function main() {
             for (round = 1; round <= opt.cases; round++) workbooks.generate(add, integer, pick)
             flush()
         }
+        // 追加原文精度语料，保持已有终端和工作簿语料的编号及随机序列不变。
+        if (!opt.only || opt.only > ordinal) {
+            probe = terminal
+            round = 0
+            numberFixtures()
+            for (round = 1; round <= opt.cases; round++) generateNumber()
+            flush()
+        }
         assert(report.total, '样例号超过本轮总数 ' + ordinal)
         if (!opt.only) {
             assert.equal(report.total, ordinal)
-            assert.equal(Object.keys(report.checks).length, 17)
+            assert.equal(Object.keys(report.checks).length, 19)
             assert(report.fixed && report.generated)
         }
         report.transcriptSHA256 = transcript.digest('hex')

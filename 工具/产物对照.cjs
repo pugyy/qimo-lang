@@ -96,7 +96,18 @@ for (const [i,report] of native.entries()) {
   assert.equal(report.here,platform)
   assert.deepEqual(report.targets,platforms)
   assert.equal(report.ran,platform==='win32-x64'?0:all[0].built)
+  const {executed,...sample}=report.samples.controlFlow
+  const actual=dirs[i]==='qimo-native-windows-x64'?'windows-x64':expectedTargets[dirs[i]][0]
+  assert.deepEqual(executed,actual==='WASI'?['WASI']:['WASI',actual])
+  for(const k of ['sourceSHA256','irSHA256','wasmSHA256','stdoutSHA256']) {
+    assert.match(sample[k],/^[0-9a-f]{64}$/)
+    assert.equal(sample[k],native[0].samples.controlFlow[k])
+  }
+  assert.deepEqual(Object.keys(sample.images).sort(),[...platforms].sort())
+  for(const p of platforms)assert.match(sample.images[p],/^[0-9a-f]{64}$/)
+  assert.deepEqual(sample.images,native[0].samples.controlFlow.images)
 }
+console.log('144 项分辨、闭包与双层循环的 IR、Wasm、原编和实机结果一致')
 for (const target of platforms) {
   const reports=native.filter(x=>x.targets.includes(target))
   assert.equal(reports.length,5)
