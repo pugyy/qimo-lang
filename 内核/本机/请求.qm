@@ -13,7 +13,7 @@
     返回 0
 }
 函数 网启通知(h) {
-    令 p=全局()+840
+    令 p=全局()+机态.网页事件
     清(p,48)
     令 next=CreateEventW(0,0,0,0)
     若 非 next { 返回 0 }
@@ -27,12 +27,12 @@
     返回 p
 }
 函数 网候(state,deadline) {
-    令 g=全局(); 令 p=g+840
+    令 g=全局(); 令 p=g+机态.网页事件
     当 1 {
         检查取消()
         令 wait=deadline-GetTickCount64()
         若 wait<=0 { 返回 -1 }
-        若 取(g+368) 且 wait>25 { wait=25 }
+        若 取(g+机态.当前任务) 且 wait>25 { wait=25 }
         令 rc=WaitForSingleObject(取(p),wait)
         若 rc==0 {
             若 取(p+16)==state { 返回 1 }
@@ -91,7 +91,7 @@
         令 n=32768
         若 n>max-长(b) { n=max-长(b) }
         若 size>=0 且 n>size-长(b) { n=size-长(b) }
-        令 ctx=全局()+840
+        令 ctx=全局()+机态.网页事件
         令 p=ctx+40
         若 n {
             若 长(b)+n>取(b+40) {
@@ -172,7 +172,9 @@
     若 body 且 长(body) 且 (empty 或 文串同(kind,"GET")) { 返回 败("GET 与 HEAD 不能带正文 [E113]") }
     若 timeout<1 或 timeout>120000 或 max<0 或 max>67108864 { 返回 败("HTTP 超时应为 1 到 120000 毫秒，响应上限为 0 到 64 MiB [E113]") }
     令 end=GetTickCount64()+timeout
-    令 h=网开(url,kind,timeout,268435456,址(err),0)
+    令 allowed=0
+    若 count>6 { allowed=项(args,6) }
+    令 h=网开(url,kind,timeout,268435456,址(err),0,allowed)
     令 result=0
     若 h { result=网执行(h,head,body,end,max,empty) }
     否则 { result=二联(0,合(err,文(" [E113]"))) }

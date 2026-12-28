@@ -67,7 +67,7 @@ func TestRegistryInput(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"http://example.org", "http://127.0.0.1", "https://example.org", "https://a:b@example.org", "https://example.org/?token=1"} {
-		if r, err := openRepo(t.Context(), s, ""); err == nil {
+		if r, err := openRepo(s, ""); err == nil {
 			r.close()
 			t.Fatalf("未拒绝 %q", s)
 		}

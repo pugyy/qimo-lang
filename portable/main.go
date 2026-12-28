@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
@@ -26,7 +27,7 @@ import (
 	"github.com/tetratelabs/wazero/sys"
 )
 
-//go:generate go run ./internal/extract
+//go:generate node ../工具/源码铸网.cjs --generate
 //go:embed front.wasm
 var front []byte
 
@@ -139,6 +140,9 @@ func (frontEnd compiler) readSources(arg, mode string, machine bool, overlay map
 		return nil, fmt.Errorf("无效的工程入口 [E402]")
 	}
 	read := func(name string, limit int64) ([]byte, error) {
+		if err := frontEnd.ctx.Err(); err != nil {
+			return nil, err
+		}
 		if overlay != nil && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00") {
 			if text, ok := overlay[editorKey(filepath.Join(folder, filepath.FromSlash(name)))]; ok {
 				if int64(len(text)) > limit {
@@ -208,7 +212,11 @@ func (frontEnd compiler) readSources(arg, mode string, machine bool, overlay map
 		}
 	}
 	if needLocks || mode != "" {
-		if err := frontEnd.projectLocks(root, &src, mode, machine); err != nil {
+		var editor compileSource
+		if overlay != nil && mode == "" {
+			editor = call
+		}
+		if err := frontEnd.projectLocks(root, &src, mode, machine, editor); err != nil {
 			return nil, err
 		}
 	}
@@ -256,6 +264,7 @@ func verifyModule(mod wazero.CompiledModule, box bool) error {
 		{wasi, "proc_exit", api.ValueTypeI32, 1, 0},
 		{wasi, "args_sizes_get", api.ValueTypeI32, 2, 1},
 		{wasi, "args_get", api.ValueTypeI32, 2, 1},
+		{wasi, "random_get", api.ValueTypeI32, 2, 1},
 	}
 	if box {
 		wanted = append(wanted, required{"qimo_memory_v1", "exchange", api.ValueTypeI64, 6, 1})
@@ -285,14 +294,18 @@ func run(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledModule,
 	return runModule(ctx, rt, compiled, args, input, output, errorsTo, limit, false)
 }
 
+func moduleConfig(args []string, input io.Reader, output, errorsTo io.Writer) wazero.ModuleConfig {
+	return wazero.NewModuleConfig().WithName("").WithArgs(append([]string{"qimo"}, args...)...).
+		WithStdin(input).WithStdout(output).WithStderr(errorsTo).WithRandSource(rand.Reader)
+}
+
 func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledModule, args []string, input io.Reader, output, errorsTo io.Writer, limit int, box bool) error {
 	if e := verifyModule(compiled, box); e != nil {
 		return e
 	}
 	dst := &limitWriter{w: output, left: limit}
 	errOut := &limitWriter{w: errorsTo, left: 1 << 20}
-	config := wazero.NewModuleConfig().WithName("").WithArgs(append([]string{"qimo"}, args...)...).WithStdin(input).WithStdout(dst).WithStderr(errOut)
-	mod, e := rt.InstantiateModule(ctx, compiled, config)
+	mod, e := rt.InstantiateModule(ctx, compiled, moduleConfig(args, input, dst, errOut))
 	if mod != nil {
 		mod.Close(ctx)
 	}
@@ -320,6 +333,20 @@ func (frontEnd compiler) compile(cmd string, src []byte, extra []string) ([]byte
 	}
 	return out.Bytes(), nil
 }
+
+// The execution branch uses an empty target for "运行". A malformed export
+// request must never be interpreted as permission to run the project.
+func wasmBuildArgs(args []string) (path, command string, err error) {
+	if len(args) < 1 || len(args) > 2 || strings.HasPrefix(args[0], "--") ||
+		!strings.HasSuffix(args[0], ".wasm") || len(args) == 2 && args[1] != "--测试" {
+		return "", "", fmt.Errorf("用法 qimo 网编 项目 新文件.wasm [--测试] [E001]")
+	}
+	if len(args) == 2 {
+		return args[0], "测试", nil
+	}
+	return args[0], "运行", nil
+}
+
 func writeNew(target string, code []byte) error {
 	if !strings.HasSuffix(target, ".wasm") {
 		return fmt.Errorf("请用 .wasm 作为文件后缀 [E001]")
@@ -580,7 +607,7 @@ func command(argv []string) error {
 			return fmt.Errorf("用法 qimo 版本 [--json] [E001]")
 		}
 		if len(argv) == 2 && argv[1] == "--json" {
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/portable/1", "version": "1.0.0", "build": "20261227", "target": runtime.GOOS + "-" + runtime.GOARCH, "compilerSHA256": fmt.Sprintf("%x", sha256.Sum256(front)), "execution": "WASI Preview 1", "isolation": isolation()})
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": "qimo/portable/1", "version": "1.0.0", "build": "20261228", "target": runtime.GOOS + "-" + runtime.GOARCH, "compilerSHA256": fmt.Sprintf("%x", sha256.Sum256(front)), "execution": "WASI Preview 1", "isolation": isolation()})
 		}
 		fmt.Println("契墨 Qimo 1.0.0", runtime.GOOS, runtime.GOARCH, "· WASI")
 		return nil
@@ -631,7 +658,19 @@ func command(argv []string) error {
 	if cmd == "原编" || cmd == "构建" && len(argv) >= 3 && !strings.HasSuffix(argv[2], ".wasm") {
 		return frontEnd.buildNative(argv)
 	}
-	if cmd == "取包" || cmd == "逛包" || cmd == "复装" || cmd == "验库" {
+	if cmd == "密钥" {
+		return generateRegistryKey(argv)
+	}
+	if cmd == "签库" {
+		return frontEnd.signRepository(argv)
+	}
+	if cmd == "入库" || cmd == "撤回" {
+		return frontEnd.updateRepository(argv)
+	}
+	if cmd == "--入库验测" && len(argv) == 1 {
+		return frontEnd.uploadTestWorker()
+	}
+	if cmd == "取包" || cmd == "逛包" || cmd == "复装" || cmd == "验库" || cmd == "加包" || cmd == "升包" || cmd == "删包" {
 		return frontEnd.registry(argv)
 	}
 	if cmd == "锁定" || cmd == "核包" {
@@ -688,13 +727,9 @@ func command(argv []string) error {
 		args = argv[2:]
 		switch cmd {
 		case "网编", "构建":
-			if len(args) < 1 || len(args) > 2 || len(args) == 2 && args[1] != "--测试" {
-				return fmt.Errorf("用法 qimo 网编 项目 新文件.wasm [--测试] [E001]")
-			}
-			path = args[0]
-			cmd = "运行"
-			if len(args) == 2 {
-				cmd = "测试"
+			path, cmd, e = wasmBuildArgs(args)
+			if e != nil {
+				return e
 			}
 			args = nil
 		case "运行":
@@ -707,6 +742,10 @@ func command(argv []string) error {
 		case "测试", "判表", "契单", "布局":
 			if len(args) != 0 {
 				return fmt.Errorf("多余的参数 [E001]")
+			}
+		case "中间码":
+			if len(args) > 2 {
+				return fmt.Errorf("用法 qimo 中间码 项目 [--测试] [--json] [E001]")
 			}
 		case "目标", "体检":
 			if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
@@ -772,13 +811,23 @@ func command(argv []string) error {
 	}
 	return e
 }
-func main() {
-	if e := command(os.Args[1:]); e != nil {
-		var code *sys.ExitError
-		if errors.As(e, &code) && code.ExitCode() > 0 && code.ExitCode() <= 255 {
-			os.Exit(int(code.ExitCode()))
+func reportCommandError(err error, stderr io.Writer) int {
+	code := 1
+	var exit *sys.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() > 0 && exit.ExitCode() <= 255 {
+		code = int(exit.ExitCode())
+		// A direct guest exit already wrote its diagnostic or JSON response.
+		// Workers capture diagnostics in a wrapper which must reach the user.
+		if _, direct := err.(*sys.ExitError); direct {
+			return code
 		}
-		fmt.Fprintln(os.Stderr, "契墨 ", e)
-		os.Exit(1)
+	}
+	fmt.Fprintln(stderr, "契墨 ", err)
+	return code
+}
+
+func main() {
+	if err := command(os.Args[1:]); err != nil {
+		os.Exit(reportCommandError(err, os.Stderr))
 	}
 }

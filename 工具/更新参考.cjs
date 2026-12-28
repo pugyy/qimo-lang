@@ -7,9 +7,9 @@ const path=require('node:path')
 const assert=require('node:assert/strict')
 const {execFileSync}=require('node:child_process')
 const {createHash}=require('node:crypto')
-const [program,mode='--check',...extra]=process.argv.slice(2)
+const [program,mode='--check',generated,...extra]=process.argv.slice(2)
 if(!program || extra.length || !['--write','--check'].includes(mode))
-    throw Error('node 工具/更新参考.cjs qimo.exe [--check|--write]')
+    throw Error('node 工具/更新参考.cjs qimo.exe [--check|--write] [自举后的内核目录]')
 const root=path.resolve(__dirname,'..')
 const tool=path.resolve(program)
 const resolve=name=>path.join(root,name)
@@ -34,7 +34,7 @@ const chapters={
     '数据库':'数据库 打开库 关库 绑定SQL SQL值 执行SQL 查询SQL 查询为 查询流 游标 下一行 事务 开始事务 提交事务 回滚事务',
     '并行与任务':'并行度 并行映射 并行试映射 并行归并 并行执行 并行试执行 任务组 任务 发起 等待 就绪 限时等待 先完成 取消',
     '通道':'通道 通道发送 通道接收 限时发送 限时接收 关闭通道 择发 择收 到件',
-    '网络':'连接 连接到 本机监听 监听器 监听端口 接受连接 发送字节 接收块 接收定长 发送行 接收行 断开 停止监听 网址编码 网址解码 网页请求 网页响应 网页读取 严格下载 网页提交 网页来信 接收请求 回复请求',
+    '网络':'连接 连接到 本机监听 监听器 监听端口 接受连接 发送字节 接收块 接收定长 发送行 接收行 断开 停止监听 网址编码 网址解码 网页请求 网页响应 网页读取 公网读取 严格下载 网页提交 网页来信 接收请求 回复请求',
     '窗口与控件':'原生窗口 可调窗口 开窗 控件 面板 取窗 记窗 取控件 设控件 启用控件 显示控件 移动控件 控件样式 设标题 窗口主题 窗口尺寸 窗口计时 聚焦 拦截关闭 关闭窗口 快捷键 选文件 询问 可展示',
     '编辑器与词法':'光标 光标词 命中词 定位字节 定位编号 定位行 定位行列 定位集合 标记行号 查找下一处 核括号 闭合位 帧槽数 源码行 编辑替换 滚至末行 词元行 词元页 核词页 词序 词页 词页摘要'
 }
@@ -142,11 +142,16 @@ for(const english of [false,true]){
     doc(english?'诊断.en.md':'诊断.md',lines)
 }
 const index=JSON.parse(read('packages/index.json'))
-const selfCast=read('docs/自铸.md')
-assert.ok(selfCast.includes(sha(fs.readFileSync(resolve('内核/基座.qm')))),'docs/自铸.md 未同步基座摘要')
-assert.ok(selfCast.includes(sha(fs.readFileSync(resolve('内核/网基.qm')))),'docs/自铸.md 未同步网基摘要')
+let selfCast=read('docs/自铸.md')
+for(const [label,name] of [['本机运行库','基座.qm'],['网页运行库','网基.qm']]){
+    const hash=sha(fs.readFileSync(path.join(generated||resolve('内核'),name)))
+    const row='| '+label+' | `'+hash+'` |'
+    if(mode==='--write')selfCast=selfCast.replace(new RegExp('^\\| '+label+' \\| .+? \\|$','m'),row)
+    assert.ok(selfCast.includes(row),'docs/自铸.md 未同步 '+name+' 摘要')
+}
+if(mode==='--write')fs.writeFileSync(resolve('docs/自铸.md'),selfCast)
 const labTemplate=read('研习台/界面.html')
-assert.match(labTemplate,/releases\/tag\/v1\.0\.0%2Bbuild\.20261227/,'研习台桌面版链接仍指向旧发布')
+assert.match(labTemplate,/releases\/tag\/v1\.0\.0%2Bbuild\.20261228/,'研习台桌面版链接仍指向旧发布')
 assert.doesNotMatch(labTemplate,/releases\/tag\/v1\.0\.0"/,'研习台桌面版链接仍指向可复用旧标签')
 const sources=fs.readdirSync(resolve('扩展')).filter(f=>f.endsWith('.qm')).sort()
 const extensions=[

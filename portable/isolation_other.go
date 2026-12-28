@@ -1,6 +1,8 @@
-//go:build (!linux && !darwin) || (linux && !amd64)
+//go:build (!linux && !darwin && !windows) || (linux && !amd64 && !arm64)
 
 package main
 
-func isolation() string { return "WASI（仅终端，无挂载）" }
-func isolate() error    { return nil }
+import "errors"
+
+func isolation() string { return "WASI（此目标没有运行隔离，已禁用执行）" }
+func isolate() error    { return errors.New(isolation()) }

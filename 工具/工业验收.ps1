@@ -47,8 +47,10 @@ function New-QimoBridge([string]$Folder) {
             Copy-Item -LiteralPath $f.FullName -Destination $to
         }
     }
-    Invoke-QimoCheck @('铸基',"$native/运行库.qm","$source/基座.qm") | Write-Host
-    Invoke-QimoCheck @('铸网',$native,"$source/网基.qm") | Write-Host
+    # 老种子只负责编译铸库工具，不读取新方言的低层布局或 random_get。
+    # 两个占位入口调用即停止。第一代铸库工具从当前源码生成两份基座后立即替换它们。
+    [IO.File]::WriteAllText("$source/基座.qm",'函数 基座（） → 列表[文本] { 断言 假; 返回 [“”] }')
+    [IO.File]::WriteAllText("$source/网基.qm",'函数 网座（） → 网像 { 终止（“未完成过渡铸网”） }')
     $compiler = Join-Path $Folder 'qmcc.exe'
     $developer = Join-Path $Folder 'qimo.exe'
     # 旧种子只懂单参数终止。仅为第一代编译器适配报错出口，生成下一代前还原原文。
@@ -63,9 +65,11 @@ function New-QimoBridge([string]$Folder) {
         foreach ($file in Get-ChildItem -LiteralPath $source -File -Filter '*.qm') {
             if ($file.Name -in '基座.qm','网基.qm') {continue}
             $raw = [IO.File]::ReadAllText($file.FullName)
-            if (!$raw.Contains('终止（')) {continue}
+            if (!$raw.Contains('终止（') -and $file.Name -ne '中间表示.qm') {continue}
             # 过渡编译器的报错简写。仅转换形如 终止（“E123”，…）的固定编号及明确的文件参数。
             $s = $raw.Replace($typed,$legacy)
+            # 过渡工具内部仍用历史种子的帧槽统计，只有首轮适配两个符号，之后恢复原文。
+            $s = $s.Replace('返回 帧槽数（流，参数数）','返回 帧槽数（替换（替换（流，“I0@”，“E8@”），“I1”，“B9”），参数数）')
             $s = $s.Replace('令 页 = 核词页（原文，编号，路径）','接 页 = 词元页（原文，编号） 否则 错 { 终止（错） }')
             $s = $s -creplace '终止（“(E[0-9]{3})”，(路径|清单|锁径)，(?:行号|0)，0，','终止（“[$1] ” + $2 + “ ” + '
             $s = $s -creplace '终止（“(E[0-9]{3})”，','终止（“[$1] ” + '
@@ -114,7 +118,7 @@ try {
         $Tool = Join-Path $build 'qimo.exe'
         Test-LocalTool
         foreach ($name in '基座.qm','网基.qm') {
-            if ((Get-Digest "$build/内核/$name") -ne (Get-Digest "$root/内核/$name")) {throw "生成运行库不符 $name"}
+            if ((Test-Path -LiteralPath "$root/内核/$name") -and (Get-Digest "$build/内核/$name") -ne (Get-Digest "$root/内核/$name")) {throw "生成运行库不符 $name"}
         }
         if ($RequireSameTool) {
             foreach ($name in 'qimo.exe','qmcc.exe','契墨工作台.exe') {
@@ -126,7 +130,7 @@ try {
         & node "$PSScriptRoot/异源自举.cjs" --compare $build --report "$work/ddc.json"
         if ($LASTEXITCODE -ne 0) {throw '异源双重编译不一致'}
         Invoke-QimoCheck @('研习台',"$root/研习台","$work/复建.html") | Write-Host
-        if ((Get-Digest "$work/复建.html") -ne (Get-Digest "$root/契墨研习台.html")) {
+        if ((Test-Path -LiteralPath "$root/契墨研习台.html") -and (Get-Digest "$work/复建.html") -ne (Get-Digest "$root/契墨研习台.html")) {
             throw '网页编译器、素材或离线 HTML 版本不一致'
         }
     }
@@ -142,9 +146,13 @@ try {
     Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单接口.json') | Write-Host
     Invoke-QimoCheck @('兼容','示例/寄单','docs/寄单行为.json','--行为') | Write-Host
     if ($Full -or $Stress) {
+        & node "$PSScriptRoot/源码铸网.cjs" --check-html "$work/复建.html"
+        if ($LASTEXITCODE -ne 0) {throw '离线页与独立构建的随行编译器不符'}
+        & node "$PSScriptRoot/权限核对.cjs"
+        if ($LASTEXITCODE -ne 0) {throw '标准库签名与权限不符'}
         & node "$PSScriptRoot/文法核验.cjs"
         if ($LASTEXITCODE -ne 0) {throw '规范文法与实际源码不一致'}
-        & node "$PSScriptRoot/更新参考.cjs" $Tool --check
+        & node "$PSScriptRoot/更新参考.cjs" $Tool --check "$build/内核"
         if ($LASTEXITCODE -ne 0) {throw '公开接口或错误目录未同步'}
         $options = @($Tool,$work)
         if ($Stress) { $options += '--stress' }
@@ -154,7 +162,7 @@ try {
         if ($LASTEXITCODE -ne 0) {throw '编辑器片段验收失败'}
         & node "$PSScriptRoot/竞争验收.cjs" $Tool
         if ($LASTEXITCODE -ne 0) { throw '文件竞争检查验收失败' }
-        & node --no-warnings "$PSScriptRoot/语言验收.cjs" $Tool
+        & node --no-warnings "$PSScriptRoot/语言验收.cjs" $Tool "$work/复建.html"
         if ($LASTEXITCODE -ne 0) { throw '语言与研习台验收失败' }
     }
     if ($ExportTools) {
@@ -162,6 +170,10 @@ try {
         if (Test-Path -LiteralPath $ExportTools) {throw '导出目录必须是新目录'}
         New-Item -ItemType Directory -Path $ExportTools | Out-Null
         Copy-Item -LiteralPath "$work/ddc.json" -Destination $ExportTools
+        Copy-Item -LiteralPath "$work/复建.html" -Destination "$ExportTools/契墨研习台.html"
+        foreach ($name in '基座.qm','网基.qm') {
+            Copy-Item -LiteralPath "$build/内核/$name" -Destination $ExportTools
+        }
         foreach ($name in 'qimo.exe','qmcc.exe','契墨工作台.exe') {
             Copy-Item -LiteralPath "$build/$name" -Destination $ExportTools
         }

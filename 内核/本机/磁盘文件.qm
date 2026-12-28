@@ -1,0 +1,99 @@
+# Windows 普通文件只接受文件系统路径。管道、设备和控制台由各自的专用接口处理。
+# 先查路径再打开，避免在检查句柄类型之前连接特殊对象。
+# https://learn.microsoft.com/windows/win32/fileio/naming-a-file
+函数 径斜(c) { 返回 c==47 或 c==92 }
+函数 径字母(c) { 返回 (c | 32)>=97 且 (c | 32)<=122 }
+函数 径同(p,n,s) {
+    若 n!=串长(s) { 返回 0 }
+    令 i=0
+    当 i<n {
+        若 (字节(p+i) | 32)!=(字节(s+i) | 32) { 返回 0 }
+        i=i+1
+    }
+    返回 1
+}
+函数 径设备(p,n) {
+    令 i=0
+    当 i<n 且 字节(p+i)!=46 { i=i+1 }
+    当 i>0 且 字节(p+i-1)==32 { i=i-1 }
+    若 i<3 或 i>7 { 返回 0 }
+    若 i==3 { 返回 径同(p,i,"con") 或 径同(p,i,"prn") 或 径同(p,i,"aux") 或 径同(p,i,"nul") }
+    若 i>=6 { 返回 径同(p,i,"conin$") 或 径同(p,i,"conout$") 或 径同(p,i,"clock$") }
+    若 非 径同(p,3,"com") 且 非 径同(p,3,"lpt") { 返回 0 }
+    若 i==4 { 返回 字节(p+3)>=48 且 字节(p+3)<=57 }
+    # Windows 还将 UTF-8 上标 ¹、²、³ 识别为设备序号。
+    令 c=字节(p+4)
+    返回 字节(p+3)==194 且 (c==185 或 c==178 或 c==179)
+}
+函数 磁盘路径(v,full) {
+    令 n=长(需文(v)); 令 p=数据(v)
+    若 n==0 或 n>131068 { 返回 0 }
+    令 i=0; 令 unc=0; 令 ext=0
+    若 n>=2 且 径斜(字节(p)) 且 径斜(字节(p+1)) {
+        i=2; unc=2
+        若 n>=4 且 字节(p+2)==63 且 径斜(字节(p+3)) {
+            # 扩展路径只接受盘符和 UNC，拒绝其余设备命名空间。
+            若 字节(p)!=92 或 字节(p+1)!=92 或 字节(p+3)!=92 { 返回 0 }
+            i=4; ext=1; unc=0
+            若 n>=8 且 径同(p+4,3,"unc") 且 字节(p+7)==92 { i=8; unc=2 }
+        }
+    }
+    若 非 unc {
+        若 i+2<=n 且 径字母(字节(p+i)) 且 字节(p+i+1)==58 {
+            i=i+2
+            若 i==n 或 (full 或 ext) 且 非 径斜(字节(p+i)) { 返回 0 }
+        } 否则 { 若 full 或 ext { 返回 0 } }
+    }
+    当 i<n {
+        令 start=i
+        当 i<n 且 非 径斜(字节(p+i)) {
+            令 c=字节(p+i)
+            若 c<32 或 c==58 或 c==42 或 c==63 或 c==34 或 c==60 或 c==62 或 c==124 { 返回 0 }
+            i=i+1
+        }
+        令 part=p+start; 令 size=i-start
+        若 size==0 {
+            若 unc { 返回 0 }
+        } 否则 {
+            令 dot=字节(part)==46 且 (size==1 或 size==2 且 字节(part+1)==46)
+            若 dot {
+                若 unc 或 ext { 返回 0 }
+            } 否则 {
+                若 字节(p+i-1)==32 或 字节(p+i-1)==46 { 返回 0 }
+                若 unc==1 且 (径同(part,size,"pipe") 或 径同(part,size,"mailslot") 或 径同(part,size,"ipc$")) { 返回 0 }
+                若 非 unc 且 径设备(part,size) { 返回 0 }
+            }
+            若 unc { unc=unc-1 }
+        }
+        i=i+1
+    }
+    返回 unc==0
+}
+# FILE_TYPE_DISK 不足以区分目录和链接。用同一已打开的句柄检查属性，
+# 禁止 FILE_ATTRIBUTE_DIRECTORY、DEVICE 和 REPARSE_POINT。
+函数 核盘柄(h,fresh) {
+    若 h== -1 { 返回 -1 }
+    令 disk=派(系统(0,"GetFileType"),h)==1
+    令 info=数据(新文(0,64))
+    若 disk 且 派(系统(0,"GetFileInformationByHandle"),h,info) 且 非 (低字(info) & 1104) { 返回 h }
+    若 fresh 且 disk { 撤写(h) }
+    CloseHandle(h)
+    返回 -1
+}
+函数 开盘读(p) {
+    若 非 磁盘路径(p,0) { 返回 -1 }
+    # OPEN_EXISTING 与 FILE_FLAG_OPEN_REPARSE_POINT。只读取已核对的最终文件。
+    返回 核盘柄(CreateFileW(宽(p),2147483648,1,0,3,2097152,0),0)
+}
+函数 新盘文件(p,access,flags) {
+    若 非 磁盘路径(p,0) { 返回 -1 }
+    # CREATE_NEW 不替换现有文件，句柄保留读取属性和按句柄撤销写入的权限。
+    返回 核盘柄(CreateFileW(宽(p),access | 128,0,0,1,flags | 2097152,0),1)
+}
+函数 可替文件(p) {
+    若 非 磁盘路径(p,0) { 返回 0 }
+    令 a=文件属性(宽(p))
+    若 a!=4294967295 { 返回 非 (a & 1104) }
+    令 err=GetLastError()
+    返回 err==2 或 err==3
+}

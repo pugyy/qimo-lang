@@ -126,8 +126,17 @@ func TestImports(t *testing.T) {
 	if err := verify(compiled); err != nil {
 		t.Fatal(err)
 	}
-	if len(compiled.ImportedFunctions()) != 5 {
+	if len(compiled.ImportedFunctions()) != 6 {
 		t.Fatal("意外的编译器导入数量")
+	}
+	entropy := bytes.Replace(front, []byte("random_get"), []byte("random_bad"), 1)
+	wrong, err := rt.CompileModule(ctx, entropy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wrong.Close(ctx)
+	if err := verify(wrong); err == nil {
+		t.Fatal("未声明的随机源通过检查")
 	}
 	// A valid module with a harmless but unrecognized host import must still be rejected.
 	modified := bytes.Replace(front, []byte("fd_write"), []byte("anything"), 1)

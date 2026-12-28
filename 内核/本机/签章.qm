@@ -62,6 +62,21 @@
     清(p,n); LocalFree(p)
     返回 key
 }
+函数 取签公钥(a,private) {
+    令 blob=签节(a,0)
+    若 非 blob { 返回 败("密钥格式不正确 [E312]") }
+    令 provider=开签机()
+    若 非 provider { 返回 败("系统未提供签名算法 [E312]") }
+    令 key=开钥(provider,blob,private)
+    令 pub=0
+    若 key {
+        pub=钥文(key,0)
+        派(系统(6,"BCryptDestroyKey"),key)
+    }
+    派(系统(6,"BCryptCloseAlgorithmProvider"),provider,0)
+    若 非 pub { 返回 败("无法核对签名公钥 [E312]") }
+    返回 成(pub)
+}
 函数 签章操作(op,a,b,c) {
     若 op==123 { 返回 制钥() }
     令 private=op==124

@@ -38,7 +38,7 @@
     env=箱变量(env,"QIMO_ALLOW=",allow)
     # 仅传已经校验并重新生成的十进制数，不能夹带任意宿主环境文本。
     令 g=进程()
-    env=箱变量(env,"QIMO_HEAP_MIB=",数文(取(g+656)/1048576))
+    env=箱变量(env,"QIMO_HEAP_MIB=",数文(取(g+机态.堆上限)/1048576))
     令 raw=数据(新文(0,32))
     令 len=GetEnvironmentVariableW(宽(文("QIMO_JOBS")),raw,16)
     若 len {
@@ -46,7 +46,7 @@
         若 len==1 且 半字(raw)>=49 且 半字(raw)<=56 { value=半字(raw)-48 }
         env=箱变量(env,"QIMO_JOBS=",数文(value))
     }
-    env=箱变量(env,"QIMO_TASK_HEAP_MIB=",数文(取(g+1216)/1048576))
+    env=箱变量(env,"QIMO_TASK_HEAP_MIB=",数文(取(g+机态.工作堆限)/1048576))
     env=箱变量(env,"SystemRoot=",w)
     env=箱变量(env,"TEMP=",work)
     env=箱变量(env,"TMP=",work)
@@ -174,7 +174,7 @@
 }
 函数 隔离程序(image,opts,ms) {
     令 live=0
-    若 长(opts)==4 且 取(全局()+456) 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"调试") {
+    若 长(opts)==4 且 取(全局()+机态.停止事件) 且 长(项(opts,3))==1 且 文串同(项(项(opts,3),0),"调试") {
         令 i=0
         当 i<3 {
             若 派(系统(0,"GetFileType"),GetStdHandle(-10-i))!=3 { 返回 败("沙箱调试只接受工作台提供的输入输出管道 [E305]") }

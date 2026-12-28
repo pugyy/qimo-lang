@@ -15,7 +15,7 @@ fs.writeFileSync(path.join(profile,'User/settings.json'),JSON.stringify({
     'git.enabled':false,'chat.disableAIFeatures':true
 }))
 fs.copyFileSync(path.resolve('docs/借期.qm'),path.join(demo,'借期.qm'))
-fs.writeFileSync(path.join(demo,'断点.qm'),'函数 翻倍（数：整数） → 整数 {\n    返回 数 + 数\n}\n输出（翻倍（7））\n')
+fs.writeFileSync(path.join(demo,'断点.qm'),'函数 翻倍（数：整数） → 整数 {\n    返回 数 + 数\n}\n接 输入 = 输入行（） 否则 错 { 终止（错） }\n令 各 = [7，8]\n输出（输入，翻倍（各[0]））\n输出（翻倍（各[1]））\n')
 const native=JSON.parse(execFileSync(exe,['版本','--json'],{windowsHide:true})).schema==='qimo/version/1'
 // The test instance opens only the two fixtures above, with its own empty
 // extension and profile directories. Never use this flag for the user's editor.

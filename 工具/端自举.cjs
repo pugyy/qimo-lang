@@ -15,7 +15,7 @@ if(mode==='--wasi'){
     const mod=new WebAssembly.Module(fs.readFileSync(inDir))
     const imp=WebAssembly.Module.imports(mod)
     assert.ok(imp.every(x=>x.module==='wasi_snapshot_preview1' && x.kind==='function'))
-    assert.deepEqual(imp.map(x=>x.name),['fd_write','fd_read','proc_exit','args_sizes_get','args_get'])
+    assert.deepEqual(imp.map(x=>x.name),['fd_write','fd_read','proc_exit','args_sizes_get','args_get','random_get'])
     const instance = new WebAssembly.Instance(mod,w.getImportObject())
     process.exitCode=w.start(instance)
     return

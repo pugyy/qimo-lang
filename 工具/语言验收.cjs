@@ -5,9 +5,10 @@ const path=require('node:path')
 const os=require('node:os')
 const assert=require('node:assert/strict')
 const {spawnSync}=require('node:child_process')
-const {Worker,isMainThread,parentPort}=require('node:worker_threads')
+const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads')
 
 if(!isMainThread){
+    if(workerData?.noCrypto)Object.defineProperty(globalThis,'crypto',{value:{}})
     globalThis.self=globalThis
     globalThis.postMessage=(result,list)=>parentPort.postMessage(result,list)
     require(path.join(__dirname,'../研习台/运行.js'))
@@ -58,6 +59,7 @@ function recursion(){
     若 数 < 2 { 返回 1 }
     返回 有保证（数 - 1） + 1
 }
+若 长度（参数（）） == 99 { 输出（“只读验收甲乙”， “只读验收甲乙”） }
 令 项 = 参数（）
 令 n = 整数（项[1]）
 若 项[0] == “sum” { 输出（合计（n）） }
@@ -69,6 +71,10 @@ function recursion(){
     const opt=tmp('优化.exe'), base=tmp('常规.exe')
     invoke(cc,[program,opt])
     invoke(cc,['基线',program,base])
+    const review=JSON.parse(run('审阅',opt,'--json','--源码',program))
+    assert.equal(review.rebuilt,true)
+    const verify=invoke('python',[path.join(__dirname,'展开验收.py'),opt,'只读验收甲乙'])
+    console.log(verify)
     for(const [kind,n,check,error] of [
         ['sum',998,'498501'],['sum',999,'','调用过深'],['sum',-27,'0'],
         ['mul',20,'2432902008176640000'],['mul',21,'','E110'],
@@ -147,10 +153,10 @@ function orders(){
     console.log('通过  具名实参、快照、失败写回和还原',count,'单，成功',count-failed,'主动失败',direct,'传递失败',failed-direct)
 }
 async function browser(){
-    const lab=fs.readFileSync(path.join(__dirname,'../契墨研习台.html'),'utf8')
+    const lab=fs.readFileSync(process.argv[3]||path.join(__dirname,'../契墨研习台.html'),'utf8')
     const examples=JSON.parse(/id="examples">([^]*?)<\/script>/.exec(lab)[1])
     const [,hash,data]=/id="compiler" data-hash="([a-f0-9]{64})">([^]*?)<\/script>/.exec(lab)
-    const worker=new Worker(__filename)
+    let worker=new Worker(__filename,{workerData:{noCrypto:true}})
     function request(data){
         return new Promise((resolve,reject)=>{
             const timer=setTimeout(()=>fail(Error('研习台执行超时')),15000)
@@ -162,6 +168,14 @@ async function browser(){
         })
     }
     try{
+        const unsupported=await request({init:true,data:data.trim(),hash})
+        assert.equal(unsupported.initError,true)
+        assert.match(unsupported.err,/SHA-256/)
+        await worker.terminate()
+        worker=new Worker(__filename)
+        const changed=await request({init:true,data:data.trim(),hash:'0'.repeat(64)})
+        assert.equal(changed.initError,true)
+        assert.match(changed.err,/校验失败/)
         const init=await request({init:true,data:data.trim(),hash})
         assert.ok(init.ready,init.err)
         assert.ok(examples.length>=16)

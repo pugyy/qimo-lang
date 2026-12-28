@@ -43,13 +43,11 @@
 }
 函数 网页发送(h,body,mime,strict,again) {
     令 eno=系统(0,"GetLastError")
-    若 strict {
-        # 公开仓库无需 Cookie、重定向或自动身份验证。
-        令 disable=7
-        若 非 派(系统(7,"WinHttpSetOption"),h,63,址(disable),4) { 返回 败("无法限制仓库请求") }
-        令 policy=0
-        若 非 派(系统(7,"WinHttpSetOption"),h,88,址(policy),4) { 返回 败("无法禁止重定向") }
-    }
+    # 包和公网入口还禁用 Cookie 与自动认证，普通请求同样禁止自动跳转。
+    令 disable=2; 令 policy=0
+    若 strict { disable=7 }
+    若 非 派(系统(7,"WinHttpSetOption"),h,63,址(disable),4) { 返回 败("无法限制 HTTP 请求") }
+    若 非 派(系统(7,"WinHttpSetOption"),h,88,址(policy),4) { 返回 败("无法禁止重定向") }
     令 headers=0; 令 hlen=0; 令 buf=0; 令 n=0
     若 body {
         若 非 长(mime) 或 长(mime)>256 或 寻(mime,文("/"),0)<=0 { 返回 败("HTTP 内容类型无效") }
@@ -70,12 +68,12 @@
 }
 # 每个线程同一时间只处理一个请求。关闭时等待异步句柄的最后一条通知。
 函数 网关句() {
-    令 p=全局()+832
-    当 p>=全局()+816 {
+    令 p=全局()+机态.网页请求
+    当 p>=全局()+机态.网页会话 {
         令 h=取(p)
         若 h { 存(p,0); 派(系统(7,"WinHttpCloseHandle"),h) }
-        若 p==全局()+832 且 取(全局()+840) {
-            令 events=全局()+840
+        若 p==全局()+机态.网页请求 且 取(全局()+机态.网页事件) {
+            令 events=全局()+机态.网页事件
             WaitForSingleObject(取(events+8),4294967295)
             CloseHandle(取(events)); CloseHandle(取(events+8))
             清(events,48)
@@ -83,7 +81,12 @@
         p=p-8
     }
 }
-函数 网开(url,method,timeout,flagsOpen,err,strict) {
+函数 网开(url,method,timeout,flagsOpen,err,strict,allowed) {
+    令 checked=0; 令 pin=0
+    若 allowed {
+        checked=公网主机(url,allowed,err)
+        若 非 checked { 返回 0 }
+    }
     若 非 长(url) 或 长(url)>32767 { 返回 形错(err,"HTTP 地址无效") }
     令 i=0
     当 i<长(url) {
@@ -101,6 +104,11 @@
     令 scheme=低字(uc+20)
     若 (scheme!=1 且 scheme!=2) 或 非 低字(uc+32) 或 低字(uc+48) 或 低字(uc+64) { 返回 形错(err,"只支持不含账号的 HTTP/HTTPS 地址") }
     令 host=宽段(取(uc+24),低字(uc+32))
+    若 allowed {
+        若 scheme!=2 或 半字(uc+36)!=443 或 非 域名等(checked,窄(host)) { 返回 形错(err,"公网主机解析不一致") }
+        pin=公网解析(checked,err)
+        若 非 pin { 返回 0 }
+    }
     令 path=窄(宽段(取(uc+72),低字(uc+80)))
     若 非 长(path) { path=文("/") }
     令 extra=窄(宽段(取(uc+88),低字(uc+96)))
@@ -111,30 +119,32 @@
     令 g=全局()
     # 包读取遵从当前用户与系统设置。回环仓直接访问，不把本机测试目录发给代理。
     令 access=0
-    若 strict {
-        access=4
-        若 文串同(窄(host),"127.0.0.1") { access=1 }
-    }
+    若 strict { access=4 }
+    若 allowed 或 文串同(窄(host),"127.0.0.1") { access=1 }
     令 session=派(系统(7,"WinHttpOpen"),宽(文("Qimo/1.0")),access,0,0,flagsOpen)
     若 非 session { 返回 形错(err,"启动 HTTP 客户端失败") }
-    存(g+816,session)
+    存(g+机态.网页会话,session)
     若 非 派(系统(7,"WinHttpSetTimeouts"),session,timeout,timeout,timeout,timeout) { 返回 形错(err,"HTTP 超时设置失败") }
     令 conn=派(系统(7,"WinHttpConnect"),session,host,半字(uc+36),0)
     若 非 conn { 返回 形错(err,"无法连接 HTTP 主机") }
-    存(g+824,conn)
+    存(g+机态.网页连接,conn)
     令 req=派(系统(7,"WinHttpOpenRequest"),conn,宽(method),宽(合(path,extra)),0,0,0,flags)
     若 非 req { 返回 形错(err,"无法创建 HTTP 请求") }
-    存(g+832,req)
+    存(g+机态.网页请求,req)
+    若 allowed {
+        # 保留 WinHTTP 原主机用于 Host、SNI 和系统证书校验。禁止重查域名或经由代理。
+        若 非 派(系统(7,"WinHttpSetOption"),req,限定解析主机,宽(pin),长(pin)*2) { 返回 形错(err,"当前系统不支持绑定已校验的公网地址") }
+    }
     返回 req
 }
-函数 网页(url,body,mime,strict) {
+函数 网页(url,body,mime,strict,allowed) {
     令 method=文("GET")
     若 body { method=文("POST") }
     令 delay=250
     当 1 {
-        令 err=0; 令 req=网开(url,method,15000,0,址(err),strict)
+        令 err=0; 令 req=网开(url,method,15000,0,址(err),strict,allowed)
         令 result=0; 令 again=0
-        若 req { result=网页发送(req,body,mime,strict,址(again)) }
+        若 req { result=网页发送(req,body,mime,strict 或 allowed,址(again)) }
         否则 { result=二联(0,err) }
         网关句()
         若 非 strict 或 body 或 非 again { 返回 result }

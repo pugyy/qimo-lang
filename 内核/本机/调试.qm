@@ -21,7 +21,7 @@
     返回 续字(b,125)
 }
 函数 调头(o,layer) {
-    令 ptr=取(o+layer*8+32)
+    令 ptr=取(o+layer*8+调态.层表)
     若 非 ptr { 返回 文("内部调用") }
     令 n=0
     当 字节(ptr+n) 且 字节(ptr+n)!=10 { n=n+1 }
@@ -32,10 +32,10 @@
     调显(文("  #")); 调显(数文(i)); 调显(文("  ")); 调行(调头(o,i))
 }
 函数 调变量(o,depth,who) {
-    令 g=全局(); 令 fp=取(g+80)
-    若 depth!=取(g+96) { fp=取(取(g+120)+depth*16) }
-    令 count=取(取(g+120)+depth*16-8)
-    令 ptr=取(o+depth*8+32)
+    令 g=全局(); 令 fp=取(g+机态.帧首)
+    若 depth!=取(g+机态.层数) { fp=取(取(g+机态.帧表)+depth*帧记录宽) }
+    令 count=取(取(g+机态.帧表)+depth*帧记录宽-8)
+    令 ptr=取(o+depth*8+调态.层表)
     若 非 ptr { 调行(文("这一层没有调试记录")); 返回 0 }
     令 lines=分(文(ptr),文("\n"))
     令 i=1; 令 shown=0
@@ -55,24 +55,97 @@
     若 非 shown { 调行(文("当前作用域中没有匹配的变量")) }
 }
 函数 调开(mode) {
-    令 o=分配(8096)
-    存(o,mode); 存(全局()+464,o)
+    令 o=分配(调态.容量)
+    存(o,mode); 存(全局()+机态.调试记录,o)
+}
+# 调态.层表从第一层开始保存只读位置，零号槽留给运行中的命令轮询。
+# 调态.托管根保存断点、当前展开值、未读命令和命中次数，其余槽位只存数字或裸地址。
+函数 调发帧(o,msg) {
+    令 data=合(msg,文("\n")); 令 n=0; 令 off=0
+    当 off<长(data) {
+        若 非 WriteFile(取(o+调态.事件管),数据(data)+off,长(data)-off,址(n),0) 或 非 n { 清资源(); ExitProcess(130) }
+        off=off+n
+    }
+}
+函数 调读帧(o,wait) {
+    令 root=取(o+调态.托管根); 令 buf=项(root,2); 令 n=0
+    当 1 {
+        令 i=0
+        当 i<长(buf) 且 字节(数据(buf)+i)!=10 { i=i+1 }
+        若 i<长(buf) {
+            令 line=新文(数据(buf),i)
+            存(数据(root)+16,新文(数据(buf)+i+1,长(buf)-i-1))
+            令 cmd=解析树(line)
+            需(种(cmd)==4 且 长(cmd)>0 且 种(项(cmd,0))==3,"调试命令无效 [E314]")
+            返回 cmd
+        }
+        若 非 wait {
+            若 非 派(系统(0,"PeekNamedPipe"),取(o+调态.命令管),0,0,0,址(n),0) { 清资源(); ExitProcess(130) }
+            若 非 n { 返回 0 }
+        }
+        需(长(buf)<=1048576,"调试命令过长 [E314]")
+        buf=预留(buf,8192)
+        若 非 ReadFile(取(o+调态.命令管),数据(buf)+长(buf),8192,址(n),0) 或 非 n { 清资源(); ExitProcess(130) }
+        存(buf+32,长(buf)+n); 存(数据(root)+16,buf)
+    }
+}
+函数 调址号(s) {
+    若 非 s 或 字节(s)!=68 { 返回 0 }
+    令 i=1; 令 id=0
+    当 i<8 { id=id*10+字节(s+i)-48; i=i+1 }
+    返回 id
+}
+函数 调接管(o,s) {
+    令 end=s+1
+    当 字节(end) 且 字节(end)!=10 { end=end+1 }
+    令 fields=分(新文(s+1,end-s-1),文("@"))
+    需(长(fields)==4 且 字节(end)==10,"调试控制信息不完整 [E314]")
+    存(o+调态.命令管,还数(解析(项(fields,1)))); 存(o+调态.事件管,还数(解析(项(fields,2))))
+    令 root=二联(列(),列()); 加(root,缓冲(256)); 加(root,对象(5,8)); 存(o+调态.托管根,root)
+    若 非 文串同(项(fields,0),"DAP") {
+        存(o+调态.协议,2)
+        若 文串同(项(fields,0),"首") { 存(o,1) }
+        返回 0
+    }
+    存(o+调态.协议,1)
+    令 count=还数(解析(项(fields,3)))
+    需(count>=0 且 count<=50000,"调试位置表过大 [E314]")
+    存(o+调态.点数,count+1)
+    调发帧(o,合(合(文("{\"event\":\"ready\",\"points\":"),文(end+1)),文("}")))
+    调协议候(o,0)
+}
+函数 调告停(o,depth) {
+    若 取(o+调态.协议)!=2 { 返回 0 }
+    令 head=调头(o,depth); 令 p=数据(head); 令 end=0
+    当 end<长(head) 且 字节(p+end)!=9 { end=end+1 }
+    令 i=end
+    当 i>0 且 字节(p+i-1)!=58 { i=i-1 }
+    令 file=文(""); 令 line=数(0)
+    若 i>0 {
+        file=新文(p,i-1)
+        令 n=解析(新文(p+i,end-i))
+        若 n { line=n }
+    }
+    令 row=对象(5,8)
+    记(row,文("event"),文("prompt")); 记(row,文("file"),file); 记(row,文("line"),line)
+    调发帧(o,编值(row,0))
 }
 函数 调停(o,depth) {
     令 at=depth
     调显(文("停在 ")); 调行(调头(o,depth))
     当 1 {
         安全点()
-        # 适配器使用独立的一行提示作为内部帧边界。用户仍能看到同样的提示，
-        # 变量值中的“调试> ”不会再被误当成响应结束。
         调行(文("调试> "))
-        令 r=交互行(); 令 line=项(r,0)
+        调告停(o,depth)
+        令 line=0
+        若 取(o+调态.协议)==2 { line=项(调读帧(o,1),1) }
+        否则 { line=项(交互行(),0) }
         若 非 line { 调行(文("输入结束，继续运行")); 存(o,0); 返回 0 }
         line=去白(line)
         若 文串同(line,"继续") 或 文串同(line,"c") { 存(o,0); 返回 0 }
-        若 文串同(line,"下一步") 或 文串同(line,"n") 或 非 长(line) { 存(o,2); 存(o+8,depth); 返回 0 }
+        若 文串同(line,"下一步") 或 文串同(line,"n") 或 非 长(line) { 存(o,2); 存(o+调态.目标层,depth); 返回 0 }
         若 文串同(line,"步入") 或 文串同(line,"单步") 或 文串同(line,"s") { 存(o,1); 返回 0 }
-        若 文串同(line,"步出") 或 文串同(line,"out") { 存(o,2); 存(o+8,depth-1); 返回 0 }
+        若 文串同(line,"步出") 或 文串同(line,"out") { 存(o,2); 存(o+调态.目标层,depth-1); 返回 0 }
         若 文串同(line,"退出") 或 文串同(line,"q") { 清资源(); ExitProcess(130) }
         令 known=0
         若 文串同(line,"栈") 或 文串同(line,"bt") {
@@ -91,9 +164,404 @@
     }
 }
 函数 跟踪(s) {
-    令 g=全局(); 令 o=取(g+464)
+    令 g=全局(); 令 o=取(g+机态.调试记录)
     若 非 o { 返回 0 }
-    令 depth=取(g+96)
-    存(o+depth*8+32,s)
-    若 字节(s)==66 或 取(o)==1 或 取(o)==2 且 depth<=取(o+8) { 调停(o,depth) }
+    若 字节(s)==73 { 返回 调接管(o,s) }
+    令 depth=取(g+机态.层数)
+    存(o+depth*8+调态.层表,s)
+    若 取(o+调态.协议)==1 { 返回 调协议步(o,depth,s) }
+    若 字节(s)==66 或 取(o)==1 或 取(o)==2 且 depth<=取(o+调态.目标层) { 调停(o,depth) }
+}
+
+# 停住时才读取对应栈帧的槽，引用号单调递增，不向客户端暴露内存地址。
+函数 调局部(o,depth) {
+    令 pos=取(o+depth*8+调态.层表)
+    若 非 pos { 返回 列() }
+    返回 分(文(pos),文("\n"))
+}
+函数 调槽址(depth,fields) {
+    若 长(fields)!=3 { 返回 0 }
+    令 g=全局(); 令 fp=取(g+机态.帧首); 令 frames=取(g+机态.帧表)
+    若 depth!=取(g+机态.层数) { fp=取(frames+depth*帧记录宽) }
+    令 count=取(frames+depth*帧记录宽-8)
+    令 index=还数(解析(项(fields,1)))
+    若 index>=8192 { index=count-1-(index-8192) }
+    若 index<0 或 index>=count { 返回 0 }
+    返回 fp+index*8
+}
+函数 调名字(v) {
+    若 种(v)!=4 或 取(v+48)== -1 { 返回 0 }
+    返回 分(取(v+48),文(" "))
+}
+函数 调类型(v) {
+    令 t=种(v)
+    若 t==1 { 返回 文("整数") }
+    若 t==2 { 返回 文("布尔") }
+    若 t==3 { 返回 文("文本") }
+    若 t==4 {
+        令 names=调名字(v)
+        若 names 且 长(names) { 返回 项(names,0) }
+        返回 文("列表")
+    }
+    若 t==5 { 返回 文("字典") }
+    若 t==6 { 返回 项(v,1) }
+    若 t==7 { 返回 文("小数") }
+    若 t==9 { 返回 文("字节串") }
+    若 t==10 { 返回 文("可选") }
+    若 t==11 { 返回 文("函数值") }
+    若 t==12 { 返回 文("定点") }
+    返回 文("空")
+}
+函数 调子数(v) {
+    令 t=种(v)
+    若 t==4 或 t==9 或 t==10 { 返回 长(v) }
+    若 t==5 { 返回 长(v)/2 }
+    返回 0
+}
+函数 调按序(v) { 返回 种(v)==9 或 种(v)==4 且 取(v+48)== -1 }
+函数 调截文(v,limit) {
+    若 长(v)<=limit { 返回 v }
+    令 n=limit
+    当 n>0 且 (字节(数据(v)+n) & 192)==128 { n=n-1 }
+    返回 合(新文(数据(v),n),文("…"))
+}
+函数 调预览(v) {
+    令 t=种(v)
+    若 t==3 { 返回 引号(调截文(v,4096)) }
+    若 t==10 { 若 长(v) { 返回 文("有值") }; 返回 文("缺值") }
+    若 t==4 或 t==5 或 t==9 {
+        令 n=调子数(v)
+        返回 合(合(合(调类型(v),文("（")),数文(n)),文(" 项）"))
+    }
+    若 t==8 { 返回 文("空") }
+    返回 表示(v)
+}
+函数 调值项(o,name,type,v) {
+    令 node=对象(5,12)
+    若 name { 记(node,文("name"),name); 记(node,文("value"),调预览(v)) }
+    否则 { 记(node,文("result"),调预览(v)) }
+    若 非 type { type=调类型(v) }
+    记(node,文("type"),type)
+    令 id=0; 令 n=调子数(v)
+    若 n {
+        令 refs=项(取(o+调态.托管根),1)
+        若 长(refs)>=65536 { 返回 0 }
+        # 仅持有到下次恢复运行。观察不会给程序容器设置写时复制标记。
+        加(refs,0); 存(数据(refs)+(长(refs)-1)*8,v)
+        id=取(o+调态.末号)+1; 存(o+调态.末号,id)
+        若 调按序(v) { 记(node,文("indexedVariables"),数(n)) }
+        否则 { 记(node,文("namedVariables"),数(n)) }
+    }
+    记(node,文("variablesReference"),数(id))
+    返回 node
+}
+函数 调应错(o,msg) {
+    令 body=对象(5,4); 记(body,文("error"),文(msg)); 调发帧(o,编值(body,0))
+}
+函数 调展开(o,depth,cmd) {
+    令 rel=还数(项(cmd,1))-取(o+调态.基号)
+    令 start=还数(项(cmd,2)); 令 count=还数(项(cmd,3)); 令 filter=项(cmd,4)
+    令 refs=项(取(o+调态.托管根),1)
+    若 rel<0 或 rel>=depth+长(refs) { 返回 调应错(o,"变量引用已失效") }
+    令 owner=0; 令 names=0; 令 vars=0; 令 total=0
+    若 rel<depth {
+        vars=调局部(o,depth-rel); total=长(vars)-1
+    } 否则 {
+        owner=项(refs,rel-depth); total=调子数(owner); names=调名字(owner)
+    }
+    若 文串同(filter,"indexed") 且 非 调按序(owner) 或 文串同(filter,"named") 且 调按序(owner) { total=0 }
+    若 count>0 且 total>start 且 count<total-start { total=start+count }
+    若 total-start>65536 { 返回 调应错(o,"单次展开超过 65536 项，请分页查看") }
+    令 b=续串(缓冲(512),"{\"variables\":[")
+    令 i=start; 令 shown=0
+    当 i<total {
+        令 name=0; 令 type=0; 令 v=0
+        若 vars {
+            令 fields=分(项(vars,i+1),文("\t"))
+            令 p=调槽址(depth-rel,fields)
+            若 p { name=项(fields,0); type=项(fields,2); v=取(p) }
+        } 否则 {
+            若 种(owner)==5 {
+                name=调截文(项(owner,2*i),4096); v=项(owner,2*i+1)
+            } 否则 {
+                若 种(owner)==9 { v=数(字节(数据(owner)+i)) } 否则 { v=项(owner,i) }
+                若 names 且 i+1<长(names) { name=项(names,i+1) }
+                否则 {
+                    若 种(owner)==10 { name=文("值") }
+                    否则 { name=合(合(文("["),数文(i)),文("]")) }
+                }
+            }
+        }
+        若 name {
+            令 row=调值项(o,name,type,v)
+            若 非 row { 返回 调应错(o,"当前暂停的变量引用太多") }
+            若 shown { b=续字(b,44) }
+            b=编树(b,row,0); shown=1
+            若 长(b)>12582912 { 返回 调应错(o,"变量过大，请分页查看") }
+        }
+        i=i+1
+        若 (i & 31)==0 {
+            压(cmd); 压(vars); 压(names); 压(b); 安全点(); 弹(); 弹(); 弹(); 弹()
+        }
+    }
+    调发帧(o,续串(b,"]}"))
+}
+
+# 只解释适配器校验过的值操作。表达式中的错误只返回调试失败，不触发被调程序的终止分支。
+函数 调查名(lines,depth,key,type) {
+    令 i=1
+    当 i<长(lines) {
+        令 fields=分(项(lines,i),文("\t"))
+        若 长(fields)==3 且 文同(项(fields,0),key) {
+            令 p=调槽址(depth,fields)
+            若 p { 存(type,项(fields,2)); 返回 取(p) }
+        }
+        i=i+1
+    }
+    返回 0
+}
+函数 调索值(v,key) {
+    令 t=种(v)
+    若 种(key)==3 {
+        若 t==5 { 令 j=典位(v,key); 若 j { 返回 项(v,j) } }
+        若 t==10 且 长(v) 且 文串同(key,"值") { 返回 项(v,0) }
+        令 names=调名字(v); 令 i=1
+        当 names 且 i<长(names) 且 i<=长(v) {
+            若 文同(项(names,i),key) { 返回 项(v,i-1) }
+            i=i+1
+        }
+        返回 0
+    }
+    若 种(key)!=1 或 (t!=3 且 非 调按序(v)) { 返回 0 }
+    令 k=还数(key)
+    若 k<0 或 k>=序量(v) { 返回 0 }
+    若 t==3 { 返回 片段(v,k,1) }
+    若 t==9 { 返回 数(字节(数据(v)+k)) }
+    返回 项(v,k)
+}
+函数 调数算(a,b,op) {
+    令 x=还数(a); 令 y=还数(b); 令 low=1<<63
+    若 op==0 { 令 z=x+y; 若 (y>0 且 z<x) 或 (y<0 且 z>x) { 返回 0 }; 返回 数(z) }
+    若 op==1 { 令 z=x-y; 若 (y>0 且 z>x) 或 (y<0 且 z<x) { 返回 0 }; 返回 数(z) }
+    若 op==2 {
+        若 非 y { 返回 数(0) }
+        若 y== -1 { 若 x==low { 返回 0 }; 返回 数(-x) }
+        令 z=x*y
+        若 z/y!=x { 返回 0 }
+        返回 数(z)
+    }
+    若 op==4 且 y { 若 y== -1 { 返回 数(0) }; 返回 数(x%y) }
+    若 op==11 且 y 且 (x!=low 或 y!= -1) { 返回 数(x/y) }
+    返回 0
+}
+函数 调判值(cmp,op) {
+    返回 真值(op==5 且 cmp==0 或 op==6 且 cmp!=0 或 op==7 且 cmp<0 或 op==8 且 cmp>0 或 op==9 且 cmp<=0 或 op==10 且 cmp>=0)
+}
+函数 调浮算(a,b,op) {
+    令 x=0; 令 y=0
+    若 种(a)==7 { x=数据(a) }
+    若 种(b)==7 { y=数据(b) }
+    若 种(a)==1 { x=化浮(还数(a)); 若 截整(x)!=还数(a) { 返回 0 } }
+    若 种(b)==1 { y=化浮(还数(b)); 若 截整(y)!=还数(b) { 返回 0 } }
+    若 op>=5 且 op<=10 { 返回 调判值(浮小(y,x)-浮小(x,y),op) }
+    若 op<0 或 op>3 或 op==3 且 浮等(y,0) { 返回 0 }
+    令 z=0
+    若 op==0 { z=浮加(x,y) }
+    若 op==1 { z=浮减(x,y) }
+    若 op==2 { z=浮乘(x,y) }
+    若 op==3 { z=浮除(x,y) }
+    若 ((z>>52) & 2047)==2047 { 返回 0 }
+    返回 浮(z)
+}
+函数 调算(a,b,op) {
+    若 op<0 { 返回 0 }
+    若 op==12 或 op==13 {
+        若 种(a)!=2 或 种(b)!=2 { 返回 0 }
+        若 op==12 { 返回 真值(a==6 且 b==6) }
+        返回 真值(a==6 或 b==6)
+    }
+    令 unit=0
+    若 种(a)==6 或 种(b)==6 {
+        若 种(a)==6 且 种(b)==6 {
+            若 非 文同(项(a,1),项(b,1)) 或 op==2 { 返回 0 }
+            若 op!=3 { unit=项(a,1) }
+        } 否则 {
+            若 op!=2 且 (op!=3 或 种(a)!=6) { 返回 0 }
+            若 种(a)==6 { unit=项(a,1) } 否则 { unit=项(b,1) }
+        }
+        a=原数(a); b=原数(b)
+    }
+    令 t=种(a); 令 u=种(b); 令 result=0
+    若 op>=5 且 op<=10 且 t==u {
+        若 t==3 { 返回 调判值(比(a,b),op) }
+        若 t==2 { 返回 调判值(a-b,op) }
+        若 t==1 { 令 x=还数(a); 令 y=还数(b); 返回 调判值((x>y)-(x<y),op) }
+        若 t==12 { 返回 调判值(定比(a,b),op) }
+    }
+    若 t==3 且 u==3 且 op==0 且 长(a)+长(b)<=1048576 { 返回 合(a,b) }
+    若 t==1 且 u==1 且 op!=3 { result=调数算(a,b,op) }
+    否则 {
+        若 (t==1 或 t==7) 且 (u==1 或 u==7) { result=调浮算(a,b,op) }
+        若 t==12 且 u==12 且 (op==0 或 op==1) { result=定加(a,b,op) }
+    }
+    若 result 且 unit 且 种(result)!=2 { 返回 单位值(result,unit) }
+    返回 result
+}
+函数 调求(o,depth,expr,type) {
+    若 非 长(expr) 或 长(expr)>256 { 返回 0 }
+    令 lines=调局部(o,depth)
+    令 stack=数据(新文(0,长(expr)*8)); 令 top=0; 令 i=0
+    当 i<长(expr) {
+        令 tok=项(expr,i); 令 p=数据(tok); 令 c=字节(p); 令 v=0
+        令 arg=新文(p+1,长(tok)-1); 令 hint=0
+        若 c==118 { v=调查名(lines,depth,arg,址(hint)) }
+        若 c==115 { v=arg }
+        若 c==105 { v=解析(arg) }
+        若 c==102 { v=项(试小数(arg),0) }
+        若 c==84 { v=6 }
+        若 c==70 { v=2 }
+        若 非 v {
+            若 非 top { 返回 0 }
+            top=top-1
+            令 b=取(stack+top*8)
+            若 c==46 { v=调索值(b,arg) }
+            若 c==117 { 若 种(b)==1 或 种(b)==7 或 种(b)==12 { v=单位值(b,arg) } }
+            若 c==76 {
+                若 种(b)==3 { v=数(字符(b)) }
+                若 种(b)==4 或 种(b)==5 或 种(b)==9 { v=数(调子数(b)) }
+            }
+            若 c==78 { 若 种(b)==2 { v=真值(b==2) } }
+            若 c==68 { 若 种(b)==3 { v=定读(b) } }
+            若 c==126 { v=调算(b,数(-1),2) }
+            若 c==38 或 c==124 {
+                若 种(b)!=2 { 返回 0 }
+                若 (c==38 且 b==2) 或 (c==124 且 b==6) { i=i+还数(解析(arg)) }
+                v=b
+            }
+            若 非 v {
+                若 非 top { 返回 0 }
+                top=top-1
+                令 a=取(stack+top*8)
+                若 c==91 { v=调索值(a,b) }
+                否则 { v=调算(a,b,还数(词序号(文("+ - * / % == != < > <= >= 整除 且 或"),tok))) }
+            }
+        }
+        若 非 v { 返回 0 }
+        存(type,hint); 存(stack+top*8,v); top=top+1; i=i+1
+    }
+    若 top==1 { 返回 取(stack) }
+    返回 0
+}
+函数 调求值(o,depth,cmd) {
+    令 offset=还数(项(cmd,1))-取(o+调态.基号)
+    若 offset<0 或 offset>=depth { 返回 调应错(o,"栈帧已失效") }
+    令 type=0; 令 v=调求(o,depth-offset,项(cmd,2),址(type))
+    若 非 v { 返回 调应错(o,"求值失败，请检查作用域、字段、下标、类型和数值范围") }
+    令 node=调值项(o,0,type,v)
+    若 非 node { 返回 调应错(o,"当前暂停的变量引用太多") }
+    调发帧(o,编值(node,0))
+}
+
+# 一次替换整张断点表，其他源文件未更换编号的断点保留命中次数。
+# 位置表以编译时序号直接寻址，同一行的多个条件各自计数。
+函数 调同步(o,points) {
+    令 root=取(o+调态.托管根); 令 old=项(root,3); 令 counts=对象(5,8)
+    令 size=取(o+调态.点数); 令 table=对象(4,size)
+    存(table+32,size)
+    令 i=0
+    当 i<长(points) {
+        令 point=项(points,i); 令 sites=项(point,0); 令 key=数文(还数(项(point,1)))
+        令 k=典位(old,key); 令 counter=数(0)
+        若 k { counter=项(项(old,k),5) }
+        加(point,counter); 加(point,2); 记(counts,key,point)
+        令 j=0
+        当 j<长(sites) {
+            令 id=还数(项(sites,j))
+            需(id>0 且 id<size,"断点位置越界 [E314]")
+            令 p=数据(table)+id*8
+            若 非 取(p) { 存(p,列()) }
+            加(取(p),point)
+            j=j+1
+        }
+        i=i+1
+    }
+    存(数据(root),table); 存(数据(root)+24,counts)
+}
+函数 调命中(o,depth,point) {
+    令 n=还数(项(point,5))+1
+    存(数据(point)+40,数(n))
+    令 rule=项(point,2); 令 target=还数(项(point,3))
+    若 文串同(rule,"==") 且 n!=target { 返回 0 }
+    若 文串同(rule,">=") 且 n<target { 返回 0 }
+    若 文串同(rule,"%") 且 n%target { 返回 0 }
+    令 expr=项(point,4)
+    若 非 长(expr) { 返回 1 }
+    令 type=0; 令 v=调求(o,depth,expr,址(type))
+    若 种(v)!=2 且 项(point,6)==2 {
+        存(数据(point)+48,6)
+        调发帧(o,合(合(文("{\"event\":\"conditionError\",\"id\":"),数文(还数(项(point,1)))),文("}")))
+    }
+    返回 v==6
+}
+函数 调协议候(o,depth) {
+    当 1 {
+        安全点()
+        令 cmd=调读帧(o,1); 令 action=项(cmd,0)
+        若 文串同(action,"points") { 调同步(o,项(cmd,1)) }
+        若 文串同(action,"vars") 且 depth { 调展开(o,depth,cmd) }
+        若 文串同(action,"eval") 且 depth { 调求值(o,depth,cmd) }
+        若 文串同(action,"go") {
+            令 op=项(cmd,1)
+            存(o,0)
+            若 文串同(op,"entry") { 存(o,4) }
+            若 文串同(op,"pause") { 存(o,3) }
+            若 文串同(op,"stepIn") { 存(o,1) }
+            若 文串同(op,"next") { 存(o,2); 存(o+调态.目标层,depth) }
+            若 文串同(op,"stepOut") { 存(o,2); 存(o+调态.目标层,depth-1) }
+            存(数据(取(o+调态.托管根))+8,列())
+            返回 0
+        }
+    }
+}
+函数 调协议步(o,depth,s) {
+    # 在主线程语句边界轮询。暂停期间阻塞读控制管道，不占用程序的 stdin。
+    令 tick=GetTickCount64()
+    若 tick>=取(o+轮询偏移) {
+        存(o+轮询偏移,tick+5)
+        令 cmd=调读帧(o,0)
+        当 cmd {
+            若 文串同(项(cmd,0),"points") { 调同步(o,项(cmd,1)) }
+            若 文串同(项(cmd,0),"pause") { 存(o,3) }
+            cmd=调读帧(o,0)
+        }
+    }
+    令 mode=取(o); 令 reason=0
+    若 mode==4 { reason="entry" }
+    若 mode==3 { reason="pause" }
+    若 mode==1 或 mode==2 且 depth<=取(o+调态.目标层) { reason="step" }
+    令 site=调址号(s); 令 table=项(取(o+调态.托管根),0)
+    令 hits=0
+    若 site<长(table) 且 项(table,site) {
+        安全点()
+        令 points=项(table,site); 令 j=0
+        当 j<长(points) {
+            令 point=项(points,j)
+            若 调命中(o,depth,point) {
+                若 非 hits { hits=列() }
+                加(hits,项(point,1)); reason="breakpoint"
+            }
+            j=j+1
+        }
+    }
+    若 非 reason { 返回 0 }
+    令 base=取(o+调态.末号)+1
+    存(o+调态.基号,base); 存(o+调态.末号,base+depth-1)
+    令 stack=列(); 令 i=depth
+    当 i>0 { 加(stack,数(调址号(取(o+i*8+调态.层表)))); i=i-1 }
+    令 msg=对象(5,10)
+    记(msg,文("event"),文("stop")); 记(msg,文("reason"),文(reason))
+    记(msg,文("base"),数(base)); 记(msg,文("stack"),stack)
+    若 hits { 记(msg,文("hitBreakpointIds"),hits) }
+    调发帧(o,编值(msg,0))
+    调协议候(o,depth)
 }

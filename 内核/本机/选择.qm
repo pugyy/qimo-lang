@@ -1,5 +1,5 @@
 # 单次扫描在进程锁内完成选择与提交。超时、关闭和取消路径不会消费任何未选消息。
-# 进程 +1080/1088 是择收、择发条件变量，+1096/1104 是各自的等待者数。
+# 进程中可读通知与可写通知、等候读取与等候写入分别相邻，方向决定下标。
 函数 管见全闭(ids,n,send) {
     伴用(开竞查) {
         若 非 send {
@@ -23,9 +23,9 @@
         存(ids+8*i,id)
         i=i+1
     }
-    令 g=全局(); 令 lock=进程()+1032
-    令 signal=进程()+1080+8*send
-    令 turn=g+944+8*send
+    令 g=全局(); 令 lock=进程()+机态.通道锁
+    令 signal=进程()+机态.可读通知+8*send
+    令 turn=g+机态.通道轮次+8*send
     令 start=GetTickCount64()
     管预备(g)
     令 msg=0
@@ -71,9 +71,9 @@
         若 非 open { 管见全闭(ids,n,send); ReleaseSRWLockExclusive(lock); 返回 管错("全部通道已关闭 [E302]",1) }
         令 remain=limit-(GetTickCount64()-start)
         若 remain<=0 { ReleaseSRWLockExclusive(lock); 返回 管错("通道等待超时 [E302]",1) }
-        若 取(g+368) 且 remain>12 { remain=12 }
+        若 取(g+机态.当前任务) 且 remain>12 { remain=12 }
         存(signal+16,取(signal+16)+1)
-        令 ok=派(取(g+648),signal,lock,remain,0)
+        令 ok=派(取(g+机态.等待条件),signal,lock,remain,0)
         令 last=GetLastError()
         存(signal+16,取(signal+16)-1)
         ReleaseSRWLockExclusive(lock)

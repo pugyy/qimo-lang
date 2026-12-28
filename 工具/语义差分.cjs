@@ -21,10 +21,11 @@ function integer(key, fallback, low, high) {
 }
 const tool = path.resolve(value('--tool','qimo.exe'))
 const portable=argv.includes('--portable')
-const local=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','win32-x64':'windows-x64'})[process.platform+'-'+process.arch]
+const local=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','win32-x64':'windows-x64','linux-arm64':'linux-arm64'})[process.platform+'-'+process.arch]
 if(!local || !portable && local!=='windows-x64')throw Error('随行工具请指定 --portable，原生开发工具需要 Windows x64')
-const runNative=!portable || local!=='windows-x64'
-const runWasi=!portable || local==='windows-x64'
+// 随行 Linux ARM64 与 Windows 仅在本机运行 WASI，终端原编只覆盖对应的两种目标。
+const runNative=!portable || local==='linux-x64' || local==='macos-arm64'
+const runWasi=!portable || !runNative
 const report=value('--report','')
 const vm = value('--qvm',portable?'':process.env.QIMO_QVM || '')
 const targets=[...(vm?['QVM-1.1']:[]),...(runNative?[local]:[]),...(runWasi?['WASI']:[]),'BigInt']

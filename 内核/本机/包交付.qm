@@ -1,0 +1,128 @@
+# 受信包命令专用。与比较保存和随行版使用相同的独占创建协议。
+函数 仓件锁(path) {
+    返回 新盘文件(合(path,文(".qimo-lock")),1073807360,67108992)
+}
+函数 仓件目录(path) {
+    若 非 磁盘路径(path,0) { 返回 0 }
+    令 attr=文件属性(宽(path))
+    返回 attr!=4294967295 且 (attr & 1040)==16
+}
+函数 仓件原文(path) {
+    令 attr=文件属性(宽(path))
+    若 attr==4294967295 或 (attr & 1040) { 返回 0 }
+    返回 读原(path)
+}
+函数 仓件一致(path,hash) {
+    若 非 长(hash) { 返回 文件属性(宽(path))==4294967295 且 (GetLastError()==2 或 GetLastError()==3) }
+    令 old=仓件原文(path)
+    返回 old 且 文同(hash,摘要(old,0))
+}
+函数 交签库(root,old,items) {
+    若 长(old)<3 或 长(items)!=2 或 非 长(项(old,1)) { 返回 败("签库交付参数错误") }
+    令 path=拼路径(root,文("index.json")); 令 sig=拼路径(root,文("index.qsig"))
+    若 非 仓件一致(path,项(old,1)) 或 非 仓件一致(sig,项(old,2)) { 返回 败("签库期间索引或签名变化，未覆盖") }
+    令 i=3
+    当 i<长(old) {
+        令 hash=项(old,i)
+        若 长(hash)!=64 或 非 平名(hash) 或 非 仓件一致(拼路径(root,合(hash,文(".qmp"))),hash) { 返回 败("签库期间归档发生变化，未覆盖") }
+        i=i+1
+    }
+    # 先换签名、最后发布索引，读者跨两次改名时只能看到有效签名或拒绝使用。
+    令 prior=0; 令 proof=项(items,1)
+    若 长(项(old,2)) {
+        prior=仓件原文(sig)
+        若 非 prior 或 非 文同(摘要(prior,0),项(old,2)) 或 非 项(安存(sig,proof),0) { 返回 败("签库未能提交签名") }
+    } 否则 { 若 非 写(sig,proof) { 返回 败("签库未能创建签名") } }
+    若 仓件一致(path,项(old,1)) 且 项(安存(path,项(items,0)),0) {
+        若 仓件一致(path,摘要(项(items,0),0)) 且 仓件一致(sig,摘要(proof,0)) { 返回 成(6) }
+        返回 败("提交期间索引或签名被修改，请重新核对")
+    }
+    令 ok=0
+    若 仓件一致(sig,摘要(proof,0)) {
+        若 prior { ok=项(安存(sig,prior),0) }
+        否则 { ok=派(系统(0,"DeleteFileW"),宽(sig)) }
+    }
+    若 非 ok { 返回 败("索引提交失败，签名无法还原，请重新核对") }
+    返回 败("索引提交失败，已还原签名")
+}
+# 旧项从第 3 项起按名、摘要交替排列。新项从第 0 项起按名、正文交替排列。
+# 除精确名单中的普通文件外不移除任何内容，不递归清理。
+函数 核包树(dir,list,start) {
+    若 非 仓件目录(dir) { 返回 0 }
+    令 names=项(名单(dir),0)
+    若 非 names 或 长(names)*2!=长(list)-start { 返回 0 }
+    令 i=start
+    当 i<长(list) {
+        令 name=项(list,i)
+        若 非 平名(name) { 返回 0 }
+        令 file=仓件原文(拼路径(dir,name))
+        若 非 file { 返回 0 }
+        若 start { file=摘要(file,0) }
+        若 非 文同(file,项(list,i+1)) { 返回 0 }
+        i=i+2
+    }
+    返回 1
+}
+函数 撤包树(dir,list,start) {
+    若 非 核包树(dir,list,start) { 返回 0 }
+    令 i=start; 令 del=系统(0,"DeleteFileW")
+    当 i<长(list) {
+        若 非 派(del,宽(拼路径(dir,项(list,i)))) { 返回 0 }
+        i=i+2
+    }
+    返回 派(系统(0,"RemoveDirectoryW"),宽(dir))
+}
+函数 包树改名(from,to) { 返回 派(系统(0,"MoveFileExW"),宽(from),宽(to),8) }
+函数 交包树(root,target,backup,stage,old,items) {
+    若 非 仓件一致(拼路径(root,文("契墨.json")),项(old,1)) 或 非 仓件一致(拼路径(root,文("契墨.lock")),项(old,2)) {
+        返回 败("项目清单或项目锁并发变化，拒绝替换")
+    }
+    令 had=长(old)>3
+    若 had {
+        若 非 核包树(target,old,3) 或 非 包树改名(target,backup) { 返回 败("旧包目录发生变化或被占用，未替换") }
+        若 非 核包树(backup,old,3) {
+            若 非 包树改名(backup,target) { 返回 二联(0,合(文("旧包目录发生变化，保留在 "),backup)) }
+            返回 败("旧包目录发生变化，已还原")
+        }
+    }
+    若 长(items) 且 (非 核包树(stage,items,0) 或 非 包树改名(stage,target)) {
+        若 had 且 非 包树改名(backup,target) { 返回 二联(0,合(文("提交未完成，旧包目录保留在 "),backup)) }
+        返回 败("包目录提交失败，目标不存在或已还原")
+    }
+    若 had 且 非 撤包树(backup,old,3) { 返回 二联(0,合(文("包变更已提交，旧目录未完全清理，请核对 "),backup)) }
+    返回 成(6)
+}
+函数 交项目包(root,old,items) {
+    若 长(old)<3 或 长(old)%2!=1 或 长(items)%2!=0 或 长(old)>1029 或 长(items)>1026 或 (长(old)==3 且 非 长(items)) { 返回 败("包目录交付参数错误") }
+    令 key=新尾()
+    若 非 key { 返回 败("不能生成包暂存名称") }
+    令 target=拼路径(root,文("包"))
+    令 backup=拼路径(root,合(文(".qimo-old-"),key))
+    令 stage=拼路径(root,合(文(".qimo-new-"),key))
+    若 长(items) {
+        令 names=列(); 令 values=列(); 令 i=0
+        当 i<长(items) { 加(names,项(items,i)); 加(values,项(items,i+1)); i=i+2 }
+        令 made=新目录交付(stage,names,values)
+        若 非 项(made,0) { 返回 made }
+    }
+    令 result=交包树(root,target,backup,stage,old,items)
+    若 非 项(result,0) 且 长(items) 且 仓件目录(stage) 且 非 撤包树(stage,items,0) {
+        返回 二联(0,合(合(项(result,1),文("，未完全清理暂存 ")),stage))
+    }
+    返回 result
+}
+函数 仓库交付(root,old,items) {
+    若 非 仓件目录(root) 或 长(old)<3 { 返回 败("需要普通目录和原始包状态") }
+    令 sign=文同(项(old,0),文("签库"))
+    若 非 sign 且 非 文同(项(old,0),文("项目")) { 返回 败("未知仓库交付类型") }
+    令 first=文("包"); 令 second=文("契墨.lock")
+    若 sign { first=文("index.json"); second=文("index.qsig") }
+    令 a=仓件锁(拼路径(root,first))
+    若 a== -1 { 返回 败("其他任务正在写入或没有写权限") }
+    令 b=仓件锁(拼路径(root,second))
+    若 b== -1 { CloseHandle(a); 返回 败("项目锁或签名正在写入，未覆盖") }
+    令 result=0
+    若 sign { result=交签库(root,old,items) } 否则 { result=交项目包(root,old,items) }
+    CloseHandle(b); CloseHandle(a)
+    返回 result
+}

@@ -40,6 +40,7 @@
         错误说明（“E321”，“语言服务协议或文稿位置无效”，“核对 Content-Length 的 UTF-8 字节数、版本号与 UTF-16 位置。文稿失步时发送全文。”），
         错误说明（“E322”，“任务间的文件读写缺少同步”，“核对两端的任务号和位置。先等待写入任务，再读同一路径，或将写入集中到单一任务并用通道传值。”），
         错误说明（“E323”，“文件竞争检查未完成”，“先确认程序能正常结束，检查观测上限、文件名和诊断流。缩小到可复现的输入后重试。”），
+        错误说明（“E324”，“安全随机源不可用”，“请检查宿主是否提供系统随机数。字典散列需要新的随机密钥，初始化失败时程序停止。”），
         错误说明（“E401”，“依赖、版本或锁文件不一致”，“先核对包来源和内容，再用 qimo 核包 检查。确认依赖变化后才重新锁定。”），
         错误说明（“E402”，“项目清单、模块路径或可见性无效”，“检查契墨.json 的入口和附带文件。使用项目内的普通文件，排除循环引入和访问私有声明。”），
         错误说明（“E403”，“公开接口不兼容”，“用 qimo 兼容 比较旧快照。确认调用方已适配，再为新接口生成新快照。”），
@@ -95,6 +96,7 @@
         错误说明（“E321”，“Language service protocol error”，“Check Content-Length in UTF-8 bytes, document versions and UTF-16 positions. Send a full document to resynchronize.”），
         错误说明（“E322”，“Unordered file access across tasks”，“Inspect both task IDs and source locations. Await the writer before reading, or send data through a channel to one writer.”），
         错误说明（“E323”，“File race check incomplete”，“Check normal termination, observation limits, path length and stderr. Retry with a smaller reproducible input.”），
+        错误说明（“E324”，“Secure randomness unavailable”，“Check the host random source. A dictionary requires a fresh key. Execution stops if initialization fails.”），
         错误说明（“E401”，“Package or lockfile mismatch”，“Check dependency ranges, withdrawn versions, archive digests and the pinned index key.”），
         错误说明（“E402”，“Invalid project, module path or visibility”，“Check the manifest, entry point, import paths, module aliases and private declarations.”），
         错误说明（“E403”，“Incompatible API or behavior”，“Compare public declarations, rule results, reasons and recorded terminal output against the correct baseline.”），

@@ -18,7 +18,7 @@ jobs:
   native:
     name: Windows 自举、沙箱、协议与压力验收
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +43,7 @@ jobs:
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $target
       - name: 两组运行库、自举、异源双重编译及压力验收
-        timeout-minutes: 15
+        timeout-minutes: 40
         shell: pwsh
         run: |
           $seed = Join-Path $env:RUNNER_TEMP 'seed/Qimo-1.0.0-Standalone/qimo.exe'
@@ -62,9 +62,21 @@ jobs:
       - name: 验证接口快照、规则全域、终端与文件样本
         shell: pwsh
         run: node 工具/接口验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/review.json"
-      - name: 验证独立 CFG 与 SSA 中间表示审计
+      - name: 验证生产 CFG、SSA、布局、随机源与宿主约束
         shell: pwsh
-        run: node 工具/IR验证.cjs
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP native
+          node 工具/IR验证.cjs
+          node 工具/IR验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/ir.json"
+          node 工具/布局验收.cjs "$out/qmcc.exe"
+          node --no-warnings 工具/随机散列验收.cjs "$out/qmcc.exe"
+          node 工具/普通文件验收.cjs "$out/qimo.exe"
+          node 工具/网络验收.cjs "$out/qimo.exe"
+          node 工具/格式验收.cjs "$out/qimo.exe" --report "$out/formats.json"
+          node 工具/调试验收.cjs "$out/qimo.exe"
+          node 工具/证明验收.cjs "$out/qimo.exe"
       - name: 分块标准输入、二进制和大账单
         shell: pwsh
         run: node 工具/管道验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
@@ -75,13 +87,22 @@ jobs:
         shell: pwsh
         run: node 工具/文件区验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" "$env:RUNNER_TEMP/native/box.json"
       - name: 铸造自主终端编译器，WASI 从源码重建三份编译器
-        timeout-minutes: 7
+        timeout-minutes: 20
         shell: pwsh
         run: node --no-warnings 工具/端自举.cjs 铸端 "$env:RUNNER_TEMP/native/core" "$env:RUNNER_TEMP/native/qimo.exe"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
           cache: false
+      - name: 刻印同一规则，核对 Node.js、Python、Go 与 Java
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $jar = Join-Path $env:RUNNER_TEMP gson-2.13.2.jar
+          $java = Join-Path $env:JAVA_HOME_25_X64 bin/java.exe
+          Invoke-WebRequest -Uri 'https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar' -OutFile $jar -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $jar).Hash -ne 'DD0CE1B55A3ED2080CB70F9C655850CDA86C206862310009DCB5E5C95265A5E0') { throw 'Gson 摘要不符' }
+          node 工具/嵌入验收.cjs "$env:RUNNER_TEMP/native/qimo.exe" --go go --java $java --gson $jar
       - name: 从固定历史源码构建独立 QVM 前端与运行器
         shell: pwsh
         run: |
@@ -103,6 +124,8 @@ jobs:
         run: |
           $n = if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {100000} else {4096}
           node --no-warnings 工具/语义差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/differential.json"
+          if ($LASTEXITCODE -ne 0) {throw '整数语义差分失败'}
+          node --no-warnings 工具/组合差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/composition.json"
       - name: 按提交校验远程索引、签名与包测试
         if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
         shell: pwsh
@@ -137,17 +160,18 @@ jobs:
 
   portable:
     name: 随行版 ${{ matrix.target }}
-    timeout-minutes: 35
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         include:
           - {runner: windows-2025, target: windows-amd64, suffix: .exe}
           - {runner: ubuntu-24.04, target: linux-amd64, suffix: ''}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64, suffix: ''}
           - {runner: macos-15, target: darwin-arm64, suffix: ''}
     runs-on: ${{ matrix.runner }}
     env:
-      CGO_ENABLED: '0'
+      CGO_ENABLED: ${{ matrix.target == 'darwin-arm64' && '1' || '0' }}
       GOTOOLCHAIN: local
       TARGET: ${{ matrix.target }}
       BINARY: qimo${{ matrix.suffix }}
@@ -175,43 +199,32 @@ jobs:
           go generate
           go vet ./...
           go test -count=1 ./...
+          if [[ "$TARGET" == 'linux-amd64' ]]; then
+            CGO_ENABLED=1 go test -race -count=1 -run '^TestEditor' .
+          elif [[ "$TARGET" == 'darwin-arm64' ]]; then
+            CGO_ENABLED=0 go test -count=1 -run '^TestDarwinIsolationUnavailable$' .
+          fi
           git diff --exit-code -- go.mod go.sum
           go build -mod=readonly -buildvcs=false -trimpath -o "../out/$BINARY" .
           go build -mod=readonly -buildvcs=false -trimpath -o "../repeat-$BINARY" .
           cmp "../out/$BINARY" "../repeat-$BINARY"
-      - name: 三平台同源验收
+      - name: 四个随行目标同源验收
         shell: bash
         run: |
           set -euo pipefail
           "./out/$BINARY" 版本 --json
+          "./out/$BINARY" 自检
           node 工具/异源自举.cjs --seed-only --report out/ddc.json
           node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
-          if [[ "$TARGET" != "darwin-arm64" ]]; then
-            node 工具/接口验收.cjs "./out/$BINARY" out/review.json
-          fi
+          node 工具/接口验收.cjs "./out/$BINARY" out/review.json
           node 工具/服务验收.cjs "./out/$BINARY"
           node 工具/编辑器片段.cjs "./out/$BINARY"
           node 工具/管道验收.cjs "./out/$BINARY"
-          if [[ "$TARGET" != "darwin-arm64" ]]; then
-            node 工具/密码验收.cjs "./out/$BINARY"
-          fi
-          if [[ "$TARGET" != "darwin-arm64" ]]; then
-            node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
-          fi
+          node 工具/密码验收.cjs "./out/$BINARY"
+          node 工具/文件区验收.cjs "./out/$BINARY" out/box.json
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
           node 工具/目标清单.cjs out/catalog.json --check
-      - name: 验证 macOS 文件沙箱保守边界
-        if: matrix.target == 'darwin-arm64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node -e 'const {execFileSync}=require("node:child_process"); const r=JSON.parse(execFileSync(process.argv[1],["版本","--json"],{encoding:"utf8"})); if(r.isolation!=="WASI（macOS 无内核沙箱，仅终端，无挂载）") process.exit(1)' "./out/$BINARY"
-          set +e
-          output=$("./out/$BINARY" 沙箱 示例/隔离.qm 2>&1)
-          status=$?
-          set -e
-          test "$status" -ne 0
-          printf '%s\n' "$output" | grep -q 'E305'
+          node 工具/IR验收.cjs "./out/$BINARY" out/catalog.json out/ir.json
       - name: 以相同种子在本机原生目标或随行 WASI 逐项对照独立整数模型
         shell: bash
         run: |
@@ -219,8 +232,9 @@ jobs:
           n=4096
           if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then n=100000; fi
           node --no-warnings 工具/语义差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/differential.json
+          node --no-warnings 工具/组合差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/composition.json
       - name: 从 SHA-512 锁和离线缓存分别生成可复现的 VSIX
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux-amd64'
         shell: bash
         run: |
           set -euo pipefail
@@ -230,7 +244,7 @@ jobs:
           python3 工具/编辑器封装.py "$RUNNER_TEMP/repeat.vsix" --cache "$RUNNER_TEMP/vsix-packages" --offline
           cmp out/Qimo-VSCode-1.0.0.vsix "$RUNNER_TEMP/repeat.vsix"
       - name: 核对两个后端的汇编指令模板
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux-amd64'
         run: python3 工具/端码验证.py
       - name: 本机直接装载 ELF 或 Mach-O，核对标准流与失败语义
         shell: bash
@@ -246,7 +260,7 @@ jobs:
     name: 源卷三向重建 ${{ matrix.target }}
     needs: native
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 14
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -267,8 +281,34 @@ jobs:
           path: out
       - run: node 工具/端自举.cjs ${{ matrix.target }} out/core
 
+  interoperability:
+    name: 原生与随行密钥交接、复装和证明互验
+    needs: [native, portable]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qimo-*-windows-*
+          path: artifacts
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $native = 'artifacts/qimo-native-windows-x64/qimo.exe'
+          $travel = 'artifacts/qimo-portable-windows-amd64/qimo.exe'
+          node 工具/仓库互通.cjs $native $travel
+          node 工具/证明验收.cjs $native $travel
+
   consensus:
-    name: 逐入口比较四份 WebAssembly、ELF、Mach-O 与反例
+    name: 逐入口比较五份 WebAssembly、ELF、Mach-O 与反例
     needs: [native, portable]
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -282,14 +322,14 @@ jobs:
           node <<'JS'
           const fs=require('node:fs'), assert=require('node:assert/strict')
           const dirs=fs.readdirSync('artifacts').sort()
-          assert.equal(dirs.length,4)
+          assert.equal(dirs.length,5)
           const all=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/catalog.json')))
           const proofs=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/ddc.json')))
           assert.equal(proofs.filter(p=>p.secondPass).length,1)
           for(const p of proofs)assert.deepEqual(p.seed,proofs[0].seed)
           const cc=fs.readFileSync('artifacts/qimo-native-windows-x64/qmcc.exe')
           assert.equal(require('node:crypto').createHash('sha256').update(cc).digest('hex'),proofs[0].seed.qmcc)
-          console.log('四路种子和双重编译一致',proofs[0].seed)
+          console.log('五路种子和双重编译一致',proofs[0].seed)
           for(const x of all){
             assert.equal(x.schema,'qimo/platform/2')
             assert.equal(x.ruleProof.seed,20261227)
@@ -304,6 +344,7 @@ jobs:
           const expectedTargets={
             'qimo-native-windows-x64':['QVM-1.1','windows-x64','WASI','BigInt'],
             'qimo-portable-windows-amd64':['WASI','BigInt'],
+            'qimo-portable-linux-arm64':['WASI','BigInt'],
             'qimo-portable-linux-amd64':['linux-x64','BigInt'],
             'qimo-portable-darwin-arm64':['macos-arm64','BigInt']
           }
@@ -324,20 +365,49 @@ jobs:
             }
           }
           console.log('QVM、Windows x64、WASI、Linux x64、macOS ARM64 和独立参考值完全一致',size,sets[0].resultSHA256)
-          const comparable=dirs.filter(d=>d!=='qimo-portable-darwin-arm64')
-          const boxes=comparable.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
+          const readReports=name=>dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/'+name+'.json')))
+          const graphs=readReports('ir')
+          for(const g of graphs){
+            assert.equal(g.schema,'qimo/ir-check/1')
+            assert.ok(g.entries>=all[0].rows.length && g.negative>=22 && g.merges>0)
+            assert.match(g.sha256,/^[0-9a-f]{64}$/)
+            assert.deepEqual(g,graphs[0])
+          }
+          console.log('五路生产控制流和 SSA 一致',graphs[0])
+          const mixed=readReports('composition')
+          for(const [i,x] of mixed.entries()){
+            assert.equal(x.schema,'qimo/composition/1')
+            for(const k of ['count','batch','seed','start','tool','qvm','targets'])assert.deepEqual(x[k],sets[i][k])
+            assert.equal(Object.keys(x.groups).length,16)
+            for(const n of Object.values(x.groups))assert.equal(n,size/16)
+            assert.equal(x.sharedCount,size*5/16)
+            assert.equal(x.trapCount,13)
+            assert.equal(x.sharedTrapCount,11)
+            assert.equal(x.boundaryCount,192)
+            assert.equal(x.sharedBoundaryCount,163)
+            assert.equal(x.boundaryTrapCount,2)
+            for(const k of ['sourceSHA256','resultSHA256','sharedSHA256','trapSHA256','boundarySHA256']){
+              assert.match(x[k],/^[0-9a-f]{64}$/)
+              assert.equal(x[k],mixed[0][k])
+            }
+            assert.deepEqual(x.groups,mixed[0].groups)
+          }
+          console.log('组合差分',size,'历史 QVM 共同语法',mixed[0].sharedCount,'固定边界',mixed[0].boundaryCount,'预期中止',mixed[0].trapCount)
+          const boxes=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/box.json')))
           for(const r of boxes)assert.deepEqual(r,boxes[0])
           console.log('可用目标文件区输出、任务次序和失败路径一致',boxes[0].calls)
-          const reviews=comparable.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/review.json')))
+          const reviews=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/review.json')))
           for(const r of reviews)assert.deepEqual(r,reviews[0])
-          console.log('四路声明、行为表和终端样本一致',reviews[0].examples)
+          console.log('五路声明、行为表和终端样本一致',reviews[0].examples)
           const registries=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/registry.json')))
           for(const r of registries)assert.deepEqual(r,registries[0])
-          console.log('四路签名仓库、锁文件和复装逐项一致', registries[0].chosen.lockSHA256)
+          assert.equal(registries[0].format,3)
+          assert.ok(registries[0].revision>0)
+          console.log('五路签名仓库、锁文件和复装逐项一致', registries[0].chosen.lockSHA256)
           const native=dirs.map(d=>JSON.parse(fs.readFileSync('artifacts/'+d+'/terminal.json')))
           for (const target of ['linux-x64','macos-arm64']) {
             const reports=native.filter(x=>x.targets.includes(target))
-            assert.equal(reports.length,3)
+            assert.equal(reports.length,4)
             assert.equal(reports.filter(x=>x.ran===all[0].built).length,1)
             const imgs=x=>x.rows.map(r=>[r.source,r.entry,r[target]])
             for(const x of reports){
@@ -347,7 +417,7 @@ jobs:
               assert.equal(x.rows.length,all[0].rows.length)
               assert.equal(x.rows.filter(r=>/^[a-f0-9]{64}$/.test(r[target])).length,all[0].built)
             }
-            console.log(target,'三份原生映像逐项一致，系统直接执行',all[0].built,'项')
+            console.log(target,'四份原生映像逐项一致，系统直接执行',all[0].built,'项')
           }
-          console.log('四份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
+          console.log('五份编译结果、标准流和预期失败一致',dirs,all[0].built,'个模块',all[0].excluded,'个平台限制')
           JS

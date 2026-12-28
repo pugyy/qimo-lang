@@ -7,9 +7,9 @@
 }
 函数 输入原块(n) {
     令 g=全局()
-    若 取(g+368) { 返回 败("子任务不能读取标准输入 [E302]") }
+    若 取(g+机态.当前任务) { 返回 败("子任务不能读取标准输入 [E302]") }
     若 n<1 或 n>1048576 { 返回 败("读入块需要 1 至 1048576 字节") }
-    令 state=取(g+424)
+    令 state=取(g+机态.输入缓冲)
     若 state 且 取(state+8)>取(state) {
         令 pos=取(state)
         若 取(state+8)-pos<n { n=取(state+8)-pos }
@@ -28,11 +28,11 @@
 }
 函数 固定读(size) {
     令 g=全局()
-    若 取(g+368) { 返回 败("子任务不能读取标准输入 [E302]") }
+    若 取(g+机态.当前任务) { 返回 败("子任务不能读取标准输入 [E302]") }
     若 size< -1 或 size>16777216 { 返回 败("输入长度应在 0 至 16 MiB") }
     令 h=GetStdHandle(-10)
     令 v=缓冲(4096)
-    令 state=取(g+424)
+    令 state=取(g+机态.输入缓冲)
     若 state {
         令 n=取(state+8)-取(state)
         若 size>=0 且 n>size { n=size }
@@ -113,8 +113,8 @@
     令 dir=数据(新文(0,65536))
     令 n=派(系统(0,"GetTempPathW"),32768,dir)
     若 非 tail 或 非 n 或 n>31000 { 返回 0 }
-    令 path=宽(合(合(窄(dir),文("Qimo-draft-")),tail))
-    令 h=CreateFileW(path,3221291008,0,0,1,67109120,0)
+    令 path=合(合(窄(dir),文("Qimo-draft-")),tail)
+    令 h=新盘文件(path,3221291008,67109120)
     若 h== -1 { 返回 0 }
     令 size=0
     令 ok=WriteFile(h,数据(doc),长(doc),址(size),0) 且 size==长(doc) 且 派(系统(0,"SetFilePointerEx"),h,0,0,0)

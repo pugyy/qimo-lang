@@ -1,5 +1,5 @@
 "use strict";
-// 研习台的边界是五个 WASI 接口。源码和程序在不同实例中运行，不向模块授予宿主路径或网络。
+// 研习台的边界是六个 WASI 接口。源码和程序在不同实例中运行，不向模块授予宿主路径或网络。
 const enc = new TextEncoder(), dec = new TextDecoder();
 let front;
 function from64(text) {
@@ -29,6 +29,14 @@ function wasi(module, args, input, limit) {
   let i = 0, total = 0, code = 0, inst;
   const view = () => new DataView(inst.exports.memory.buffer);
   const api = {
+    random_get(p, n) {
+      const mem = inst.exports.memory.buffer;
+      if (p < 0 || n < 0 || n > 65536 || p+n > mem.byteLength) return 21;
+      if (!self.crypto?.getRandomValues) return 52;
+      try { self.crypto.getRandomValues(new Uint8Array(mem, p, n)); }
+      catch { return 29; }
+      return 0;
+    },
     args_sizes_get(n, b) {
       const v = view();
       v.setUint32(n,items.length,true);

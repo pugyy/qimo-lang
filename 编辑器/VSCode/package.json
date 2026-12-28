@@ -219,6 +219,15 @@
                 "type": "boolean",
                 "description": "调试测试入口",
                 "default": false
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "是否在首条语句暂停。省略时，仅在没有设置断点时停在入口。"
+              },
+              "stdin": {
+                "type": "string",
+                "description": "程序的标准输入文本，最多 1 MiB UTF-8，读完后收到 EOF。",
+                "default": ""
               }
             }
           }

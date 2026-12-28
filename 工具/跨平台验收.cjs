@@ -82,7 +82,7 @@ function verifyCatalog(ruleProof) {
                 const b=fs.readFileSync(args[2])
                 assert.ok(WebAssembly.validate(b),p)
                 const imports=WebAssembly.Module.imports(new WebAssembly.Module(b))
-                assert.deepEqual(imports,['fd_write','fd_read','proc_exit','args_sizes_get','args_get'].map(name=>({module:'wasi_snapshot_preview1',name,kind:'function'})),p)
+                assert.deepEqual(imports,['fd_write','fd_read','proc_exit','args_sizes_get','args_get','random_get'].map(name=>({module:'wasi_snapshot_preview1',name,kind:'function'})),p)
                 item.wasmSHA256=digest(b)
                 built++
                 Object.assign(item,entryResult(p,isTest))
@@ -571,7 +571,7 @@ function main(){
     }
     console.log(version.target,version.version,version.isolation||'Windows 原生')
     assert.equal(version.version,'1.0.0')
-    assert.equal(version.build,'20261227')
+    assert.equal(version.build,'20261228')
     const commands=JSON.parse(run(portable?['帮助','--json']:['帮助','--随行','--json']))
     assert.equal(new Set(commands.map(x=>x.name)).size,commands.length)
     const index=Object.fromEntries(commands.map(x=>[x.name,x]))

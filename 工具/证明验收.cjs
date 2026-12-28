@@ -1,0 +1,172 @@
+// 逐条核对证明结果，再执行同一源码的普通版、跳过已证保证版、测试版。
+// 第一个参数是 Windows 开发器。可追加随行工具，复核相同源码的体检结果。
+'use strict'
+const assert = require('node:assert/strict')
+const {spawnSync} = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const native = path.resolve(process.argv[2] || 'qimo.exe')
+const tools = [native, ...process.argv.slice(3).map(f => path.resolve(f))]
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qimo-proof 证明-'))
+const file = name => path.join(root, name)
+const rows = [
+    ['转借', '库存：整数，借阅：整数', '借阅 > 0 且 借阅 <= 库存', '结果 + 借阅 == 库存 且 结果 >= 0 且 结果 <= 库存', '令 剩余 = 库存 - 借阅\n    返回 剩余', true],
+    ['较大', '甲：整数，乙：整数', '', '结果 >= 甲 且 结果 >= 乙', '若 甲 < 乙 { 返回 乙 }\n    返回 甲', true],
+    ['跨界', '甲：整数，乙：整数，丙：整数', '甲 < 乙 且 乙 <= 丙', '结果 < 丙', '返回 甲', true],
+    ['同量', '甲：整数，乙：整数', '甲 == 乙', '结果 == 0', '返回 甲 - 乙', true],
+    ['两倍', '甲：整数', '甲 >= -100 且 甲 <= 100', '结果 == 甲 + 甲', '返回 甲 * 2', true],
+    ['自减', '甲：整数', '', '结果 == 0', '返回 甲 - 甲', true],
+    ['差常', '甲：整数，乙：整数', '甲 >= -100 且 甲 <= 100 且 乙 >= -100 且 乙 <= 100 且 甲 + 2 <= 乙', '结果 >= 2', '返回 乙 - 甲', true],
+    ['极小', '甲：整数', '甲 == -9223372036854775808', '结果 == -9223372036854775808', '返回 甲', true],
+    ['错支', '甲：整数，乙：整数', '', '结果 >= 甲 且 结果 >= 乙', '若 甲 < 乙 { 返回 乙 }\n    返回 乙', false],
+    ['缺界', '甲：整数，乙：整数', '甲 >= 乙', '结果 + 乙 == 甲', '返回 甲 - 乙', false],
+    ['中间加', '甲：整数', '', '(结果 + 1) - 1 == 甲', '返回 甲', false],
+    ['中间减', '甲：整数', '', '(结果 - 1) + 1 == 甲', '返回 甲', false],
+    ['中间乘', '甲：整数', '', '结果 * 2 - 结果 == 甲', '返回 甲', false],
+    ['中间负', '甲：整数', '', '-(-结果) == 甲', '返回 甲', false],
+    ['前提或', '甲：整数', '甲 > 0 或 甲 < 0', '结果 >= 0', '返回 甲', false],
+    ['假保证', '甲：整数', '', '结果 != 甲', '返回 甲', false],
+    ['可变值', '甲：整数', '', '结果 == 甲', '令 可变 值 = 甲\n    返回 值', false],
+    ['错差', '甲：整数，乙：整数', '甲 < 乙', '结果 > 乙', '返回 甲', false],
+    ['乘边界', '甲：整数', '甲 == -9223372036854775808', '结果 > 0', '返回 甲 * -1', false],
+    ['调用', '甲：整数', '', '结果 == 0', '返回 自减（甲）', false],
+    ['过大倍数', '甲：整数', '甲 >= -1 且 甲 <= 1', '结果 == 甲 * 9223372036854775807', '返回 甲 * 9223372036854775807', true],
+    ['限反向', '甲：整数，乙：整数', '甲 > 乙', '结果 != 乙', '返回 甲', true],
+    ['反例归零', '甲：整数', '', '(结果 + 1) * 0 == 0', '返回 甲', false],
+    ['日期辨识', '甲：整数', '', '结果 == 2024', '返回 2024年1月1日', false],
+    ['前提乘', '甲：整数', '甲 >= -1 且 甲 <= 1', '结果 == 0', '令 乘数 = 甲 * 9223372036854775807\n    返回 乘数 - 乘数', true],
+]
+function define([name, params, pre, post, body]) {
+    const requireLine = pre ? '    要求 ' + pre + '\n' : ''
+    return `函数 ${name}（${params}） → 整数
+${requireLine}    保证 ${post}
+{
+    ${body}
+}
+`
+}
+// 即使有同名单位，2024年1月1日 仍然按日期字面量编译。
+const program = '单位 年1月1日\n' + rows.map(define).join('\n') + `
+令 情况 = 参数（）[0]
+若 情况 == “加” { 输出（中间加（9223372036854775807）） }
+若 情况 == “减” { 输出（中间减（-9223372036854775808）） }
+若 情况 == “乘” { 输出（中间乘（9223372036854775807）） }
+若 情况 == “负” { 输出（中间负（-9223372036854775808）） }
+若 情况 == “归零” { 输出（反例归零（9223372036854775807）） }
+若 情况 == “错” { 输出（假保证（10）） }
+若 情况 == “日期” { 输出（日期辨识（1）） }
+若 情况 == “错支” { 输出（错支（1，-1）） }
+若 情况 == “前提” { 输出（转借（1，2）） }
+若 情况 == “缺界” { 输出（缺界（9223372036854775807，-1）） }
+若 情况 == “成功” {
+    输出（转借（9223372036854775807，1））
+    输出（较大（-9223372036854775808，9223372036854775807））
+    输出（跨界（-9223372036854775808，-1，9223372036854775807））
+    输出（过大倍数（-1））
+    输出（自减（-9223372036854775808））
+}
+测试 “守恒” { 断言 转借（7，1） == 6 }
+`
+
+function run(tool, args, expected) {
+    const p = spawnSync(tool, args, {windowsHide:true, encoding:'utf8', timeout:90000, maxBuffer:16<<20})
+    if (p.error) throw p.error
+    const out = (p.stdout + p.stderr).replaceAll('\r\n','\n').trim()
+    const log = args.join(' ') + '\n' + out.slice(0,1400)
+    assert.equal(p.signal, null, log)
+    if (expected) assert.ok(p.status > 0 && out.includes('[' + expected + ']'), log)
+    else assert.equal(p.status, 0, log)
+    return out
+}
+function inspect(tool, source) {
+    return JSON.parse(run(tool, ['体检',source,'--json']))
+}
+
+// 独立用 BigInt 穷举小整数区间，不依赖契墨的区间表示或代码生成器。
+function finiteCases() {
+    const ops = new Map([
+        ['<',(a,b)=>a<b], ['<=',(a,b)=>a<=b], ['==',(a,b)=>a===b],
+        ['>',(a,b)=>a>b], ['>=',(a,b)=>a>=b], ['!=',(a,b)=>a!==b]
+    ])
+    const cases = []
+    for (const [op,cmp] of ops) for (const offset of [-1n,0n,1n]) {
+        const pre = `甲 >= -4 且 甲 <= 4 且 乙 >= -4 且 乙 <= 4 且 甲 + (${offset}) ${op} 乙`
+        const eligible = []
+        for (let a = -4n; a <= 4n; ++a) for (let b = -4n; b <= 4n; ++b)
+            if (cmp(a+offset,b)) eligible.push({a,b,r:a-b})
+        assert.ok(eligible.length)
+        const checks = [
+            ['结果 >= 0', ({r}) => r>=0n],
+            ['结果 <= 0', ({r}) => r<=0n],
+            ['结果 != 0', ({r}) => r!==0n],
+            ['结果 + 乙 == 甲', ({a,b,r}) => r+b===a],
+            ['结果 * 2 + 乙 * 2 == 甲 * 2', ({a,b,r}) => r*2n+b*2n===a*2n],
+            ['结果 * 2 + 乙 == 甲', ({a,b,r}) => r*2n+b===a]
+        ]
+        for (const [post,holds] of checks)
+            cases.push(['穷查'+cases.length,'甲：整数，乙：整数',pre,post,'返回 甲 - 乙',eligible.every(holds)])
+    }
+    return cases
+}
+function verify(tool, generated) {
+    for (const sample of ['docs/借书.qm','示例/小书房','示例/分支证明.qm']) {
+        const report = inspect(tool, sample)
+        assert.equal(report.总计, 1, sample)
+        assert.equal(report.已证, 1, sample)
+        if (sample.includes('借书')) assert.match(report.条款[0].说明,/\[0, 9223372036854775806\]/)
+    }
+    const report = inspect(tool, file('保证.qm'))
+    assert.equal(report.总计, rows.length)
+    assert.equal(report.已证, rows.filter(r => r[5]).length)
+    for (const [i,row] of rows.entries()) {
+        const item = report.条款[i]
+        assert.equal(item.函数名,row[0])
+        assert.equal(item.已证,row[5],JSON.stringify(item))
+    }
+    const finite = inspect(tool, file('有限域.qm'))
+    assert.equal(finite.总计,generated.length)
+    for (const [i,row] of generated.entries()) {
+        const item = finite.条款[i]
+        assert.equal(item.函数名,row[0])
+        if (item.已证) assert.ok(row[5], '不成立的保证被消除 ' + define(row))
+        if (row[3].includes('== 甲 * 2') || row[3] === '结果 + 乙 == 甲')
+            assert.ok(item.已证, '未证出恒等式 ' + define(row))
+    }
+    return [report,finite].map(r => r.条款.map(({函数名,已证}) => [函数名,已证]))
+}
+function builds() {
+    const source = file('保证.qm')
+    const normal = file('保留.exe'), optimized = file('跳过.exe'), test = file('测试.exe')
+    run(native,['构建',source,normal])
+    const log = run(native,['构建',source,optimized,'--证明跳过'])
+    assert.ok(log.includes('--证明跳过 ' + rows.filter(r => r[5]).length + ' 处'),log)
+    run(native,['构建',source,test,'--证明跳过','--测试'])
+    // 核对实际成品的契约失败分支，检测仅报告已证却没有消除的回归。
+    for (const target of [normal,optimized,test]) {
+        const image = fs.readFileSync(target)
+        assert.equal(image.includes('转借 未满足保证'),target !== optimized)
+        assert.ok(image.includes('转借 未满足要求'))
+        if (target !== test) assert.ok(image.includes('假保证 未满足保证'))
+    }
+    assert.match(run(test,[]),/通过\s+守恒/)
+    const expected = ['9223372036854775806','9223372036854775807','-9223372036854775808','-9223372036854775807','0'].join('\n')
+    for (const target of [normal,optimized]) assert.equal(run(target,['成功']),expected)
+    for (const scenario of ['加','减','乘','负','归零','缺界','错','错支','前提','日期']) {
+        const code = ['错','错支','前提','日期'].includes(scenario) ? 'E301' : 'E110'
+        const a = run(normal,[scenario],code)
+        const b = run(optimized,[scenario],code)
+        assert.equal(b,a)
+    }
+}
+try {
+    const generated = finiteCases()
+    fs.writeFileSync(file('保证.qm'),program,{flag:'wx'})
+    fs.writeFileSync(file('有限域.qm'),generated.map(define).join('\n') + '\n输出（0）\n',{flag:'wx'})
+    const baseline = verify(native,generated)
+    for (const tool of tools.slice(1)) assert.deepEqual(verify(tool,generated),baseline)
+    builds()
+    console.log('通过  区间与线性关系证明',tools.length,'个宿主，',rows.length,'组正反例，',generated.length,'条有限域保证，普通版、优化版与测试版')
+} finally {
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:4})
+}

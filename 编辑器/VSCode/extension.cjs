@@ -156,6 +156,8 @@ function registerDebugger(context) {
         resolveDebugConfigurationWithSubstitutedVariables(_folder,config) {
             if (activeTool().version.schema!=='qimo/version/1'||process.platform!=='win32') throw new Error('调试需要 Windows 原生版。')
             if (!path.isAbsolute(config.program||'')||config.request!=='launch'||config.debugServer!=null) throw new Error('只支持本机启动。请指定 .qm 文件的绝对路径。')
+            if (config.stopOnEntry!==undefined && typeof config.stopOnEntry!=='boolean') throw new Error('stopOnEntry 需要布尔值。')
+            if (config.stdin!==undefined && (typeof config.stdin!=='string'||Buffer.byteLength(config.stdin)>1048576)) throw new Error('stdin 需要不超过 1 MiB 的 UTF-8 文本。')
             currentFile(Uri.file(config.program))
             return config
         }

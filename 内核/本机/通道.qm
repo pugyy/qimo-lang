@@ -2,22 +2,22 @@
 # 1024 个通道槽，每槽 64 字节。序号、消息数组、容量、起点、数量、状态位（1 已关闭，2 具型），读写条件变量。
 函数 申请管(n,typed) {
     若 n<=0 或 n>65536 { 返回 败("通道容量范围 1..65536 [E302]") }
-    令 table=进程()+1040
-    令 lock=进程()+1032
+    令 table=进程()+机态.通道表
+    令 lock=进程()+机态.通道锁
     令 heap=GetProcessHeap()
     令 arr=HeapAlloc(heap,8,8*n)
     若 非 arr { 返回 败("分配通道失败") }
     AcquireSRWLockExclusive(lock)
-    若 非 取(table) { 存(table,HeapAlloc(heap,8,65536)) }
+    若 非 取(table) { 存(table,HeapAlloc(heap,8,通道表容量)) }
     令 k=0; 令 id=0
-    当 取(table) 且 k<1024 且 非 id 且 取(进程()+1064)+8*n<=67108864 {
-        令 slot=取(table)+64*k
+    当 取(table) 且 k<通道槽数 且 非 id 且 取(进程()+机态.通道字节)+8*n<=通道总额 {
+        令 slot=取(table)+通道槽宽*k
         若 非 取(slot) {
             令 generation=取(table+8)+1
             存(table+8,generation)
-            id=generation*1024+k
+            id=generation*通道槽数+k
             存(slot,id); 存(slot+8,arr); 存(slot+16,n); 存(slot+40,typed)
-            存(进程()+1064,取(进程()+1064)+8*n)
+            存(进程()+机态.通道字节,取(进程()+机态.通道字节)+8*n)
         }
         k=k+1
     }
@@ -27,15 +27,15 @@
     返回 成(数(id))
 }
 函数 管槽(id) {
-    令 table=取(进程()+1040)
+    令 table=取(进程()+机态.通道表)
     若 非 table 或 id<1 { 返回 0 }
-    令 slot=table+(id%1024)*64
+    令 slot=table+(id%通道槽数)*通道槽宽
     若 取(slot)==id { 返回 slot }
     返回 0
 }
 函数 管清理(id,release) {
     令 heap=GetProcessHeap()
-    令 lock=进程()+1032
+    令 lock=进程()+机态.通道锁
     令 all=系统(0,"WakeAllConditionVariable")
     AcquireSRWLockExclusive(lock)
     令 slot=管槽(id)
@@ -48,18 +48,18 @@
             令 i=0
             当 i<取(slot+32) {
                 令 p=取(arr+8*((取(slot+24)+i)%取(slot+16)))
-                存(进程()+1056,取(进程()+1056)-取(p))
+                存(进程()+机态.信封字节,取(进程()+机态.信封字节)-取(p))
                 HeapFree(heap,0,p)
                 i=i+1
             }
             HeapFree(heap,0,arr)
-            存(进程()+1064,取(进程()+1064)-8*取(slot+16))
-            清(slot,64)
+            存(进程()+机态.通道字节,取(进程()+机态.通道字节)-8*取(slot+16))
+            清(slot,通道槽宽)
         }
     }
     伴用(管择) {
-        若 取(进程()+1096) { 派(all,进程()+1080) }
-        若 取(进程()+1104) { 派(all,进程()+1088) }
+        若 取(进程()+机态.等候读取) { 派(all,进程()+机态.可读通知) }
+        若 取(进程()+机态.等候写入) { 派(all,进程()+机态.可写通知) }
     }
     ReleaseSRWLockExclusive(lock)
 }
@@ -71,22 +71,22 @@
 }
 # 更新队列、通知单路和多路等待者时持有同一把锁。消息的编码、复制与释放都在锁外做。
 函数 管预备(g) {
-    若 非 取(g+640) {
-        存(g+640,系统(0,"WakeConditionVariable"))
-        存(g+648,系统(0,"SleepConditionVariableSRW"))
+    若 非 取(g+机态.唤醒单个) {
+        存(g+机态.唤醒单个,系统(0,"WakeConditionVariable"))
+        存(g+机态.等待条件,系统(0,"SleepConditionVariableSRW"))
     }
-    伴用(管择) { 若 非 取(g+960) { 存(g+960,系统(0,"WakeAllConditionVariable")) } }
+    伴用(管择) { 若 非 取(g+机态.唤醒全部) { 存(g+机态.唤醒全部,系统(0,"WakeAllConditionVariable")) } }
 }
 函数 管文封(x) {
-    令 n=长(x); 令 lock=进程()+1032; 令 msg=0
+    令 n=长(x); 令 lock=进程()+机态.通道锁; 令 msg=0
     AcquireSRWLockExclusive(lock)
-    若 n+取(进程()+1056)<=67108864 {
+    若 n+取(进程()+机态.信封字节)<=通道总额 {
         msg=HeapAlloc(GetProcessHeap(),0,n+8)
-        若 msg { 存(进程()+1056,取(进程()+1056)+n) }
+        若 msg { 存(进程()+机态.信封字节,取(进程()+机态.信封字节)+n) }
     }
     ReleaseSRWLockExclusive(lock)
     若 msg {
-        存(全局()+776,msg)
+        存(全局()+机态.待投信封,msg)
         存(msg,n); 搬(msg+8,数据(x),n)
     }
     返回 msg
@@ -96,9 +96,9 @@
     令 count=取(slot+32)
     存(取(slot+8)+8*((取(slot+24)+count)%取(slot+16)),msg)
     存(slot+32,count+1)
-    存(g+776,0)
-    派(取(g+640),slot+48)
-    伴用(管择) { 若 取(进程()+1096) { 派(取(g+960),进程()+1080) } }
+    存(g+机态.待投信封,0)
+    派(取(g+机态.唤醒单个),slot+48)
+    伴用(管择) { 若 取(进程()+机态.等候读取) { 派(取(g+机态.唤醒全部),进程()+机态.可读通知) } }
 }
 函数 管出列(slot,g) {
     伴用(开竞查) { 竞管(slot,2) }
@@ -106,9 +106,9 @@
     令 msg=取(取(slot+8)+head*8)
     存(slot+24,(head+1)%取(slot+16))
     存(slot+32,取(slot+32)-1)
-    存(g+776,msg)
-    派(取(g+640),slot+56)
-    伴用(管择) { 若 取(进程()+1104) { 派(取(g+960),进程()+1088) } }
+    存(g+机态.待投信封,msg)
+    派(取(g+机态.唤醒单个),slot+56)
+    伴用(管择) { 若 取(进程()+机态.等候写入) { 派(取(g+机态.唤醒全部),进程()+机态.可写通知) } }
     返回 msg
 }
 函数 管开封(msg,typed) {
@@ -122,7 +122,7 @@
 }
 函数 管传递(id,text,limit,weak,typed) {
     若 limit<0 或 limit>60000 { 返回 管错("等待时限需要 0 至 60000 毫秒 [E302]",weak) }
-    令 lock=进程()+1032; 令 start=GetTickCount64(); 令 g=全局()
+    令 lock=进程()+机态.通道锁; 令 start=GetTickCount64(); 令 g=全局()
     管预备(g)
     若 text {
         若 typed { text=造信(text) } 否则 { text=管文封(text) }
@@ -150,10 +150,10 @@
         }
         令 remain=limit-(GetTickCount64()-start)
         若 remain<=0 { ReleaseSRWLockExclusive(lock); 返回 管错("通道等待超时 [E302]",weak) }
-        若 取(g+368) 且 remain>12 { remain=12 }
+        若 取(g+机态.当前任务) 且 remain>12 { remain=12 }
         令 signal=slot+48
         若 text { signal=slot+56 }
-        令 ok=派(取(g+648),signal,lock,remain,0)
+        令 ok=派(取(g+机态.等待条件),signal,lock,remain,0)
         令 last=GetLastError()
         ReleaseSRWLockExclusive(lock)
         若 非 ok 且 last!=1460 { 返回 管错("通道等待失败 [E302]",weak) }
@@ -164,11 +164,11 @@
     返回 管传递(还数(a),0,还数(b),1,0)
 }
 函数 资源数() {
-    令 table=取(全局()+256)
+    令 table=取(全局()+机态.资源表)
     若 非 table { 返回 0 }
     令 i=0; 令 n=0
-    当 i<1024 {
-        若 取(table+i*24) { n=n+1 }
+    当 i<资源槽数 {
+        若 取(table+i*资源槽宽) { n=n+1 }
         i=i+1
     }
     返回 n
@@ -185,10 +185,10 @@
 函数 清使用(k) {
     令 v=弹()
     若 k==4 {
-        令 table=取(全局()+256)
+        令 table=取(全局()+机态.资源表)
         令 i=0
-        当 table 且 i<1024 {
-            令 p=table+i*24
+        当 table 且 i<资源槽数 {
+            令 p=table+i*资源槽宽
             若 取(p) 且 取(p+8)==4 且 取(p+16)==还数(v) {
                 存(p,0)
                 管清理(还数(v),1)
@@ -204,14 +204,14 @@
     伴用(管传递) { 弃信() }
     伴用(管择) { 弃信() }
     伴用(启会话) { 结束后台() }
-    关柄(全局()+456); 关柄(全局()+768)
-    若 取(全局()+464) { 释放(取(全局()+464),8096); 存(全局()+464,0) }
+    关柄(全局()+机态.停止事件); 关柄(全局()+机态.工作台进程)
+    若 取(全局()+机态.调试记录) { 释放(取(全局()+机态.调试记录),调态.容量); 存(全局()+机态.调试记录,0) }
     令 g=全局()
     伴用(登) {
-        令 table=取(g+256)
+        令 table=取(g+机态.资源表)
         令 j=0
-        当 table 且 j<1024 {
-            令 p=table+24*j
+        当 table 且 j<资源槽数 {
+            令 p=table+资源槽宽*j
             若 取(p) {
                 存(p,0)
                 释放资源(取(p+8),取(p+16))
@@ -219,11 +219,11 @@
             j=j+1
         }
     }
-    伴用(网初) { 网临清(); 若 取(g+280) { 派(系统(2,"WSACleanup")); 存(g+280,0) } }
+    伴用(网初) { 网临清(); 若 取(g+机态.网络初始) { 派(系统(2,"WSACleanup")); 存(g+机态.网络初始,0) } }
     令 i=0
     当 i<=14 {
-        令 addr=g+192+i*8
-        若 i>=6 { addr=g+512+i*8 }
+        令 addr=g+机态.系统库+i*8
+        若 i>=6 { addr=g+机态.扩展库+i*8 }
         若 取(addr) { FreeLibrary(取(addr)); 存(addr,0) }
         i=i+1
     }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,29 @@ type sourceLine struct {
 	text  string
 }
 
+// A diagnostic or cursor lookup touches just one line. Avoid allocating
+// a complete line table for a document full of short or empty lines.
+func sourceLineAt(text string, line int) (sourceLine, bool) {
+	zero := 0
+	start, ok := editOffset(text, editPosition{&line, &zero})
+	if !ok {
+		return sourceLine{}, false
+	}
+	row := text[start:]
+	if end := strings.IndexAny(row, "\r\n"); end >= 0 {
+		row = row[:end]
+	}
+	return sourceLine{start, row}, true
+}
+
+func sourceLocation(text string, line, column, width int) (editorRange, int, int) {
+	row, ok := sourceLineAt(text, line-1)
+	if !ok {
+		return editorRange{}, -1, -1
+	}
+	return row.span(line, column, width)
+}
+
 func sourceLines(text string) []sourceLine {
 	lines := make([]sourceLine, 0, 32)
 	start := 0
@@ -34,10 +58,16 @@ func sourceLines(text string) []sourceLine {
 	return append(lines, sourceLine{start, text[start:]})
 }
 func sourceRange(lines []sourceLine, line, column, width int) (editorRange, int, int) {
-	if line < 1 || line > len(lines) || column < 1 {
+	if line < 1 || line > len(lines) {
 		return editorRange{}, -1, -1
 	}
-	row := lines[line-1]
+	return lines[line-1].span(line, column, width)
+}
+
+func (row sourceLine) span(line, column, width int) (editorRange, int, int) {
+	if column < 1 {
+		return editorRange{}, -1, -1
+	}
 	at, n, units := 0, 1, 0
 	var start editorPosition
 	first := -1
@@ -63,6 +93,33 @@ func sourceRange(lines []sourceLine, line, column, width int) (editorRange, int,
 	}
 	return editorRange{start, end}, first, at + row.start
 }
+
+// Consecutive references usually come in source order. Resume at the last
+// end position on that line, and fall back to an independent lookup for
+// overlapping or out-of-order entries.
+type sourceSpanCursor struct {
+	line, column, offset, units int
+}
+
+func (c *sourceSpanCursor) next(lines []sourceLine, line, column, width int) (span editorRange, first, last int) {
+	if c.line == line && line > 0 && column >= c.column {
+		row := lines[line-1]
+		row.text = row.text[c.offset:]
+		row.start += c.offset
+		span, first, last = row.span(line, column-c.column+1, width)
+		span.Start.Character += c.units
+		span.End.Character += c.units
+	} else {
+		span, first, last = sourceRange(lines, line, column, width)
+	}
+	if first >= 0 {
+		row := lines[line-1]
+		consumed := utf8.RuneCountInString(row.text[first-row.start : last-row.start])
+		*c = sourceSpanCursor{line, column + consumed, last - row.start, span.End.Character}
+	}
+	return
+}
+
 func (s *editorSession) workspace(strict bool) ([]editorDocument, error) {
 	seen := map[string]bool{}
 	var files []editorDocument
@@ -79,6 +136,9 @@ func (s *editorSession) workspace(strict bool) ([]editorDocument, error) {
 	}
 	sort.Strings(roots)
 	for _, root := range roots {
+		if err := s.c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		info, e := os.Lstat(root)
 		if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			if strict {
@@ -190,6 +250,9 @@ func (s *editorSession) symbols(query string) ([]json.RawMessage, error) {
 		return nil
 	}
 	for _, d := range files {
+		if err := s.c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		if size+len(d.text) > 2<<20 || len(batch) >= 128 {
 			if e := flush(); e != nil {
 				return nil, e
@@ -245,20 +308,42 @@ func (a analysis) index(path string) (editorIndex, error) {
 	}
 	return idx, nil
 }
-func (idx editorIndex) lookup(d *editorDocument, at *editorPosition) (editorSymbol, editorRange, bool) {
-	if at == nil || at.Line < 0 || at.Character < 0 {
+func (idx editorIndex) lookup(ctx context.Context, d *editorDocument, at *editorPosition) (editorSymbol, editorRange, bool) {
+	if ctx.Err() != nil || at == nil || at.Line < 0 || at.Character < 0 {
 		return editorSymbol{}, editorRange{}, false
 	}
-	lines := sourceLines(d.text)
+	row, ok := sourceLineAt(d.text, at.Line)
+	if !ok {
+		return editorSymbol{}, editorRange{}, false
+	}
+	// Convert the cursor once. Only a possible match needs a full UTF-16
+	// span, even when thousands of references share a single source line.
+	zero := 0
+	cursor, ok := editOffset(row.text, editPosition{&zero, &at.Character})
+	if !ok {
+		return editorSymbol{}, editorRange{}, false
+	}
+	column := utf8.RuneCountInString(row.text[:cursor]) + 1
+	names := make(map[string][]editorSymbol, len(idx.Items))
+	for _, sym := range idx.Items {
+		if ctx.Err() != nil {
+			return editorSymbol{}, editorRange{}, false
+		}
+		names[sym.ID] = append(names[sym.ID], sym)
+	}
 	for _, u := range idx.Uses {
-		if u.Line-1 != at.Line {
+		if ctx.Err() != nil {
+			return editorSymbol{}, editorRange{}, false
+		}
+		if u.Line-1 != at.Line || u.Column < 1 || u.Column > column {
 			continue
 		}
-		for _, sym := range idx.Items {
-			if sym.ID != u.ID {
+		for _, sym := range names[u.ID] {
+			width := utf8.RuneCountInString(sym.Name)
+			if column-u.Column >= width {
 				continue
 			}
-			span, first, last := sourceRange(lines, u.Line, u.Column, utf8.RuneCountInString(sym.Name))
+			span, first, last := row.span(u.Line, u.Column, width)
 			if first >= 0 && d.text[first:last] == sym.Name && span.Start.Character <= at.Character && at.Character < span.End.Character {
 				return sym, span, true
 			}
@@ -285,9 +370,9 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 	if e != nil {
 		return nil, e
 	}
-	sym, span, found := idx.lookup(d, p.Position)
+	sym, span, found := idx.lookup(s.c.ctx, d, p.Position)
 	if !found {
-		return nil, nil
+		return nil, s.c.ctx.Err()
 	}
 	rename := method != "textDocument/references"
 	if rename {
@@ -318,6 +403,9 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 	declaration := false
 	total, count := 0, 0
 	for _, file := range files {
+		if err := s.c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !strings.Contains(file.text, sym.Name) {
 			continue
 		}
@@ -329,6 +417,9 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 		overlay[editorKey(file.path)] = file.text
 	}
 	for _, file := range files {
+		if err := s.c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !strings.Contains(file.text, sym.Name) {
 			continue
 		}
@@ -357,13 +448,18 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 			}
 		}
 		lines := sourceLines(file.text)
+		var positions sourceSpanCursor
+		width := utf8.RuneCountInString(sym.Name)
 		var body strings.Builder
 		cursor, previousLine, delta := 0, 0, 0
 		for _, u := range ix.Uses {
+			if err := s.c.ctx.Err(); err != nil {
+				return nil, err
+			}
 			if u.ID != id {
 				continue
 			}
-			loc, start, end := sourceRange(lines, u.Line, u.Column, utf8.RuneCountInString(sym.Name))
+			loc, start, end := positions.next(lines, u.Line, u.Column, width)
 			if start < cursor || file.text[start:end] != sym.Name {
 				return nil, errors.New("引用位置已变化，请重新检查")
 			}
@@ -396,7 +492,7 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 			for name, text := range a.src.Files {
 				file := filepath.Join(filepath.Dir(d.path), filepath.FromSlash(name))
 				if editorKey(file) == sym.Site.File {
-					loc, start, end := sourceRange(sourceLines(text), sym.Site.Line, sym.Site.Column, utf8.RuneCountInString(sym.Name))
+					loc, start, end := sourceLocation(text, sym.Site.Line, sym.Site.Column, utf8.RuneCountInString(sym.Name))
 					if start >= 0 && text[start:end] == sym.Name {
 						references = append(references, rpcObject{"uri": editorURI(file), "range": loc})
 					}
@@ -416,6 +512,9 @@ func (s *editorSession) crossQuery(method string, d *editorDocument, p editorPar
 	// reject success when another binding captured a call at one of the edited sites.
 	sym.Name = p.NewName
 	for _, file := range files {
+		if err := s.c.ctx.Err(); err != nil {
+			return nil, err
+		}
 		if len(changes[file.uri]) == 0 {
 			continue
 		}

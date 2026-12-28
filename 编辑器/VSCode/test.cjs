@@ -66,33 +66,51 @@ async function run(){
         await until(()=>vscode.languages.getDiagnostics(uri).length===0,'消除诊断')
         record('utf16 invalid repaired')
         if (process.env.QIMO_VSCODE_DEBUG==='1') {
+            if (doc.isDirty) assert.ok(await doc.save())
+            const schema=extension.packageJSON.contributes.debuggers.find(d=>d.type==='qimo').configurationAttributes.launch.properties
+            assert.equal(schema.stopOnEntry.type,'boolean')
+            assert.equal(schema.stdin.type,'string')
             const target=file('断点.qm')
-            const bp=new vscode.SourceBreakpoint(new vscode.Location(target,new vscode.Position(1,4)))
+            const bp=new vscode.SourceBreakpoint(new vscode.Location(target,new vscode.Position(1,4)),true,'数 == 7','1')
+            const next=new vscode.SourceBreakpoint(new vscode.Location(target,new vscode.Position(6,0)))
             vscode.debug.addBreakpoints([bp])
-            let stopped=false, finished=false
+            let stops=0, finished=false, added=false
             const trace=vscode.debug.registerDebugAdapterTrackerFactory('qimo',{createDebugAdapterTracker:()=>({
                 onDidSendMessage(m) {
-                    if(m.event==='stopped')stopped=true
+                    if(m.event==='stopped')stops++
                     if(m.event==='terminated')finished=true
+                    if(m.command==='setBreakpoints'&&m.body?.breakpoints?.some(b=>b.line===7&&b.verified))added=true
                     if(m.type==='response'&&!m.success)record('adapter '+JSON.stringify(m))
                 }
             })})
             try {
-                const ok=await vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0],{type:'qimo',request:'launch',name:'契墨隔离调试',program:target.fsPath,args:[]})
+                const ok=await vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0],{type:'qimo',request:'launch',name:'契墨隔离调试',program:target.fsPath,args:[],stopOnEntry:false,stdin:'调试> \n'})
                 assert.ok(ok)
-                await until(()=>stopped,'断点')
+                await until(()=>stops===1,'条件断点')
                 const session=vscode.debug.activeDebugSession
                 const stack=await session.customRequest('stackTrace',{threadId:1})
                 assert.equal(stack.stackFrames[0].line,2)
                 const scopes=await session.customRequest('scopes',{frameId:stack.stackFrames[0].id})
                 const vars=await session.customRequest('variables',{variablesReference:scopes.scopes[0].variablesReference})
                 assert.ok(vars.variables.some(v=>v.name==='数'&&v.value==='7'),JSON.stringify(vars))
+                const evaluate=(expression,index=0)=>session.customRequest('evaluate',{expression,context:'watch',frameId:stack.stackFrames[index].id})
+                assert.equal((await evaluate('数 * 2')).result,'14')
+                assert.equal(JSON.parse((await evaluate('输入',1)).result),'调试> ')
+                const list=await evaluate('各',1)
+                assert.equal(list.indexedVariables,2)
+                const items=await session.customRequest('variables',{variablesReference:list.variablesReference,start:1,count:1})
+                assert.equal(items.variables[0].value,'8')
+                vscode.debug.addBreakpoints([next])
+                await until(()=>added,'动态添加断点')
+                await session.customRequest('continue',{threadId:1})
+                await until(()=>stops===2,'命中新断点')
+                assert.equal((await session.customRequest('stackTrace',{threadId:1})).stackFrames[0].line,7)
                 await session.customRequest('continue',{threadId:1})
                 await until(()=>finished,'完成')
-                record('debug-break stack variables continue')
+                record('debug-break stack variables continue condition evaluate paging stdin dynamic')
             } finally {
                 trace.dispose()
-                vscode.debug.removeBreakpoints([bp])
+                vscode.debug.removeBreakpoints([bp,next])
             }
         }
         record('PASS')

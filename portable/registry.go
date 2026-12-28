@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -12,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +20,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // The CLI transports files, verifies the externally supplied trust anchor and
@@ -81,17 +81,17 @@ func readSeenIndex(path string) ([]string, error) {
 		return nil, err
 	}
 	defer root.Close()
-	b, err := regular(root, file, 1<<20)
+	b, err := regular(root, file, maxSeenIndexDigests*65)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimSuffix(string(b), "\n")
-	if text == "" {
-		return nil, nil
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		return nil, fmt.Errorf("远程索引摘要历史损坏 [E401]")
 	}
+	text := strings.TrimSuffix(string(b), "\n")
 	lines := strings.Split(text, "\n")
 	if len(lines) > maxSeenIndexDigests {
 		return nil, fmt.Errorf("远程索引摘要历史过大 [E401]")
@@ -104,39 +104,6 @@ func readSeenIndex(path string) ([]string, error) {
 		seen = append(seen, line)
 	}
 	return seen, nil
-}
-
-func rememberSeenIndex(location string, key []byte, pin string) error {
-	path, err := seenIndexPath(location, key)
-	if err != nil {
-		return fmt.Errorf("无法定位远程索引摘要历史 [E401] %w", err)
-	}
-	seen, err := readSeenIndex(path)
-	if err != nil {
-		return err
-	}
-	appendDigest, err := advanceSeenIndex(seen, pin)
-	if err != nil || !appendDigest {
-		return err
-	}
-	dir, file := filepath.Dir(path), filepath.Base(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("无法创建远程索引摘要目录 [E401] %w", err)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return fmt.Errorf("无法打开远程索引摘要目录 [E401] %w", err)
-	}
-	defer root.Close()
-	f, err := root.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("无法保存远程索引摘要 [E401] %w", err)
-	}
-	defer f.Close()
-	if _, err = io.WriteString(f, pin+"\n"); err != nil {
-		return fmt.Errorf("无法保存远程索引摘要 [E401] %w", err)
-	}
-	return f.Sync()
 }
 
 func (c compiler) registryQuery(action string, input any, args ...string) ([]byte, error) {
@@ -182,7 +149,7 @@ func signedRecord(data []byte, kind string, n int) ([]byte, error) {
 		Data   string `json:"数据"`
 	}
 	var r record
-	if json.Unmarshal(data, &r) != nil || r.Format != "qimo-p256-"+kind+"/1" || len(r.Data) != 2*n || r.Data != strings.ToUpper(r.Data) {
+	if len(data) > 32768 || json.Unmarshal(data, &r) != nil || r.Format != "qimo-p256-"+kind+"/1" || len(r.Data) == 0 || n > 0 && len(r.Data) != 2*n || r.Data != strings.ToUpper(r.Data) {
 		return nil, fmt.Errorf("%s 记录格式无效 [E401]", kind)
 	}
 	canonical, err := json.Marshal(r)
@@ -196,38 +163,13 @@ func signedRecord(data []byte, kind string, n int) ([]byte, error) {
 	return b, nil
 }
 
-func verifyIndex(index, signature, trusted []byte) error {
-	raw, err := signedRecord(trusted, "public", 72)
-	if err != nil {
-		return err
-	}
-	sig, err := signedRecord(signature, "index", 64)
-	if err != nil {
-		return err
-	}
-	// Windows BCRYPT_ECCPUBLIC_BLOB, ECDSA P-256 (ECS1) and 32-byte coordinates.
-	if string(raw[:8]) != "ECS1\x20\x00\x00\x00" {
-		return fmt.Errorf("公钥类型不符 [E401]")
-	}
-	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append([]byte{4}, raw[8:]...))
-	if err != nil {
-		return fmt.Errorf("公钥无效 [E401]")
-	}
-	h := sha256.New()
-	io.WriteString(h, "QIMO-RECEIPT-P256-SHA256-v1\nqimo/index/2\n")
-	h.Write(index)
-	if !ecdsa.Verify(pub, h.Sum(nil), new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
-		return fmt.Errorf("索引签名无效 [E401]")
-	}
-	return nil
-}
-
 type repository struct {
 	local  *os.Root
 	url    string
 	client *http.Client
 	key    []byte
 	index  []byte
+	pin    string
 }
 
 func (r *repository) close() {
@@ -293,28 +235,7 @@ func (r *repository) get(ctx context.Context, name string, limit int64) ([]byte,
 	return buf, false, nil
 }
 
-func (r *repository) checkIndex(ctx context.Context) error {
-	b, err := r.load(ctx, "index.json", maxArchive)
-	if err != nil {
-		return err
-	}
-	if r.key != nil {
-		sig, err := r.load(ctx, "index.qsig", 32768)
-		if err != nil {
-			return err
-		}
-		if err = verifyIndex(b, sig, r.key); err != nil {
-			return err
-		}
-	}
-	if r.index != nil && !bytes.Equal(b, r.index) {
-		return fmt.Errorf("核验期间索引发生变化 [E401]")
-	}
-	r.index = b
-	return nil
-}
-
-func openRepo(ctx context.Context, location, pub string) (*repository, error) {
+func openRepo(location, pub string) (*repository, error) {
 	r := new(repository)
 	var err error
 	if pub != "" {
@@ -343,10 +264,6 @@ func openRepo(ctx context.Context, location, pub string) (*repository, error) {
 		if err != nil {
 			return nil, err
 		}
-	}
-	if err = r.checkIndex(ctx); err != nil {
-		r.close()
-		return nil, err
 	}
 	return r, nil
 }
@@ -389,6 +306,11 @@ func (c compiler) archive(r *repository, raw json.RawMessage) (installData, erro
 	if err != nil {
 		return out, err
 	}
+	return c.verifyArchive(raw, m, content)
+}
+
+func (c compiler) verifyArchive(raw json.RawMessage, m pkgMeta, content []byte) (installData, error) {
+	var out installData
 	verified, err := c.registryQuery("归档", map[string]any{"meta": raw, "body": string(content), "record": ""})
 	if err != nil {
 		return out, err
@@ -397,78 +319,6 @@ func (c compiler) archive(r *repository, raw json.RawMessage) (installData, erro
 		return out, fmt.Errorf("%s 归档校验错误 [E401]", m.Name)
 	}
 	return out, nil
-}
-
-func (c compiler) install(r *repository, project string, args []string, replay bool) error {
-	root, err := openDirectory(project)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if _, err = regular(root, "契墨.json", 1<<20); err != nil {
-		return fmt.Errorf("需要含契墨.json 的项目目录 [E401]")
-	}
-	if _, err = root.Lstat("包"); !os.IsNotExist(err) {
-		return fmt.Errorf("目标已有包目录或不可用 [E401]")
-	}
-	var graphData, canonical []byte
-	if replay {
-		graphData, err = readTextFile(args[0], 1<<20)
-		if err != nil {
-			return err
-		}
-		previous, err := optional(root, "契墨.lock", 1<<20)
-		if err != nil {
-			return err
-		}
-		if previous != nil {
-			locks, err := c.lockMap(previous)
-			if err != nil {
-				return err
-			}
-			if locks[":依赖"] != sumText(graphData) {
-				return fmt.Errorf("复装的依赖图与现有项目锁不符 [E401]")
-			}
-		}
-		canonical, err = c.registryQuery("复装", map[string]string{"index": string(r.index), "graph": string(graphData)})
-	} else {
-		canonical, err = c.registryQuery("取包", r.index, args...)
-		graphData = canonical
-	}
-	if err != nil {
-		return err
-	}
-	graph, err := parseGraph(canonical)
-	if err != nil {
-		return err
-	}
-	files := map[string][]byte{"依赖.lock": graphData}
-	total := len(graphData)
-	for name, raw := range graph.Packages {
-		m, err := metadata(raw)
-		if err != nil || m.Name != name {
-			return fmt.Errorf("依赖图包名不一致 [E401]")
-		}
-		item, err := c.archive(r, raw)
-		if err != nil {
-			return err
-		}
-		total += len(item.Code) + len(item.Record)
-		if total > 32<<20 {
-			return fmt.Errorf("安装总量超过 32 MiB [E401]")
-		}
-		files[name+".qm"] = []byte(item.Code)
-		files[name+".qm.json"] = []byte(item.Record)
-	}
-	if err = r.checkIndex(c.ctx); err != nil {
-		return err
-	}
-	if err = installFiles(root, files); err != nil {
-		return fmt.Errorf("提交包目录失败 [E401] %w", err)
-	}
-	fmt.Println("已装入", len(graph.Packages), "个包", filepath.Join(project, "包", "依赖.lock"))
-	fmt.Println("审阅源码并写好引入后，执行 qimo 锁定 项目")
-	return nil
 }
 
 // Resolve and verify every input before isolation. All tests are compiled and
@@ -499,7 +349,7 @@ func (c compiler) testRepo(r *repository) error {
 		}
 		items[m.BlobSHA] = item.Code
 	}
-	if err = r.checkIndex(c.ctx); err != nil {
+	if err = c.checkIndex(r); err != nil {
 		return err
 	}
 	r.close()
@@ -540,16 +390,7 @@ func (c compiler) testRepo(r *repository) error {
 				s.Locks[name] = meta.SourceSHA
 			}
 		}
-		b, err := c.registryQuery("验测", s)
-		if err != nil {
-			return err
-		}
-		wasm, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(b)))
-		if err != nil {
-			return fmt.Errorf("验测模块格式错误 [E401]")
-		}
-		err = c.packageTest(wasm)
-		if err != nil {
+		if err = c.testPackageSources(s); err != nil {
 			return fmt.Errorf("%s@%s 验测失败 [E401] %w", m.Name, m.Version, err)
 		}
 		fmt.Println("验测通过", m.Name+"@"+m.Version, m.SourceSHA)
@@ -558,16 +399,36 @@ func (c compiler) testRepo(r *repository) error {
 	return nil
 }
 
+func (c compiler) testPackageSources(input any) error {
+	b, err := c.registryQuery("验测", input)
+	if err != nil {
+		return err
+	}
+	wasm, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(b)))
+	if err != nil {
+		return fmt.Errorf("验测模块格式错误 [E401]")
+	}
+	return c.packageTest(wasm)
+}
+
 func (c compiler) packageTest(wasm []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
-	mod, err := c.rt.CompileModule(ctx, wasm)
+	// Verification can cover 512 packages. Keep one test in memory at a
+	// time, with no machine code generation after process lockdown. The
+	// already compiled, embedded front end stays in its own runtime.
+	rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(4096).WithCloseOnContextDone(true))
+	defer rt.Close(ctx)
+	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
+		return err
+	}
+	mod, err := rt.CompileModule(ctx, wasm)
 	if err != nil {
 		return err
 	}
 	defer mod.Close(ctx)
 	var diagnostic bytes.Buffer
-	err = run(ctx, c.rt, mod, nil, bytes.NewReader(nil), io.Discard, &diagnostic, 2<<20)
+	err = run(ctx, rt, mod, nil, bytes.NewReader(nil), io.Discard, &diagnostic, 2<<20)
 	if err != nil {
 		return fmt.Errorf("%s %w", strings.TrimSpace(diagnostic.String()), err)
 	}
@@ -576,6 +437,17 @@ func (c compiler) packageTest(wasm []byte) error {
 
 func (c compiler) registry(args []string) error {
 	cmd := args[0]
+	if cmd == "删包" {
+		if len(args) < 3 {
+			return fmt.Errorf("用法 qimo 删包 项目 包名... [E001]")
+		}
+		for _, v := range args[1:] {
+			if v == "" || strings.HasPrefix(v, "--") {
+				return fmt.Errorf("删包仅接受项目和直接依赖名 [E001]")
+			}
+		}
+		return c.install(nil, args[1], args[2:], cmd)
+	}
 	key, pin := "", ""
 	for len(args) >= 4 && strings.HasPrefix(args[len(args)-2], "--") {
 		n := len(args)
@@ -602,32 +474,21 @@ func (c compiler) registry(args []string) error {
 		}
 	}
 	if cmd == "逛包" && (len(args) < 2 || len(args) > 3) || cmd == "验库" && len(args) != 2 ||
-		cmd == "取包" && len(args) < 4 || cmd == "复装" && len(args) != 4 {
+		(cmd == "取包" || cmd == "加包" || cmd == "升包") && len(args) < 4 || cmd == "复装" && len(args) != 4 {
 		return fmt.Errorf("仓库命令参数不符，请用 qimo 帮助 [E001]")
 	}
 	at := 1
-	if cmd == "取包" || cmd == "复装" {
+	if cmd != "逛包" && cmd != "验库" {
 		at = 2
 	}
-	r, err := openRepo(c.ctx, args[at], key)
+	r, err := openRepo(args[at], key)
 	if err != nil {
 		return err
 	}
 	defer r.close()
-	// A trusted signature authenticates the bytes, but it does not establish
-	// freshness. Remote package operations therefore require an out-of-band
-	// SHA-256 pin. A replayed signed index fails closed until the caller
-	// deliberately accepts the newly published digest.
-	if err := requireIndexPin(r.url != "", pin); err != nil {
-		return err
-	}
-	if pin != "" && sumText(r.index) != pin {
-		return fmt.Errorf("索引与指定的摘要不一致 [E401]")
-	}
-	if r.url != "" {
-		if err := rememberSeenIndex(r.url, r.key, pin); err != nil {
-			return err
-		}
+	r.pin = pin
+	if err = c.checkIndex(r); err != nil {
+		return fmt.Errorf("核对索引失败 [E401] %w", err)
 	}
 	switch cmd {
 	case "逛包":
@@ -639,6 +500,6 @@ func (c compiler) registry(args []string) error {
 	case "验库":
 		return c.testRepo(r)
 	default:
-		return c.install(r, args[1], args[3:], cmd == "复装")
+		return c.install(r, args[1], args[3:], cmd)
 	}
 }

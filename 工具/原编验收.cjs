@@ -1,4 +1,5 @@
-// 只运行仓库中的终端样本及下方固定输入。Linux/macOS 在本平台直接执行，无 Node WASI 中转。
+// Linux x64、macOS ARM64 直接运行本机终端样本。Windows x64 和 Linux ARM64
+// 交叉构建并核对两种目标映像，不执行非本机指令，也不使用 Node WASI 中转。
 'use strict'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -14,7 +15,7 @@ const catalog=JSON.parse(fs.readFileSync(catalogPath))
 assert.equal(catalog.schema,'qimo/platform/2')
 const here=process.platform+'-'+process.arch
 const local=({'linux-x64':'linux-x64','darwin-arm64':'macos-arm64'})[here]
-assert.ok(local || here==='win32-x64')
+assert.ok(local || here==='win32-x64' || here==='linux-arm64','不支持的原编验收平台 '+here)
 const targets=local?[local]:['linux-x64','macos-arm64']
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qimo-native-'))
 const file=name=>path.join(tmp,name)
@@ -160,7 +161,7 @@ try {
     }
     assert.equal(ran,local?catalog.built:0)
     fs.writeFileSync(reportPath,JSON.stringify({schema:'qimo/native/1',here,targets,ran,samples,rows},null,2)+'\n',{flag:'wx'})
-    console.log('通过 ',targets.join(' / '),catalog.built,'个原生映像，',catalog.excluded,'个平台拒绝，本机直接执行',ran)
+    console.log('通过 ',here,targets.join(' / '),'每个目标',catalog.built,'个原生映像，',catalog.excluded,'个平台拒绝，本机直接执行',ran)
 }finally{
     fs.rmSync(tmp,{recursive:true,force:true})
 }

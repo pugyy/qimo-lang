@@ -7,13 +7,13 @@
     若 非 派(系统(1,"sqlite3_stmt_readonly"),stmt) { 返回 败("查询流只允许只读结果集") }
     令 check=对列(stmt,n,shape)
     若 长(项(check,1)) { 返回 check }
-    令 p=分配(56); 令 link=全局()+752
+    令 p=分配(56); 令 link=全局()+机态.游标链
     存(p,取(link)); 存(p+8,db); 存(p+16,stmt); 存(p+24,shape); 存(p+32,项(check,0))
     存(link,p)
     返回 成(登(7,p))
 }
 函数 游标关(p) {
-    令 link=全局()+752
+    令 link=全局()+机态.游标链
     当 取(link) 且 取(link)!=p { link=取(link) }
     若 取(link)==p { 存(link,取(p)) }
     若 取(p+16) { 派(系统(1,"sqlite3_finalize"),取(p+16)) }
@@ -51,8 +51,8 @@
     返回 成(选值(row))
 }
 函数 库求停(ctx) {
-    令 job=取(ctx+368)
-    若 非 job 或 取(ctx+376) { 返回 0 }
+    令 job=取(ctx+机态.当前任务)
+    若 非 job 或 取(ctx+机态.退出中) { 返回 0 }
     令 group=取(job+8)
     当 group {
         若 取(group+24) 或 取(group+48) 且 GetTickCount64()>=取(group+48) { 返回 1 }

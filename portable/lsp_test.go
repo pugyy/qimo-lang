@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 
 func TestEditorFrame(t *testing.T) {
 	for _, s := range []string{
+		"Content-Length: 1\r\n\r\n",
 		"Content-Length: 3\r\n\r\nxy",
 		"Content-Length: 1\r\nContent-Length: 2\r\n\r\nxy",
 		"Content-Length: 1\n\nx",
@@ -56,6 +58,50 @@ func TestEditorUnits(t *testing.T) {
 	}
 	if _, off, _ := sourceRange(lines, 5, 1, 2); off >= 0 {
 		t.Fatal("line past end")
+	}
+	for line := 0; line <= len(lines)+1; line++ {
+		for column := 0; column < 10; column++ {
+			old, a, b := sourceRange(lines, line, column, 2)
+			got, x, y := sourceLocation(text, line, column, 2)
+			if old != got || a != x || b != y {
+				t.Fatalf("单行与完整行表定位不一致 %d %d", line, column)
+			}
+		}
+	}
+}
+
+func TestEditorLongLookup(t *testing.T) {
+	const count = 8000
+	d := editorDocument{text: "前\r\n🙂\t" + strings.Repeat("甲 ", count) + "末尾\r下一行"}
+	idx := editorIndex{Items: []editorSymbol{{ID: "a", Name: "甲"}, {ID: "z", Name: "末尾"}}}
+	for i := range count {
+		idx.Uses = append(idx.Uses, symbolUse{Line: 2, Column: 3 + 2*i, ID: "a"})
+	}
+	idx.Uses = append(idx.Uses, symbolUse{Line: 2, Column: 3 + 2*count, ID: "z"})
+	at := editorPosition{Line: 1, Character: 4 + 2*count}
+	sym, span, found := idx.lookup(t.Context(), &d, &at)
+	if !found || sym.ID != "z" || span.Start.Character != at.Character-1 || span.End.Character != at.Character+1 {
+		t.Fatalf("长行补充平面字符后的定位错误 %+v %+v", sym, span)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, found := idx.lookup(ctx, &d, &at); found {
+		t.Fatal("已取消的查找仍然返回结果")
+	}
+	lines := sourceLines(d.text)
+	var cursor sourceSpanCursor
+	for i := range count {
+		span, start, end := cursor.next(lines, 2, 3+2*i, 1)
+		if span.Start.Character != 3+2*i || span.End.Character != 4+2*i || d.text[start:end] != "甲" {
+			t.Fatalf("连续引用定位错误 %d %+v", i, span)
+		}
+	}
+	for _, p := range [][3]int{{2, 1, 1}, {2, 2, 3}, {2, 2, 2}, {1, 1, 1}, {3, 3, 8}, {3, 4, 1}, {4, 1, 2}} {
+		expect, a, b := sourceRange(lines, p[0], p[1], p[2])
+		span, x, y := cursor.next(lines, p[0], p[1], p[2])
+		if span != expect || a != x || b != y {
+			t.Fatalf("重叠或逆序引用定位不一致 %+v", p)
+		}
 	}
 }
 

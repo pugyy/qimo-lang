@@ -73,6 +73,10 @@ func fresh(root *os.Root, name string, content []byte) error {
 // Publish only complete trees. Never merge with a pre-existing directory,
 // follow links or recursively remove a tree supplied by someone else.
 func installFiles(root *os.Root, files map[string][]byte) error {
+	return installFilesTo(root, files, "包")
+}
+
+func installFilesTo(root *os.Root, files map[string][]byte, target string) error {
 	tmp := ".qimo-" + rand.Text()
 	if err := root.Mkdir(tmp, 0700); err != nil {
 		return err
@@ -112,7 +116,7 @@ func installFiles(root *os.Root, files map[string][]byte) error {
 	if fi, e := root.Lstat(tmp); e != nil || !os.SameFile(info, fi) {
 		return fmt.Errorf("暂存目录已改变")
 	}
-	if err = renameNew(root, tmp, "包"); err != nil {
+	if err = renameNew(root, tmp, target); err != nil {
 		return err
 	}
 	published = true
@@ -156,6 +160,10 @@ func (c compiler) lockMap(data []byte) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeLockMap(b)
+}
+
+func decodeLockMap(b []byte) (map[string]string, error) {
 	var locked map[string]string
 	if json.Unmarshal(b, &locked) != nil || locked == nil {
 		return nil, fmt.Errorf("项目锁格式错误 [E401]")
@@ -164,6 +172,10 @@ func (c compiler) lockMap(data []byte) (map[string]string, error) {
 }
 
 func (c compiler) checkSources(root *os.Root, g registryGraph) error {
+	return c.readInstalledFiles(root, g, nil)
+}
+
+func (c compiler) readInstalledFiles(root *os.Root, g registryGraph, capture map[string][]byte) error {
 	fi, err := root.Lstat("包")
 	if err != nil || !fi.IsDir() {
 		return fmt.Errorf("包目录无效 [E401]")
@@ -203,9 +215,16 @@ func (c compiler) checkSources(root *os.Root, g registryGraph) error {
 		if total > 32<<20 {
 			return fmt.Errorf("随行版包目录超过 32 MiB [E401]")
 		}
-		_, err = c.registryQuery("源码", map[string]any{"meta": raw, "body": string(source), "record": string(record)})
+		canonical, err := c.registryQuery("源码", map[string]any{"meta": raw, "body": string(source), "record": string(record)})
 		if err != nil {
 			return err
+		}
+		if capture != nil {
+			if !bytes.Equal(canonical, record) {
+				return fmt.Errorf("%s 包元数据格式已改变，拒绝覆盖 [E401]", name)
+			}
+			capture[name+".qm"] = source
+			capture[name+".qm.json"] = record
 		}
 	}
 	return nil
@@ -213,7 +232,19 @@ func (c compiler) checkSources(root *os.Root, g registryGraph) error {
 
 // A lock includes only reachable packages plus a digest of the entire solver
 // graph. A graph may also contain packages installed for a different entry.
-func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine bool) error {
+func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine bool, editor compileSource) error {
+	// The editor uses its running front end for the same two read-only
+	// validations. Read and verify the current bytes even on index hits.
+	metadataQuery := func(action string, data []byte) ([]byte, error) {
+		if editor == nil {
+			return c.registryQuery(action, data)
+		}
+		b, err := editor("仓/"+action, data, nil)
+		if err != nil {
+			return nil, fmt.Errorf("%s校验失败 [E401] %w", action, err)
+		}
+		return b, nil
+	}
 	old, err := optional(root, lockFile, 1<<20)
 	if err != nil {
 		return err
@@ -229,7 +260,11 @@ func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine
 		if old == nil {
 			return fmt.Errorf("请审阅源码后执行锁定 [E401]")
 		}
-		src.Locks, err = c.lockMap(old)
+		raw, err := metadataQuery("锁", old)
+		if err != nil {
+			return err
+		}
+		src.Locks, err = decodeLockMap(raw)
 		if err != nil {
 			return err
 		}
@@ -249,7 +284,7 @@ func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine
 		return fmt.Errorf("包图摘要不一致 [E401]")
 	}
 	if graph != nil {
-		raw, err := c.registryQuery("图", graph)
+		raw, err := metadataQuery("图", graph)
 		if err != nil {
 			return err
 		}
@@ -287,7 +322,13 @@ func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine
 		return err
 	}
 	if writing {
-		if err = writeLock(root, old, compiled); err != nil {
+		err = withRegistryLock(root, lockFile, func() error {
+			if e := sameContent(root, graphFile, graph); e != nil {
+				return e
+			}
+			return writeLock(root, old, compiled)
+		})
+		if err != nil {
 			return fmt.Errorf("锁定失败 [E401] %w", err)
 		}
 		old = compiled

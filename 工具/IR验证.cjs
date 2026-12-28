@@ -1,25 +1,18 @@
 #!/usr/bin/env node
 'use strict'
 /*
- * qimo/ir/1 CFG + SSA verifier.
- * The verifier is deliberately independent from the compiler so it can gate
- * future QVM, x64 and Wasm lowerers with the same checked artifact.
+ * qimo/ir/1 teaching graphs and qimo/ir/2 compiler output.
+ * The verifier does not load the compiler or execute input programs.
  */
 const fs = require('node:fs')
 const path = require('node:path')
-const assert = require('node:assert/strict')
-
-const ROOT = path.resolve(__dirname, '..')
+const compilerIR = require('./ir/编译检查.cjs')
 const SAMPLE = path.join(__dirname, 'ir', '样例.json')
 const fail = (message) => { throw new Error(message) }
 const need = (condition, message) => { if (!condition) fail(message) }
-const typeOf = (types, id, where) => {
-  need(types.has(id), `${where} 使用未定义值 ${id}`)
-  return types.get(id)
-}
-
 function verify(ir) {
-  need(ir && ir.schema === 'qimo/ir/1', '需要 qimo/ir/1 IR')
+  if (ir?.schema === 'qimo/ir/2') return compilerIR.verify(ir)
+  need(ir && ir.schema === 'qimo/ir/1', '需要 qimo/ir/1 或 qimo/ir/2')
   need(typeof ir.entry === 'string' && Array.isArray(ir.blocks), 'IR 需要 entry 和 blocks')
   need(ir.blocks.length > 0 && ir.blocks.length <= 65536, '基本块数量超限')
   const blocks = new Map()
@@ -66,6 +59,7 @@ function verify(ir) {
     for (const [index, instruction] of block.instructions.entries()) {
       need(instruction && typeof instruction.op === 'string', `块 ${block.id} 指令 ${index} 无 op`)
       if (instruction.op === 'phi') {
+        need(!index || block.instructions[index-1].op === 'phi', 'phi 必须位于基本块首部')
         define(instruction.result, instruction.type, block.id, index)
       } else if (instruction.op === 'const' || instruction.op === 'add' || instruction.op === 'eq' || instruction.op === 'call') {
         define(instruction.result, instruction.type, block.id, index)
@@ -73,35 +67,67 @@ function verify(ir) {
     }
   }
 
-  // Dominators are the SSA visibility rule across edges.
-  const all = new Set(blocks.keys())
-  const dom = new Map([...blocks.keys()].map(id => [id, id === ir.entry ? new Set([id]) : new Set(all)]))
+  // Build the immediate dominator tree in reverse postorder. Never materialise
+  // one full set of dominators per block, even for a long chain of jumps.
+  need(predecessors.get(ir.entry).size === 0, '入口不能有前驱')
+  const seen = new Set([ir.entry]), post = []
+  const walk = [[ir.entry, successors.get(ir.entry).values()]]
+  while (walk.length) {
+    const [b, iter] = walk.at(-1)
+    const item = iter.next()
+    if (item.done) { post.push(b); walk.pop() }
+    else if (!seen.has(item.value)) {
+      seen.add(item.value)
+      walk.push([item.value, successors.get(item.value).values()])
+    }
+  }
+  need(seen.size === blocks.size, '存在不可达基本块')
+  const order = post.reverse()
+  const rank = new Map(order.map((id,i) => [id,i]))
+  const idom = new Map([[ir.entry,ir.entry]])
+  const meet = (a,b) => {
+    while (a !== b) {
+      if (rank.get(a) > rank.get(b)) a = idom.get(a)
+      else b = idom.get(b)
+    }
+    return a
+  }
   let changed = true
   while (changed) {
     changed = false
-    for (const id of blocks.keys()) {
-      if (id === ir.entry) continue
-      const preds = predecessors.get(id)
-      const intersection = preds.size === 0 ? new Set() : [...preds].reduce((set, pred) => {
-        return new Set([...set].filter(value => dom.get(pred).has(value)))
-      }, new Set(all))
-      intersection.add(id)
-      const old = dom.get(id)
-      if (old.size !== intersection.size || [...old].some(value => !intersection.has(value))) { dom.set(id, intersection); changed = true }
+    for (let i=1;i<order.length;i++) {
+      const b = order[i]
+      let parent
+      for (const p of predecessors.get(b)) if (idom.has(p))
+        parent = parent === undefined ? p : meet(parent,p)
+      if (idom.get(b) !== parent) { idom.set(b,parent); changed = true }
     }
+  }
+  const children = new Map(order.map(b => [b,[]]))
+  for (const b of order) if (b !== ir.entry) children.get(idom.get(b)).push(b)
+  const first = new Map(), last = new Map()
+  walk.push(ir.entry)
+  while (walk.length) {
+    const b = walk.at(-1)
+    if (first.has(b)) { last.set(b,first.size); walk.pop(); continue }
+    first.set(b,first.size)
+    for (const child of children.get(b)) walk.push(child)
   }
   const visible = (value, block, index = Infinity) => {
     const owner = defBlock.get(value)
     need(owner !== undefined, `块 ${block} 使用未定义值 ${value}`)
     if (owner === block) need(defIndex.get(value) < index, `块 ${block} 在定义前使用 ${value}`)
-    else need(dom.get(block).has(owner), `值 ${value} 未支配使用块 ${block}`)
+    else need(first.get(owner) <= first.get(block) && first.get(block) < last.get(owner), `值 ${value} 未支配使用块 ${block}`)
     return defs.get(value)
   }
   for (const block of blocks.values()) {
     for (const [index, instruction] of block.instructions.entries()) {
       const where = `块 ${block.id} 指令 ${index}`
       if (instruction.op === 'const') {
-        need(instruction.value !== undefined, `${where} const 缺少 value`)
+        const {type, value} = instruction
+        need((type === '整数' && Number.isSafeInteger(value)) || (type === '布尔' && typeof value === 'boolean') ||
+          (type === '文本' && typeof value === 'string') || (type === '小数' && Number.isFinite(value)),
+          where + ' const 的值和类型不符')
       } else if (instruction.op === 'add') {
         need(instruction.type === '整数', `${where} add 结果必须是整数`)
         need(visible(instruction.left, block.id, index) === '整数', `${where} left 必须是整数`)
@@ -120,7 +146,7 @@ function verify(ir) {
           need(visible(edge.value, edge.block, Infinity) === instruction.type, `${where} phi 输入类型不一致`)
         }
       } else if (instruction.op === 'call') {
-        need(Array.isArray(instruction.args), `${where} call args 必须是列表`)
+        need(typeof instruction.callee === 'string' && instruction.callee && Array.isArray(instruction.args), `${where} call args 必须是列表`)
         for (const arg of instruction.args) visible(arg, block.id, index)
       }
     }
@@ -128,15 +154,14 @@ function verify(ir) {
     if (term.op === 'branch') need(visible(term.condition, block.id, block.instructions.length) === '布尔', `块 ${block.id} branch 条件必须是布尔`)
     if (term.op === 'return' && term.value !== undefined) visible(term.value, block.id, block.instructions.length)
   }
-  const seen = new Set([ir.entry]); const queue = [ir.entry]
-  while (queue.length) for (const target of successors.get(queue.shift())) if (!seen.has(target)) { seen.add(target); queue.push(target) }
-  need(seen.size === blocks.size, `存在不可达基本块 ${[...blocks.keys()].find(id => !seen.has(id))}`)
   return {schema: ir.schema, name: ir.name || '', blocks: blocks.size, instructions: [...blocks.values()].reduce((n, b) => n + b.instructions.length, 0), edges: [...successors.values()].reduce((n, s) => n + s.size, 0), values: defs.size}
 }
 
 function read(file) { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) }
 function main(argv) {
-  const file = argv.find(value => !value.startsWith('--')) || SAMPLE
+  const names = argv.filter(value => value !== '--json')
+  need(names.length <= 1 && !names[0]?.startsWith('--'), '用法 node 工具/IR验证.cjs [中间码.json] [--json]')
+  const file = names[0] || SAMPLE
   const report = verify(read(path.resolve(file)))
   if (argv.includes('--json')) console.log(JSON.stringify(report))
   else console.log(`IR 验证通过 ${report.schema} ${report.name} · ${report.blocks} blocks · ${report.instructions} instructions · ${report.values} SSA values`)

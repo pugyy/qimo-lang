@@ -23,6 +23,7 @@ import (
 )
 
 const maxEditorFrame = 16 << 20
+const editorCacheSlots = 4 // 与随行文稿.qm 的常驻查询槽保持一致
 
 type rpcObject = map[string]any
 type rpcError struct {
@@ -79,8 +80,12 @@ type editorSession struct {
 	// rebuilding the same workspace index. The key is a SHA-256 of the complete
 	// source payload. The source payload itself is still rebuilt for each query,
 	// so the cache never changes document ownership or lock semantics.
-	indexCache []editorIndexCacheEntry
+	indexCache   editorCache
+	dependencies editorCache
+	worker       *editorWorker
 }
+
+type editorCache []editorIndexCacheEntry
 
 type editorIndexCacheEntry struct {
 	key   [sha256.Size]byte
@@ -88,24 +93,34 @@ type editorIndexCacheEntry struct {
 }
 
 func (s *editorSession) cachedIndex(key [sha256.Size]byte) (json.RawMessage, bool) {
-	for i := range s.indexCache {
-		if s.indexCache[i].key != key {
+	return s.indexCache.lookup(key)
+}
+
+func (cache editorCache) lookup(key [sha256.Size]byte) (json.RawMessage, bool) {
+	for i := range cache {
+		if cache[i].key != key {
 			continue
 		}
-		item := s.indexCache[i]
-		copy(s.indexCache[1:i+1], s.indexCache[:i])
-		s.indexCache[0] = item
+		item := cache[i]
+		copy(cache[1:i+1], cache[:i])
+		cache[0] = item
 		return item.index, true
 	}
 	return nil, false
 }
 
 func (s *editorSession) rememberIndex(key [sha256.Size]byte, index json.RawMessage) {
-	item := editorIndexCacheEntry{key: key, index: append(json.RawMessage(nil), index...)}
-	if len(s.indexCache) >= 4 {
-		s.indexCache = s.indexCache[:3]
+	s.indexCache.store(key, index)
+}
+
+func (cache *editorCache) store(key [sha256.Size]byte, index json.RawMessage) {
+	if _, found := cache.lookup(key); !found {
+		if len(*cache) < editorCacheSlots {
+			*cache = append(*cache, editorIndexCacheEntry{})
+		}
+		copy((*cache)[1:], *cache)
 	}
-	s.indexCache = append([]editorIndexCacheEntry{item}, s.indexCache...)
+	(*cache)[0] = editorIndexCacheEntry{key: key, index: bytes.Clone(index)}
 }
 
 func readEditorFrame(r *bufio.Reader) ([]byte, error) {
@@ -142,6 +157,11 @@ func readEditorFrame(r *bufio.Reader) ([]byte, error) {
 	}
 	data := make([]byte, length)
 	_, err := io.ReadFull(r, data)
+	if err == io.EOF {
+		// The header already promised a nonempty message. Only EOF before
+		// the next header is an orderly end of the transport.
+		err = io.ErrUnexpectedEOF
+	}
 	return data, err
 }
 func (s *editorSession) send(obj rpcObject) {
@@ -167,53 +187,44 @@ func (s *editorSession) reject(id json.RawMessage, code int, message string) {
 	}
 }
 func (c compiler) languageService(input io.Reader, output io.Writer, en bool) error {
-	r := bufio.NewReaderSize(input, 8192)
+	session, closeSession := context.WithCancel(c.ctx)
+	defer closeSession()
+	queue := newEditorRequests()
+	go queue.read(session, input)
 	s := editorSession{c: c, out: output, en: en, docs: map[string]*editorDocument{}, roots: map[string]string{}}
+	defer s.stopWorker()
 	for {
-		data, err := readEditorFrame(r)
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var msg rpcMessage
-		null := json.RawMessage("null")
-		if !utf8.Valid(data) || !json.Valid(data) {
-			s.reject(null, -32700, "JSON 解析失败")
-			if s.err != nil {
-				return s.err
-			}
-			continue
-		}
-		if json.Unmarshal(data, &msg) != nil || msg.Protocol != "2.0" || msg.Method == "" {
-			if msg.Protocol == "2.0" && (msg.Result != nil || msg.Error != nil) {
-				continue
-			}
-			s.reject(null, -32600, "请求格式错误")
-			if s.err != nil {
-				return s.err
-			}
-			continue
-		}
-		if len(msg.ID) > 0 && msg.ID[0] != '"' {
-			if _, err = strconv.ParseInt(string(msg.ID), 10, 64); err != nil {
-				s.reject(null, -32600, "无效请求编号")
-				if s.err != nil {
-					return s.err
-				}
-				continue
+		var req *editorRequest
+		select {
+		case <-session.Done():
+			return session.Err()
+		case req = <-queue.jobs:
+			if req == nil {
+				return queue.err
 			}
 		}
+		for range req.charge {
+			<-queue.budget
+		}
+		msg := req.msg
 		if msg.Method == "exit" {
 			if s.state != 2 {
 				return errors.New("语言服务未正常关闭")
 			}
 			return nil
 		}
-		ctx, stop := context.WithTimeout(c.ctx, 30*time.Second)
+		ctx, stop := context.WithTimeout(req.ctx, 30*time.Second)
 		s.c.ctx = ctx
-		result, failure := s.dispatch(msg)
+		var result any
+		failure := req.failure
+		if failure == nil && ctx.Err() == nil {
+			result, failure = s.dispatch(msg)
+		}
+		if queue.finish(req) {
+			failure = &rpcError{-32800, "请求已取消"}
+		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			failure = &rpcError{-32803, "文稿分析超时"}
+		}
 		stop()
 		if len(msg.ID) > 0 {
 			if failure != nil {
@@ -279,44 +290,63 @@ func (s *editorSession) folders(add, remove []editorFile) {
 	}
 }
 
-// Use a new unmounted Wasm instance per query. Protocol stdout never receives
-// raw diagnostics or output from a failing compiler invocation.
+// Reuse only lexer output, never an old directory listing or file handle.
+// readSources still reopens dependencies and checks locks on every request.
 func (s *editorSession) call(cmd string, input []byte, extra []string) ([]byte, error) {
+	if cmd == "工程/直接依赖" {
+		if len(extra) != 1 || extra[0] != "--json" {
+			return nil, errors.New("依赖分析需要 JSON 诊断")
+		}
+		key := sha256.Sum256(input)
+		if data, ok := s.dependencies.lookup(key); ok {
+			return data, s.c.ctx.Err()
+		}
+		result, err := s.callSlot(cmd, 0, input)
+		if err == nil {
+			s.dependencies.store(key, result)
+		}
+		return result, err
+	}
+	return s.callSlot(cmd, 0, input)
+}
+
+func (s *editorSession) callSlot(cmd string, slot int, input []byte) ([]byte, error) {
 	if err := s.c.ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(input) > maxEditorFrame {
 		return nil, errors.New("文稿请求超过 16 MiB")
 	}
-	var out, stderr bytes.Buffer
-	args := append([]string{cmd}, extra...)
-	if s.en {
-		args = append(args, "--en")
-	}
-	e := run(s.c.ctx, s.c.rt, s.c.mod, args, bytes.NewReader(input), &out, &stderr, maxEditorFrame)
+	w, e := s.startWorker()
 	if e != nil {
+		return nil, e
+	}
+	out, stderr, e := w.exchange(s.c.ctx, cmd, slot, input)
+	if e != nil {
+		s.stopWorker()
 		var r struct {
 			Diagnostics []struct {
 				File, Message, OriginalMessage, Code string
 				Line, Column                         int
 			}
 		}
-		if json.Unmarshal(out.Bytes(), &r) == nil && len(r.Diagnostics) > 0 {
+		if json.Unmarshal(out, &r) == nil && len(r.Diagnostics) > 0 {
 			d := r.Diagnostics[0]
 			if d.OriginalMessage != "" {
 				d.Message += "\n" + d.OriginalMessage
 			}
 			return nil, &editorError{d.File, d.Code, d.Message, d.Line, d.Column}
 		}
-		if stderr.Len() > 0 {
-			return nil, errors.New(strings.TrimSpace(stderr.String()))
+		if len(stderr) > 0 {
+			return nil, errors.New(strings.TrimSpace(string(stderr)))
 		}
 		return nil, e
 	}
-	if !json.Valid(out.Bytes()) {
+	if !json.Valid(out) {
+		s.stopWorker()
 		return nil, errors.New("文稿分析没有返回有效 JSON")
 	}
-	return bytes.TrimSpace(out.Bytes()), nil
+	return bytes.TrimSpace(out), nil
 }
 func (s *editorSession) ask(cmd string, payload any) (json.RawMessage, error) {
 	buf, err := json.Marshal(payload)
@@ -340,7 +370,7 @@ func (s *editorSession) publish(d *editorDocument, err error, closed bool) {
 		if errors.As(err, &problem) {
 			code, msg = problem.code, problem.message
 			if problem.file == "" || problem.file == ":工程/"+filepath.Base(d.path) || problem.file == filepath.Base(d.path) {
-				span, _, _ = sourceRange(sourceLines(d.text), problem.line, problem.column, 1)
+				span, _, _ = sourceLocation(d.text, problem.line, problem.column, 1)
 			} else {
 				msg = fmt.Sprintf("%s:%d %s", strings.TrimPrefix(problem.file, ":工程/"), problem.line, msg)
 			}
@@ -382,7 +412,7 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 		return
 	}
 	if method == "textDocument/didOpen" {
-		if file.Text == nil || file.Version == nil {
+		if file.Text == nil || file.Version == nil || d != nil && *file.Version <= d.version {
 			return
 		}
 		if d == nil && len(s.docs) >= 128 {
@@ -416,35 +446,11 @@ func (s *editorSession) sync(method, path string, p editorParams) {
 			return
 		}
 		d.version = *file.Version
-		if len(p.ContentChanges) == 0 || len(p.ContentChanges) > 128 {
-			lose(errors.New("单次需要 1 至 128 次修改"))
+		var err error
+		text, err = applyEditorChanges(d.text, d.lost, p.ContentChanges)
+		if err != nil {
+			lose(err)
 			return
-		}
-		var first struct {
-			Range *editorRange
-			Text  *string
-		}
-		if json.Unmarshal(p.ContentChanges[0], &first) != nil || first.Text == nil || d.lost && first.Range != nil {
-			lose(errors.New("编辑位置已失步，请重新打开文稿或发送全文"))
-			return
-		}
-		if len(p.ContentChanges) == 1 && first.Range == nil {
-			text = *first.Text
-		} else {
-			b, e := s.ask("改稿", rpcObject{"text": d.text, "changes": p.ContentChanges})
-			if e != nil {
-				lose(e)
-				return
-			}
-			var edit struct {
-				Text  string `json:"正文"`
-				Error string `json:"错误"`
-			}
-			if json.Unmarshal(b, &edit) != nil || edit.Error != "" {
-				lose(fmt.Errorf("编辑变更失败 %s", edit.Error))
-				return
-			}
-			text = edit.Text
 		}
 	}
 	total := len(text)
@@ -489,7 +495,7 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 		s.folders(p.WorkspaceFolders, nil)
 		s.state = 1
 		return b, nil
-	case "initialized", "$/cancelRequest", "$/setTrace":
+	case "initialized", "$/setTrace":
 		return nil, nil
 	case "shutdown":
 		if len(m.ID) > 0 {
@@ -548,7 +554,7 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 	}
 	if err != nil {
 		name := filepath.Base(path)
-		a = analysis{sources{name, map[string]string{name: d.text}, map[string]string{}}, json.RawMessage(`{"项目":[],"引用":[],"库":{},"项":{}}`)}
+		a = analysis{src: sources{name, map[string]string{name: d.text}, map[string]string{}}, idx: json.RawMessage(`{"项目":[],"引用":[],"库":{},"项":{}}`)}
 	}
 	links := map[string]string{}
 	for name := range a.src.Files {
@@ -559,7 +565,7 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 			links[name] = editorURI(file)
 		}
 	}
-	result, err := s.ask("查询", rpcObject{"method": m.Method, "params": string(m.Params), "uri": d.uri, "source": a.src, "index": a.idx, "links": links})
+	result, err := s.query(m, d.uri, a, links)
 	if err != nil {
 		return nil, &rpcError{-32603, err.Error()}
 	}
@@ -569,10 +575,14 @@ func (s *editorSession) dispatch(m rpcMessage) (any, *rpcError) {
 type analysis struct {
 	src sources
 	idx json.RawMessage
+	key [sha256.Size]byte
 }
 
 func (s *editorSession) analyze(path string, overlay map[string]string) (analysis, error) {
 	var a analysis
+	if e := s.c.ctx.Err(); e != nil {
+		return a, e
+	}
 	input, e := s.c.readSources(path, "", false, overlay, s.call, "--json")
 	if e != nil {
 		return a, e
@@ -580,7 +590,11 @@ func (s *editorSession) analyze(path string, overlay map[string]string) (analysi
 	if e = json.Unmarshal(input, &a.src); e != nil {
 		return a, e
 	}
+	if e = s.c.ctx.Err(); e != nil {
+		return a, e
+	}
 	key := sha256.Sum256(input)
+	a.key = key
 	if index, ok := s.cachedIndex(key); ok {
 		a.idx = index
 		return a, nil

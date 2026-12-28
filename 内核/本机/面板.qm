@@ -16,7 +16,7 @@
     令 index=消息(list,392,0,0)
     令 add=文串同(act,"新增"); 令 reset=add 或 文串同(act,"改名")
     压(act); 压数(index); 压(控读(edit,3))
-    派(取(g+416))
+    派(取(g+机态.面板回调))
     令 panel=弹()
     令 status=项(panel,0); 令 titles=项(panel,1); 令 tags=项(panel,2); 令 actions=项(panel,3)
     需(长(titles)==长(tags) 且 长(actions)<=10,"面板标题、状态数量须一致，每次最多十个动作")
@@ -29,7 +29,7 @@
     若 add { index=长(titles)-1 }
     消息(list,390,index,0); 消息(list,11,1,0)
     派(系统(3,"InvalidateRect"),list,0,1)
-    若 非 长(status) { status=项(项(取(g+304),3),2) }
+    若 非 长(status) { status=项(项(取(g+机态.控件表),3),2) }
     控写(控柄(3),1,status)
     若 reset { 控写(edit,3,文("")) }
     i=0
@@ -56,7 +56,7 @@
         i=i+1
     }
     压数(540); 压数(510); 压(list)
-    存(g+416,fn)
+    存(g+机态.面板回调,fn)
     开窗(入口(面板响应))
-    存(g+416,0)
+    存(g+机态.面板回调,0)
 }

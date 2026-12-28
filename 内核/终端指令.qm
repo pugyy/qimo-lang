@@ -6,7 +6,7 @@
 # Linux 使用 r14、r15、r12，macOS 使用 x26、x27、x25 分别指向上下文、线性内存和只读函数表。
 函数 终端X64指令（） → 列表[文本] {
     令 可变 指令：列表[文本] = []
-    遍历 i 在 范围（0，280） { 追加（指令，“”） }
+    遍历 i 在 范围（0，281） { 追加（指令，“”） }
 # <x64>
     # lea rbx, [rip-71]
     # mov eax, [rbx+8]
@@ -354,13 +354,34 @@
     指令[97] = “F30F7E442408660F2E04240F94C00F9BC120C80FB6C04883C41050”
     # movq xmm0, [rsp]; ucomisd xmm0, [rsp+8]; seta al; movzx eax, al; add rsp, 16; push rax
     指令[99] = “F30F7E0424660F2E4424080F97C00FB6C04883C41050”
+    # pop rcx; pop rax; rol rax, cl; push rax
+    指令[137] = “595848D3C050”
+    # mov edi, [rsp+16]
+    # mov esi, [rsp+8]
+    # lea rax, [rdi+rsi]
+    # cmp rax, [r14+16]
+    # ja 2f
+    # add rdi, r15
+    # xor edx, edx
+    # 1:
+    # mov eax, 318
+    # syscall
+    # cmp rax, -4
+    # je 1b
+    # cmp rax, rsi
+    # setne al
+    # movzx eax, al
+    # ret 16
+    # 2:
+    # ud2
+    指令[280] = “8B7C24108B742408488D0437493B4610771E4C01FF31D2B83E0100000F054883F8FC74F34839F00F95C00FB6C0C210000F0B”
 # </x64>
     返回 指令
 }
 
 函数 终端ARM64指令（） → 列表[文本] {
     令 可变 指令：列表[文本] = []
-    遍历 i 在 范围（0，280） { 追加（指令，“”） }
+    遍历 i 在 范围（0，281） { 追加（指令，“”） }
 # <arm64>
     # stp x29, x30, [sp,#-16]!
     # mov x29, sp
@@ -717,6 +738,25 @@
     指令[97] = “E10741FCE00340FD0020611EE0179F1AE00300F9”
     # ldr d1, [sp],#16; ldr d0, [sp]; fcmp d0, d1; cset w0, mi; str x0, [sp]
     指令[99] = “E10741FCE00340FD0020611EE0579F1AE00300F9”
+    # ldr x1, [sp],#16; ldr x0, [sp]; neg x1, x1; ror x0, x0, x1; str x0, [sp]
+    指令[137] = “E10741F8E00340F9E10301CB002CC19AE00300F9”
+    # stp x29, x30, [sp,#-16]!
+    # mov x29, sp
+    # ldr w0, [sp,#32]
+    # ldr w1, [sp,#16]
+    # add x8, x0, x1
+    # ldr x9, [x26,#16]
+    # cmp x8, x9
+    # b.hi 1f
+    # add x0, x27, x0
+    # ldr x8, [x26,#112]
+    # blr x8
+    # mov w0, wzr
+    # ldp x29, x30, [sp],#48
+    # ret
+    # 1:
+    # brk #0
+    指令[280] = “FD7BBFA9FD030091E02340B9E11340B90800018B490B40F91F0109EBE80000546003008B483B40F900013FD6E0031F2AFD7BC3A8C0035FD6000020D4”
 # </arm64>
     返回 指令
 }
