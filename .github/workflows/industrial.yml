@@ -71,6 +71,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $out = Join-Path $env:RUNNER_TEMP native
           node 工具/IR验证.cjs
+          node 工具/控制流验收.cjs
           node 工具/IR验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/ir.json"
           node 工具/布局验收.cjs "$out/qmcc.exe"
           python -X utf8 工具/展开验收.py --全栈 "$out"

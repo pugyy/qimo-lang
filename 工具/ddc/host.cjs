@@ -76,16 +76,44 @@ function* each(v,two){
 const helpers={at,share,write,each,eq,int,shift,list:(...args)=>args.map(share),
     change:(obj,k,v)=>({...obj,[k]:share(v)}),
     assert:(value,where)=>{if(!value)err(where+' 断言失败')}}
+// IB stores the body's logical width in bytes. Inline constants occupy seven
+// logical bytes each, including in nested functions. Keep the bootstrap
+// implementation independent of the producer in 内核/本机/字节.qm.
+function closureEnd(text,at){
+    const size=text.slice(at+16,at+24)
+    if(!text.startsWith('IB00000000000000',at)||!/^[0-9A-Fa-f]{8}$/.test(size))err('闭包头无效 [E510]')
+    const start=at+24
+    let stop=start+2*Buffer.from(size,'hex').readUInt32LE()
+    if(stop<=start||stop>text.length)err('闭包长度无效 [E510]')
+    for(let i=start;i<stop;){
+        if(text[i]!=='L'){i++;continue}
+        if(i+14>stop)err('闭包常量越界 [E510]')
+        const data=i+6,close=text.indexOf('L',data)
+        if(close<0||!text.startsWith('L0000000',close)||(close-data)%2)err('闭包常量截断 [E510]')
+        stop+=close-data
+        if(stop>text.length)err('闭包长度越界 [E510]')
+        i=close+8
+    }
+    return stop
+}
 function frameSlots(text,n){
     let top=Number(n),extra=0
+    if(!Number.isSafeInteger(top)||top<0||top>4096)err('无效的帧参数数目 [E510]')
     const sizes=new Map([[47,3],[48,2],[49,2],[73,5],[78,5]])
     const codes=new Set([3,4,13,14,22,29,30,44,45,47,48,49,55,70,73,74,78,79])
-    for(const m of text.matchAll(/I1([A-Fa-f0-9]{8})I0@00000(\d\d)/g)){
+    const markers=/IB|I1([A-Fa-f0-9]{8})I0@00000(\d\d)/g
+    let m
+    while((m=markers.exec(text))){
+        if(m[0]==='IB'){
+            markers.lastIndex=closureEnd(text,m.index)
+            continue
+        }
         const code=Number(m[2])
         if(!codes.has(code))continue
         const slot=Buffer.from(m[1],'hex').readUInt32LE()
         if(slot>=8192)extra=Math.max(extra,slot-8191)
         else top=Math.max(top,slot+(sizes.get(code)||1))
+        if(top>4096||extra>512)err('局部值或分辨绑定槽超限 [E510]')
     }
     return BigInt(top+extra)
 }

@@ -47,9 +47,12 @@ const material=JSON.parse(input)
 assert.equal(material.main,'终端入口.qm')
 assert.deepEqual(material.locks,{})
 assert.ok(Object.keys(material.files).length>60)
+assert.ok(Object.hasOwn(material.files,'网基.qm')&&Object.hasOwn(material.files,'基座.qm'))
 for(const name of Object.keys(material.files)){
     assert.match(name,/^[\p{L}\p{Nd}]+\.qm$/u)
     if(name==='基座.qm')assert.equal(material.files[name],'函数 基座（） → 列表[文本] { 返回 [""] }\n')
+    // 生成文件不受 Git 管理，必须从同一源码独立铸造，不能拿磁盘旧缓存或制品自身作比较。
+    else if(name==='网基.qm')assert.equal(sha(Buffer.from(material.files[name])),sha(require('./源码铸网.cjs').runtime()),'源卷网基与当前低层源文件不一致')
     else assert.equal(sha(Buffer.from(material.files[name])),sha(fs.readFileSync(path.join('内核',name))),name+' 与提交中的源码不符')
 }
 console.log('源卷',Object.keys(material.files).length,'份',sha(input))

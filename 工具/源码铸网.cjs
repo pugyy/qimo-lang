@@ -8,7 +8,7 @@ const {lower} = require('./ddc/lower.cjs')
 const {host,helpers,sum} = require('./ddc/host.cjs')
 const root=path.resolve(__dirname,'..')
 
-function frontend(){
+function buildWeb(runtimeOnly){
     const files=readSources(path.join(root,'内核')),prefix='C:/seed/'
     function stage(file,main){
         const target=prefix+file
@@ -26,11 +26,15 @@ function frontend(){
         console.log(file,bytes.length,sum(bytes))
         return bytes
     }
-    stage('网基.qm','引入 “核心.qm”\n引入 “网座构建.qm”\n铸网座（“C:/seed/本机”，“C:/seed/网基.qm”）')
+    const runtime=stage('网基.qm','引入 “核心.qm”\n引入 “网座构建.qm”\n铸网座（“C:/seed/本机”，“C:/seed/网基.qm”）')
+    if(runtimeOnly)return runtime
     const data=stage('front.wasm','引入 “核心.qm”\n引入 “造网.qm”\n写字节（“C:/seed/front.wasm”，研习前端（“C:/seed”））')
     if(data.length>32<<20||!WebAssembly.validate(data))throw Error('随行编译器尺寸或格式不符')
     return data
 }
+
+function runtime(){return buildWeb(true)}
+function frontend(){return buildWeb(false)}
 
 function checkHTML(name,data){
     const html=fs.readFileSync(name,'utf8')
@@ -55,4 +59,4 @@ if(require.main===module){
         try{fs.renameSync(tmp,out)}finally{fs.rmSync(tmp,{force:true})}
     }
 }
-module.exports={frontend,checkHTML}
+module.exports={frontend,runtime,checkHTML}

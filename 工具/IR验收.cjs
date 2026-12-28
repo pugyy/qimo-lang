@@ -37,11 +37,11 @@ function check(source, test=false) {
     }
     return ir
 }
-function rejects(ir, edit) {
+function rejects(ir, edit, reason) {
     const bad = structuredClone(ir)
     const blocks = bad.functions?.flatMap(f=>f.blocks) || bad.blocks
     edit(bad, blocks, blocks.flatMap(b=>b.instructions))
-    assert.throws(()=>verify(bad), err=>err.constructor === Error)
+    assert.throws(()=>verify(bad), err=>err.constructor === Error && (!reason || reason.test(err.message)))
     result.negative++
 }
 const sample = read(path.join(__dirname, 'ir', '样例.json'))
@@ -80,6 +80,57 @@ rejects(ir,(_,b,code)=>code.find(i=>i.op==='arg0.i64').value='922337203685477580
 rejects(ir,(_,b,code)=>code.find(i=>i.type==='constant').value='9999999')
 rejects(ir,(_,b,code)=>code.find(i=>i.op==='if_zero').op='jump')
 rejects(selection,(_,b,code)=>code.find(i=>i.op==='switch').op='return')
+
+// 只改变一个调用约定或一条边，保留其余定义编号和输入关系。
+const call = (code,target) => code.find(i=>i.op==='call' && i.value===String(target))
+const arg = (code,target,slot) => {
+    const use=call(code,target)
+    return code.find(i=>i.id===use.inputs[slot+1])
+}
+const flat = fn => fn.blocks.flatMap(b=>b.instructions)
+rejects(ir,doc=>delete doc.closureStart,/闭包起始编号/)
+rejects(ir,doc=>doc.constants[0].bytes=0,/常量池/)
+rejects(ir,doc=>doc.constants[0].sha256='0'.repeat(64),/帧名/)
+rejects(ir,doc=>doc.functions[1].name='别名',/帧名/)
+rejects(ir,doc=>Object.assign(arg(flat(doc.functions[0]),1,2),{op:'arg2.u32',type:'i64'}),/运行库签名/)
+rejects(ir,doc=>arg(flat(doc.functions[1]),1,0).value='4294967295',/帧大小/)
+rejects(ir,doc=>arg(flat(doc.functions[1]),3,0).value='99',/帧边界/)
+rejects(ir,doc=>{
+    const c=flat(doc.functions[1])
+    arg(c,48,0).value=String(Number(arg(c,1,1).value)-1)
+},/帧边界/)
+rejects(ir,doc=>arg(flat(doc.functions[1]),65,1).value='999',/捕获数量/)
+rejects(ir,doc=>arg(flat(doc.functions[1]),65,2).value='3',/回调参数总数/)
+rejects(ir,(_,b,code)=>code.find(i=>i.op==='closure').op='symbol',/具名符号/)
+rejects(ir,(_,b,code)=>Object.assign(code.find(i=>i.op==='i64.add.checked'),
+    {op:'call',value:'102'}),/直接调用/)
+rejects(ir,(_,b,code)=>call(code,48).value='3',/判别值/)
+rejects(selection,(_,b,code)=>call(code,52).value='8',/判别值/)
+rejects(ir,(_,b,code)=>code.find(i=>i.op==='call' && Number(i.value)>=9000000).value='9999999',/内置调用编号/)
+const layered=check('工具/ir/函数与临时帧.qm')
+assert.equal(layered.closureStart,106)
+assert.deepEqual(layered.functions.map(f=>f.id),[100,102,103,104,105,106,107])
+assert.equal(layered.functions[1].name,'匿名函数')
+const width = f => Number(arg(flat(f),1,1).value)
+assert.deepEqual(layered.functions.slice(-3).map(width),[1,2,3])
+const siblings=check('工具/ir/闭包边界.qm')
+assert.deepEqual(siblings.functions.map(width),[0,4,6,2])
+rejects(layered,doc=>arg(flat(doc.functions[0]),65,0).value='102',/回调参数总数/)
+rejects(layered,doc=>arg(flat(doc.functions[0]),39,1).value='7',/回调参数总数/)
+rejects(layered,doc=>arg(flat(doc.functions.at(-2)),65,0).value='106',/闭包编号/)
+rejects(layered,doc=>{
+    const c=flat(doc.functions[0])
+    // 归并帧只有三个槽，外层入口的第 4 个槽在此不可见。
+    const inner=c.slice(c.findIndex(i=>i.op==='arg2.zero'))
+    arg(inner,4,0).value='3'
+},/帧边界/)
+rejects(layered,doc=>{
+    // 在编译器剔除的编号上构造孤立递归，单看全表引用计数找不到它。
+    const extra=structuredClone(doc.functions[1])
+    extra.id=101
+    Object.assign(flat(extra).find(i=>i.op==='i64.add.checked'),{op:'call',value:'101'})
+    doc.functions.splice(1,0,extra)
+},/入口不可达/)
 if (catalog) {
     const c=read(catalog)
     assert.equal(c.schema,'qimo/platform/2')
