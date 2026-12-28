@@ -32,10 +32,15 @@ node 工具/IR验证.cjs 借书.ir.json --json
 | `i64` | `arg0.u32`、`arg1.u32`、`arg2.u32`、`arg0.i64`、`arg0.zero`、`arg2.zero` |
 | `function` | `symbol`、`closure` |
 | `constant` | `const0`、`const1`、`const2` |
-| `state` | `call`、`i64.add.checked`、`i64.sub.checked`、`i64.mul.checked` |
+| `state` | `call` |
+| `state` 算术 | `i64.add.checked`、`i64.sub.checked`、`i64.mul.checked`、`i64.div.checked`、`i64.rem.checked` |
+| `state` 比较 | `i64.eq`、`i64.ne`、`i64.lt.s`、`i64.gt.s`、`i64.le.s`、`i64.ge.s` |
+| `state` 位运算 | `i64.and`、`i64.or`、`i64.xor`、`i64.shl.checked`、`i64.shr.s.checked` |
 | `void` | `enter`、`jump`、`if_zero`、`switch`、`return` |
 
-`call` 的标号可指向运行库、标准操作或工程函数。参数个数、帧名、临时帧与局部槽范围由[调用检查](../工具/ir/调用检查.cjs)独立复核。[报告生成](../内核/中间报告.qm)采用常规语义路径，因此可以在各主机上比较。该 JSON 供检查和分析，工具不从外部 JSON 生成可执行文件。
+只有左右两项都已确定为整数时，前端才选择这 16 条专用指令。第二个操作数求值完毕后，一次读取根栈上的两个值，结果覆盖第一个值并收回一格。装箱整数保留完整 64 位。除法向零取整，最小整数除以 −1 溢出，求余得 0。移位检查位数在 0 至 63 之间，左移丢弃高位，右移按符号扩展。单位、定点等仍走各自的运算规则。可以用[整数边界](../工具/ir/整数边界.qm)核对专用指令和执行结果。
+
+`call` 的标号可指向运行库、标准操作或工程函数。参数个数、帧名、临时帧与局部槽范围由[调用检查](../工具/ir/调用检查.cjs)独立复核。[报告生成](../内核/中间报告.qm)在平台专属优化前生成符号指令，因此可以在各主机上比较。该 JSON 供检查和分析，工具不从外部 JSON 生成可执行文件。
 
 ## 各后端如何使用图
 

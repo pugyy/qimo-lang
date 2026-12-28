@@ -412,6 +412,81 @@ function dictUpdate(){
     console.log('通过  同键读写、异键与异表、跨调用快照、扩容和有符号整数溢出')
 }
 
+function integerPairs(){
+    const text=[]
+    const signed=n=>BigInt.asIntN(64,n)
+    for(const [x,y] of [[-17n,3n],[1n,1n],[-1n,63n],[1n<<61n,1n],[-(1n<<61n)-1n,1n]]){
+        text.push([x+y,x-y,x*y,x/y,x%y].map(signed).join(' '))
+        text.push([x===y,x!==y,x<y,x>y,x<=y,x>=y].map(v=>v?'真':'假').join(' '))
+        text.push([x&y,x|y,x^y,x<<y,x>>y].map(signed).join(' '))
+    }
+    text.push('0 -1 -2 真')
+    assert.equal(run(['运行','工具/ir/整数边界.qm']),text.join('\n'))
+    console.log('通过  16 条整数专用指令、装箱边界、负余数与符号移位')
+}
+function localListReads(){
+    function report(src){
+        const ir=JSON.parse(run(['中间码',src,'--json']))
+        require('./IR验证.cjs').verify(ir)
+        return ir.functions
+    }
+    // 操作数编号在函数内有效。按 SSA 输入取值，不能假定两个槽的写入顺序。
+    function reads(fn){
+        const code=fn.blocks.flatMap(b=>b.instructions)
+        return code.filter(i=>i.op==='call'&&['15','80','81'].includes(i.value))
+            .map(i=>[Number(i.value),...i.inputs.slice(1).map(id=>Number(code[id-1].value))])
+    }
+    const f=material('局部列表.qm',`权限（终端）
+函数 分支（下一组：可选[列表[整数]]，位置：可选[整数]） → 整数 {
+    分辨 下一组 {
+        缺值 → { 返回 -1 }
+        有值（表） → { 分辨 位置 {
+            缺值 → { 返回 表[0] }
+            有值（位） → { 返回 表[位] }
+        } }
+    }
+}
+操作 换（可变 表：列表[整数]） → 整数 {
+    表[0] = 99
+    返回 0
+}
+操作 读旧（可变 表：列表[整数]，先退：布尔） → 整数 {
+    若 先退 { 返回 -1 }
+    返回 表[换（可变 表）]
+}
+令 数 = [-7，9223372036854775807]
+令 字 = [“甲”，“墨”]
+令 值 = [定点（1.25），定点（-2.50）]
+令 真值 = [真，假]
+令 浮 = [1.25，-2.5]
+令 位 = 1
+输出（数[0]，数[位]，字[0]，字[位]，值[0]，值[位]，真值[0]，真值[位]，浮[0]，浮[位]）
+令 选 = 函（行：列表[文本]） → 函（序：整数） → 行[序] + 字[0]
+令 取 = 选（字）
+输出（取（1），分支（有值（数），有值（1）），分支（有值（数），缺值（整数）），分支（缺值（列表[整数]），有值（999）））
+令 可变 列 = [17]
+输出（读旧（可变 列，真），列[0]，读旧（可变 列，假），列[0]）
+`)
+    const funcs=report(f)
+    assert.deepEqual(reads(funcs[0]).slice(0,10),[0,1,2,3,4].flatMap(i=>[[80,i,0],[81,i,5]]))
+    assert.deepEqual(reads(funcs.find(fn=>fn.name==='分支')),[[81,8192,8193],[80,8192,0]])
+    assert.deepEqual(reads(funcs.find(fn=>fn.name==='读旧')),[[15]])
+    assert.deepEqual(funcs.filter(fn=>fn.name==='匿名函数').flatMap(reads),[[15],[15]])
+    assert.equal(run(['运行',f]),'-7 9223372036854775807 甲 墨 1.25 -2.5 真 假 1.25 -2.5\n墨甲 9223372036854775807 -7 -1\n-1 17 17 99')
+    // 2^32 截到低位会误读第 0 项。局部下标还须按有符号 64 位解箱。
+    for(const [index,expected] of [
+        ['2147483648',[80,0,2147483648]],['4294967295',[80,0,4294967295]],
+        ['4294967296',[15]],['-1',[15]],['-1',[81,0,1]],
+        ['-9223372036854775808',[81,0,1]],['9223372036854775807',[81,0,1]]
+    ]){
+        const local=expected[0]===81
+        const src=material('越界'+expected[0]+'-'+index+'.qm','令 表 = [11]\n'+
+            (local?'令 位 = '+index+'\n':'')+'输出（表['+(local?'位':index)+']）\n')
+        assert.deepEqual(reads(report(src)[0]),[expected])
+        assert.match(run(['运行',src],'E110'),/下标越界/)
+    }
+    console.log('通过  局部列表常量与槽下标、分辨绑定、闭包、早退、写前快照及有符号越界')
+}
 function splitIteration(){
     // 物化值作参照。动态参数、嵌套退出、保留当前词和改写来源都不能影响游标。
     const f=material('按需分割.qm',`权限（终端）
@@ -556,6 +631,8 @@ function main(){
     staticTools()
     countDomain()
     dictUpdate()
+    localListReads()
+    integerPairs()
     splitIteration()
     stableSort()
     diagnostics()

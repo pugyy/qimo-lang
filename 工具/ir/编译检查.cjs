@@ -6,7 +6,7 @@ const {signature, verifyCalls} = require('./调用检查.cjs')
 // accepting a well-typed yet stale definition from another path.
 const ops = new Map()
 for (const [type, names] of [
-    ['state', 'call i64.add.checked i64.sub.checked i64.mul.checked'],
+    ['state', 'call i64.add.checked i64.sub.checked i64.mul.checked i64.div.checked i64.rem.checked i64.eq i64.ne i64.lt.s i64.gt.s i64.le.s i64.ge.s i64.and i64.or i64.xor i64.shl.checked i64.shr.s.checked'],
     ['void', 'enter jump if_zero switch return'],
     ['i64', 'arg0.u32 arg1.u32 arg0.i64 arg0.zero arg2.zero arg2.u32'],
     ['function', 'closure symbol'],

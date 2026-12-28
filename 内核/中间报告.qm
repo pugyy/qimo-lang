@@ -25,7 +25,7 @@
     返回 各
 }
 操作 中段报（图：中图，号：整数，常：列表[文本]，闭首：整数，可变 闭：列表[文本]） → 中函数报 {
-    令 名集 = 分割（“call arg0.u32 arg1.u32 arg0.i64 jump if_zero arg0.zero arg2.zero enter return symbol closure switch arg2.u32 const0 const1 const2 i64.add.checked i64.sub.checked i64.mul.checked”，“ ”）
+    令 名集 = 分割（“call arg0.u32 arg1.u32 arg0.i64 jump if_zero arg0.zero arg2.zero enter return symbol closure switch arg2.u32 const0 const1 const2 i64.add.checked i64.sub.checked i64.mul.checked i64.div.checked i64.rem.checked i64.eq i64.ne i64.lt.s i64.gt.s i64.le.s i64.ge.s i64.and i64.or i64.xor i64.shl.checked i64.shr.s.checked”，“ ”）
     令 n = 长度（图.流.指令）
     令 可变 报：列表[中块报] = []
     令 可变 名 = “”
