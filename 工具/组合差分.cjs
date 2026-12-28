@@ -411,6 +411,21 @@ function boundarySuite() {
     若 和 < 量 { 返回 -1 }
     返回 0`,x+y>x?1:-1)
     }
+    // 解码失败是可恢复回执，与显式提升失败时的算术中止分开检查。
+    // 同时覆盖正端舍入为 2^63、可表示的最大整数浮点数、合法的 -2^63。
+    for (const x of [...edges,max-1023n,max-511n,min+1024n]) {
+        add('exactPromotion',false,x,0n,`令 原 = 文本（甲）
+    令 可变 普通 = 0
+    分辨 解码（原，小数） {
+        成功（数） → { 断言 数 == 甲 / 1；普通 = 1 }
+        失败（错） → { 断言 长度（错） > 0 }
+    }
+    分辨 解码（原，小数[米*秒]） {
+        成功（量） → { 断言 普通 == 1 且 量 == 甲 * 1米 * 1秒 }
+        失败（错） → { 断言 普通 == 0 且 长度（错） > 0 }
+    }
+    返回 普通`,BigInt(Number(x))===x?1:0)
+    }
     const bad = [['<<',64],['>>',-1]].map(([op,n])=>({
         name:'shift'+n,code:'E110',common:true,
         src:`函数 试移（甲：整数，乙：整数） → 整数 { 返回 甲 ${op} 乙 }\n输出（试移（15，${n}））\n`,
@@ -420,6 +435,9 @@ function boundarySuite() {
         ['unitSub','-9223372036854775808米 * 1秒 - 1秒 * 1米'],
         ['unitMul','4611686018427387904米 * 2秒'],
         ['unitDouble','9007199254740993米 * 1秒 == 1.0秒 * 1米'],
+        ['int64MaxDiv','9223372036854775807 / 1'],
+        ['int64MaxCast','小数（9223372036854775807米 * 1秒）'],
+        ['int64MaxCompare','9223372036854775807米 * 1秒 == 1.0米 * 1秒'],
     ]) bad.push({name,code:'E110',common:false,src:`单位 米\n单位 秒\n输出（${expr}）\n`})
     const common = rows.filter(row=>row.common)
     execute(declarations+rollback+program(rows),program(common),

@@ -121,9 +121,9 @@ for(const [i,x] of mixed.entries()){
   assert.equal(x.sharedCount,size*5/16)
   assert.equal(x.trapCount,13)
   assert.equal(x.sharedTrapCount,11)
-  assert.equal(x.boundaryCount,212)
+  assert.equal(x.boundaryCount,233)
   assert.equal(x.sharedBoundaryCount,163)
-  assert.equal(x.boundaryTrapCount,6)
+  assert.equal(x.boundaryTrapCount,9)
   for(const k of ['sourceSHA256','resultSHA256','sharedSHA256','trapSHA256','boundarySHA256']){
     assert.match(x[k],/^[0-9a-f]{64}$/)
     assert.equal(x[k],mixed[0][k])

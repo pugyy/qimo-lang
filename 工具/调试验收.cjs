@@ -189,12 +189,14 @@ async function inspect({init,ask,event,points,stack,locals,vars,evaluate,go,fini
     assert.equal(JSON.parse((await evaluate('提示')).result),text)
     const examples = [
         ['1+2*3','7'],['(1+2)*3','9'],['长度（原）','5000'],['长度（索）','1'],['整除（7，3）','2'],
+        ['-9223372036854775808 / 1 == -9223372036854775808','真'],
+        ['9223372036854774784 / 1 == 9223372036854774784','真'],
         ['位 / 2','0.5'],['1.5 * 2 == 3','真'],['真 或 原[-1] == 0','真'],['假 且 不存在 == 0','假'],
         ['非 (位 != 1)','真'],['字[0]','65'],['位 % 2 == 1','真'],['"a = b" == "a = b"','真'],
         ['定点（“1.20”） + 定点（“2.30”）','3.5']
     ]
     for (const [expr,value] of examples) assert.equal((await evaluate(expr)).result,value,expr)
-    for (const expr of ['错名','书.缺少','原[-1]','原[5000]','1 / 0','整除（-9223372036854775808，-1）','9223372036854775807 + 1','-9223372036854775808 - 1','9223372036854775807 * 2','位 = 8','输出（1）','取数（原，位）','"坏','1 +','原[0','()','(1','1;2']) await evaluate(expr,undefined,true)
+    for (const expr of ['错名','书.缺少','原[-1]','原[5000]','1 / 0','9223372036854775807 / 1','1 / 9223372036854775807','整除（-9223372036854775808，-1）','9223372036854775807 + 1','-9223372036854775808 - 1','9223372036854775807 * 2','位 = 8','输出（1）','取数（原，位）','"坏','1 +','原[0','()','(1','1;2']) await evaluate(expr,undefined,true)
     assert.equal((await evaluate('位')).result,'1')
     const dynamic = await points(main,[{line:10,condition:'位 == 3'},{line:22}])
     assert.deepEqual(dynamic.map(point=>point.verified),[true,false])

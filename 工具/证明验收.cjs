@@ -303,9 +303,17 @@ function finiteCases() {
 }
 function verify(tool, generated) {
     commandHelp(tool)
-    diagnostic(tool,['体检',file('量纲错.qm'),'--json'],'E107')
-    diagnostic(tool,['体检',file('未创建.qm'),'--json'],'E402')
-    run(tool,['体检',file('量纲错.qm')],'E107')
+    for (const cmd of ['体检','中间码','目标']) {
+        diagnostic(tool,[cmd,file('量纲错.qm'),'--json'],'E107')
+        diagnostic(tool,[cmd,file('未创建.qm'),'--json'],'E402')
+        diagnostic(tool,[cmd,'--json'],'E001')
+        diagnostic(tool,[cmd,file('保证.qm'),'--json','--json'],'E001')
+        diagnostic(tool,[cmd,file('保证.qm'),'--错','--json'],'E001')
+        run(tool,[cmd,file('量纲错.qm')],'E107')
+    }
+    diagnostic(tool,['中间码',file('量纲错.qm'),'--测试','--json'],'E107')
+    diagnostic(tool,['中间码',file('量纲错.qm'),'--json','--测试'],'E107')
+    diagnostic(tool,['中间码',file('保证.qm'),'--测试','--测试','--json'],'E001')
     for (const sample of ['docs/借书.qm','示例/小书房','示例/分支证明.qm']) {
         const report = inspect(tool, sample)
         assert.equal(report.总计, 1, sample)

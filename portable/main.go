@@ -403,7 +403,7 @@ func runModule(ctx context.Context, rt wazero.Runtime, compiled wazero.CompiledM
 func (frontEnd compiler) compile(cmd string, src []byte, extra []string) ([]byte, error) {
 	var out bytes.Buffer
 	if e := run(frontEnd.ctx, frontEnd.rt, frontEnd.mod, append([]string{cmd}, extra...), bytes.NewReader(src), &out, os.Stderr, 32<<20); e != nil {
-		if (cmd == "工程/直接依赖" || cmd == "工程/体检" || checkCommand(strings.TrimPrefix(cmd, "工程/")) || cmd == "说明") && json.Valid(out.Bytes()) {
+		if (cmd == "工程/直接依赖" || reportCommand(strings.TrimPrefix(cmd, "工程/")) || checkCommand(strings.TrimPrefix(cmd, "工程/")) || cmd == "说明") && json.Valid(out.Bytes()) {
 			if _, w := os.Stdout.Write(out.Bytes()); w != nil {
 				return nil, w
 			}
@@ -598,21 +598,28 @@ func checkCommand(cmd string) bool {
 	return cmd == "检查" || cmd == "权限" || cmd == "严查" || cmd == "资源检查"
 }
 
+func reportCommand(cmd string) bool {
+	return cmd == "体检" || cmd == "目标" || cmd == "中间码"
+}
+
 func (frontEnd compiler) check(cmd string, argv []string) error {
 	var project string
 	var flags []string
 	var en, machine, invalid bool
-	// 体检 has one positional project followed by an optional --json.
-	// Keep scanning invalid arguments so the requested error format still applies.
-	proof := cmd == "体检"
+	// Report commands require the project first. Scan all arguments even on
+	// failure so an invalid option cannot suppress a requested JSON diagnostic.
+	report := reportCommand(cmd)
+	test := false
 	for i, arg := range argv {
 		switch {
-		case arg == "--en" && !en && !proof:
+		case cmd == "中间码" && arg == "--测试" && !test && i > 0:
+			test = true
+		case arg == "--en" && !en && !report:
 			en = true
 			flags = append(flags, arg)
 		case arg == "--json" && !machine:
 			machine = true
-			if proof && i != 1 {
+			if report && i == 0 {
 				invalid = true
 			}
 			flags = append(flags, arg)
@@ -625,8 +632,10 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 	var input []byte
 	var err error
 	if project == "" || invalid {
-		if proof {
-			err = fmt.Errorf("用法 qimo 体检 项目 [--json] [E001]")
+		if cmd == "中间码" {
+			err = fmt.Errorf("用法 qimo 中间码 项目 [--测试] [--json] [E001]")
+		} else if report {
+			err = fmt.Errorf("用法 qimo %s 项目 [--json] [E001]", cmd)
 		} else {
 			err = fmt.Errorf("用法 qimo %s 项目 [--en] [--json] [E001]", cmd)
 		}
@@ -669,6 +678,10 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 			return fmt.Errorf("[%s] %s\n  %s", code, msg, original)
 		}
 		return fmt.Errorf("%s [%s]", original, code)
+	}
+	// --测试 selects the entry point and must not reach the dependency scanner.
+	if test {
+		flags = append(flags, "--测试")
 	}
 	data, err := frontEnd.compile("工程/"+cmd, input, flags)
 	if err != nil {
@@ -765,7 +778,7 @@ func command(argv []string) error {
 	if cmd == "锁定" || cmd == "核包" {
 		return frontEnd.locks(argv)
 	}
-	if checkCommand(cmd) || cmd == "体检" {
+	if checkCommand(cmd) || reportCommand(cmd) {
 		return frontEnd.check(cmd, argv[1:])
 	}
 	if cmd == "格式" || cmd == "助写" {
@@ -831,14 +844,6 @@ func command(argv []string) error {
 		case "测试", "判表", "契单", "布局":
 			if len(args) != 0 {
 				return fmt.Errorf("多余的参数 [E001]")
-			}
-		case "中间码":
-			if len(args) > 2 {
-				return fmt.Errorf("用法 qimo 中间码 项目 [--测试] [--json] [E001]")
-			}
-		case "目标":
-			if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
-				return fmt.Errorf("用法 qimo %s 项目 [--json] [E001]", cmd)
 			}
 		case "反推", "试判", "求变", "趋势", "生成测试":
 			if len(args) < 1 {
