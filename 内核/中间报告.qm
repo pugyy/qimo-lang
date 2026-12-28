@@ -6,7 +6,7 @@
 结构 中块报（id：整数，reachable：布尔，predecessors：列表[整数]，successors：列表[整数]，phi：中合流，instructions：列表[中记]，exit：整数）
 结构 中函数报（id：整数，name：文本，blocks：列表[中块报]）
 结构 中常报（bytes：整数，sha256：文本）
-结构 中间文档（schema：文本，test：布尔，entry：整数，constants：列表[中常报]，functions：列表[中函数报]）
+结构 中间文档（schema：文本，test：布尔，entry：整数，closureStart：整数，constants：列表[中常报]，functions：列表[中函数报]）
 函数 中型（号：整数） → 文本 {
     若 中变更（号） { 返回 “state” }
     若 号 == 10 或 号 == 11 { 返回 “function” }
@@ -92,5 +92,5 @@
         }
         i = i+1
     }
-    若 机读 { 输出（JSON（中间文档（“qimo/ir/2”，测，100，常，项集））） }
+    若 机读 { 输出（JSON（中间文档（“qimo/ir/2”，测，100，100+n，常，项集））） }
 }

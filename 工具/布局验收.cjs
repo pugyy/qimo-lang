@@ -119,11 +119,13 @@ function valid() {
     console.log('通过  数组、限定名、负数、容量和常量表达式代入后两套运行库逐字节一致')
 
     // 同时移动参数、源位置和 TLS 槽。运行纯任务才能覆盖 Win64 全局() 的线程索引寻址。
-    fs.writeFileSync(low('运行库.qm'),runtime)
-    fs.writeFileSync(low('网台.qm'),web)
+    // 两个负常量都要进入实际寻址指令，若误用 32 位零扩展，参数读取会失败。
+    const signed = '(机态.参数 + 调负 + 1 + 调极 + 9223372036854775807 + 1)'
+    fs.writeFileSync(low('运行库.qm'),runtime.replaceAll('机态.参数',signed))
+    fs.writeFileSync(low('网台.qm'),web.replaceAll('机态.参数',signed))
     const moved = defs.replace('参数, 源位置','源位置, 参数').replace('线程索引, 线程锁','迁移槽, 线程索引, 线程锁')
     assert.ok(moved.includes('源位置, 参数') && moved.includes('迁移槽, 线程索引'))
-    fs.writeFileSync(low('布局.qm'),moved)
+    fs.writeFileSync(low('布局.qm'),moved+'\n常量 调负 = -1\n常量 调极 = -9223372036854775808\n')
     const next = cast('迁移')
     for (const [i,f] of next.entries()) {
         assert.ok(!fs.readFileSync(f).equals(fs.readFileSync(first[i])),f+' 重排未生效')

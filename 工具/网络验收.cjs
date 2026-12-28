@@ -101,13 +101,16 @@ const program = `权限（终端，网络）
 // 解析结束即把结果放进回执，移除所有建立会话和连接的语句，拒绝依靠公网连通性决定成败。
 const answers = `
 函数 样本地址(a,b,c,d,next) {
-    令 p=数据(新文(0,64))
-    存低字(p+4,2); 存(p+16,16); 存(p+32,p+48); 存(p+40,next)
-    存十六(p+48,2)
-    存八(p+52,a); 存八(p+53,b); 存八(p+54,c); 存八(p+55,d)
+    令 p=数据(新文(0,88))
+    存低字(p+4,2); 存(p+16,16); 存(p+32,p+72); 存(p+64,next)
+    存十六(p+72,2)
+    存八(p+76,a); 存八(p+77,b); 存八(p+78,c); 存八(p+79,d)
     返回 p
 }
-函数 样本查址(host,ptr) {
+函数 样本查址(host,ptr,limit) {
+    若 低字(limit)>15 或 低字(limit+4)>=1000000 或 非 取(limit) { 返回 1 }
+    若 文串同(host,"timeout.invalid") { 返回 10060 }
+    若 文串同(host,"slow.invalid") { Sleep(70) }
     若 文串同(host,"empty.invalid") { 返回 1 }
     令 ip=样本地址(8,8,4,4,0)
     若 文串同(host,"mixed.invalid") { ip=样本地址(8,8,8,8,样本地址(127,0,0,1,0)) }
@@ -116,12 +119,12 @@ const answers = `
     若 文串同(host,"family.invalid") { 存低字(ip+4,23) }
     若 文串同(host,"short.invalid") { 存(ip+16,8) }
     若 文串同(host,"null.invalid") { 存(ip+32,0) }
-    若 文串同(host,"inner.invalid") { 存十六(ip+48,23) }
+    若 文串同(host,"inner.invalid") { 存十六(ip+72,23) }
     令 parts=分(host,文("."))
     若 长(parts)==6 且 文串同(项(parts,4),"ip") {
         令 i=0
         当 i<4 {
-            存八(ip+52+i,还数(解析(项(parts,i))))
+            存八(ip+76+i,还数(解析(项(parts,i))))
             i=i+1
         }
     }
@@ -140,16 +143,21 @@ function offlineClient() {
         }
     }
     const dns = src('本机/公网.qm'), web = src('本机/网页.qm')
+    // system.invalid 只向系统解析数字回环地址。核对真实的参数、重叠 I/O 和释放路径，无需外网。
+    const lookup = '派(系统(2,"GetAddrInfoExW"),name,0,12,0,hints,址(list),址(limit),ov,0,址(handle))'
+    const release = '派(系统(2,"FreeAddrInfoExW"),list)'
     const fixture = fs.readFileSync(dns,'utf8')
-        .replace('派(系统(2,"GetAddrInfoW"),宽(合(host,文("."))),0,hints,址(list))','样本查址(host,址(list))')
-        .replace('派(系统(2,"FreeAddrInfoW"),list)','list=0')
-    assert.ok(fixture.includes('样本查址(host,址(list))') && !/GetAddrInfoW|FreeAddrInfoW/.test(fixture))
+        .replace('令 name=宽(合(host,文(".")))','令 name=宽(文("127.0.0.1"))')
+        .replace('令 rc='+lookup, '令 rc=0\n    若 文串同(host,"system.invalid") { rc='+lookup+' } 否则 { rc=样本查址(host,址(list),址(limit)) }')
+        .replaceAll(release,'若 文串同(host,"system.invalid") { '+release+' }')
+    assert.ok(fixture.includes('样本查址(host,址(list),址(limit))') && fixture.includes('令 name=宽(文("127.0.0.1"))'))
+    assert.ok(fixture.split('若 文串同(host,"system.invalid")').length===4)
     fs.writeFileSync(dns,fixture+'\n'+answers)
     const code = fs.readFileSync(web,'utf8')
     const open = code.indexOf('函数 网开(')
     const cut = code.indexOf('令 path=',open)
     const end = code.indexOf('函数 网页(',cut)
-    assert.ok(open>=0 && cut>open && end>cut && code.slice(open,cut).includes('公网解析(checked,err)'))
+    assert.ok(open>=0 && cut>open && end>cut && code.slice(open,cut).includes('公网解析(checked,err,deadline)'))
     const offline = code.slice(0,cut)+'若 非 pin { 返回 形错(err,"缺少允许列表") }\n    存(err,合(文("样本 "),pin))\n    返回 0\n}\n'+code.slice(end)
     assert.doesNotMatch(offline,/WinHttpOpen|WinHttpConnect/)
     fs.writeFileSync(web,offline)
@@ -231,6 +239,9 @@ async function publicCases() {
     const longest = ('a'.repeat(63)+'.').repeat(3)+'b'.repeat(61)
     add('https://'+longest+'/',[longest],ok)
     add('https://pair.invalid',['pair.invalid'],/^样本 1\.1\.1\.1(?: |$)/)
+    add('https://system.invalid',['system.invalid'],blocked)
+    add('https://timeout.invalid',['timeout.invalid'],/公网解析超时/)
+    batch.push([{接口:'限定',地址:'https://slow.invalid/',域名:['slow.invalid'],超时:25},denied(/公网解析超时.*E113/)])
     add('https://empty.invalid',['empty.invalid'],/无法解析公网/)
     for (const name of ['mixed','private','family','short','null','inner']) {
         const h = name+'.invalid'

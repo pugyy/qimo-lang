@@ -18,7 +18,7 @@
 
 ## 随行终端宿主
 
-Windows、Linux 和 macOS 随行版使用 Go、wazero 和 golang.org/x/sys 承载与研习台相同的契墨编译器，见[许可与声明](portable/THIRD_PARTY.md)。Windows 自举工具、工作台和独立 WASI 产物无需安装该宿主。
+Windows、Linux 和 macOS 随行版使用 Go、wazero、golang.org/x/sys 和 golang.org/x/crypto。构建时直接从契墨源码生成前端，随行仓库使用 Argon2id 派生私钥加密所需的密钥，见[许可与声明](portable/THIRD_PARTY.md)。Windows 自举工具、工作台和独立 WASI 产物无需安装该宿主。
 
 ## VS Code 可选扩展
 

@@ -104,7 +104,7 @@ function generate(seed){
 module.exports=function({file,material,run,portable},seed=20261227){
     const {program,expected,axes,tables}=generate(seed)
     const source=material('交叉规则.qm',program)
-    const target=process.platform==='darwin'?'macos-arm64':process.platform==='linux'?'linux-x64':'windows-x64'
+    const target=({'darwin-arm64':'macos-arm64','linux-x64':'linux-x64','win32-x64':'windows-x64'})[process.platform+'-'+process.arch]
     const compare=(name,text)=>{
         const actual=text.trim().split(/，|\r?\n/u)
         assert.equal(actual.length,expected.length,name+' 规则返回值数量')
@@ -116,7 +116,7 @@ module.exports=function({file,material,run,portable},seed=20261227){
         }
     }
     compare(process.platform==='win32'&&!portable?target:'WASI',run(['运行',source]))
-    if(portable&&process.platform!=='win32'){
+    if(portable&&target&&process.platform!=='win32'){
         const exe=file('cross-rules')
         run(['原编',source,exe,'--目标',target])
         const r=spawnSync(exe,[],{timeout:90000,maxBuffer:16<<20,encoding:'utf8'})

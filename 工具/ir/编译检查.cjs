@@ -1,4 +1,5 @@
 'use strict'
+const {signature, verifyCalls} = require('./调用检查.cjs')
 // qimo/ir/2 is the compiler's block IR. All values are local to a block,
 // except the state transferred through an explicitly labelled phi edge.
 // Reconstructing the producer's operand slots and every incoming edge avoids
@@ -11,19 +12,6 @@ for (const [type, names] of [
     ['function', 'closure symbol'],
     ['constant', 'const0 const1 const2']
 ]) for (const op of names.split(' ')) ops.set(op, type)
-const arity = [
-    0,3,0,1,1,0,1,1,1,1, 0,1,1,1,1,0,1,0,1,1,
-    0,1,1,2,0,0,1,0,0,1, 1,1,1,1,1,0,2,0,1,2,
-    1,1,1,1,1,2,0,1,1,1, 1,1,1,1,2,1,2,1,3,1,
-    2,1,1,0,1,3,1,1,0,1, 2,2,1,1,2,0,1,0,1,2
-]
-function signature(label) {
-    if (label >= 9000000) return 23
-    if (label === 8000021) return 21
-    if (label >= 5000000) return label - 5000000
-    if (label >= 4000000) return label - 4000000
-    return label
-}
 function need(value, where, msg) {
     if (!value) throw Error(where + ' ' + msg)
 }
@@ -35,11 +23,11 @@ function verify(ir) {
     need(Array.isArray(ir.constants) && Array.isArray(ir.functions) && ir.functions.length > 0, '文档', '缺少常量池或函数表')
     const hashes = new Set()
     for (const c of ir.constants) {
-        need(c && uint(c.bytes) && typeof c.sha256 === 'string' && /^[0-9a-f]{64}$/.test(c.sha256) &&
+        need(c && uint(c.bytes) && c.bytes > 0 && typeof c.sha256 === 'string' && /^[0-9a-f]{64}$/.test(c.sha256) &&
             !hashes.has(c.sha256), '常量池', '条目无效或重复')
         hashes.add(c.sha256)
     }
-    const ids = new Set(), closures = new Set(), refs = new Set([ir.entry])
+    const ids = new Set()
     let last = 99
     for (const f of ir.functions) {
         need(f && uint(f.id) && f.id > last && typeof f.name === 'string' &&
@@ -99,11 +87,9 @@ function verify(ir) {
                     if (op === 'call') {
                         need(number(value, 9999999), where, '调用标号无效')
                         const target = signature(Number(value))
-                        const count = target >= 100 || target === 98 ? 0 : arity[target]
-                        need(count !== undefined && slots.every((v,i) => (v !== 0) === (i < count)),
-                            where, '实参不符合运行库或函数的调用约定')
-                        args.push(...slots.slice(0,count))
-                        if (target >= 100) refs.add(target)
+                        // The second pass checks the exact producer of each argument,
+                        // including its slot, kind, frame and cross-function signature.
+                        args.push(...slots.filter(Boolean))
                         if (target === 24) end = 'exit'
                     } else need(!value && !slots.some(Boolean), where, '算术指令附带额外数据')
                     slots.fill(0)
@@ -121,9 +107,7 @@ function verify(ir) {
                     if (type === 'function') {
                         need(number(value, 9999999), where, '符号无效')
                         const dest = op === 'closure' ? Number(value) : signature(Number(value))
-                        need(dest > 100 && !closures.has(dest), where, '函数引用或闭包编号无效')
-                        if (op === 'closure') {need(dest > fn.id, where, '闭包不能指向外层'); closures.add(dest)}
-                        refs.add(dest)
+                        need(dest > 100, where, '函数引用或闭包编号无效')
                     } else if (type === 'constant') need(number(value, hashes.size-1), where, '常量编号无效')
                     else if (op.endsWith('.zero')) need(value === '0', where, '零值无效')
                     else if (op.endsWith('.i64')) need(/^(0|-?[1-9][0-9]{0,18})$/.test(value) &&
@@ -143,8 +127,7 @@ function verify(ir) {
             else need(!succ.length, here, '返回或退出不能带后继')
         }
     }
-    for (const id of refs) need(ids.has(id), '函数表', '引用了不存在的函数 ' + id)
-    for (const id of ids) need(refs.has(id), '函数表', '无任何引用的函数 ' + id)
+    verifyCalls(ir)
     return out
 }
 module.exports = {verify}

@@ -128,6 +128,7 @@
     令 p=0; 令 n=0
     若 body 且 长(body) { p=数据(body); n=长(body) }
     令 eno=系统(0,"GetLastError")
+    若 GetTickCount64()>=deadline { 返回 败("HTTP 发送超时 [E113]") }
     令 ctx=网启通知(h)
     若 非 ctx { 返回 败("HTTP 异步通知初始化失败 [E113]") }
     若 非 派(系统(7,"WinHttpSendRequest"),h,ptr,hc,p,n,n,ctx) {
@@ -174,7 +175,7 @@
     令 end=GetTickCount64()+timeout
     令 allowed=0
     若 count>6 { allowed=项(args,6) }
-    令 h=网开(url,kind,timeout,268435456,址(err),0,allowed)
+    令 h=网开(url,kind,end,268435456,址(err),0,allowed)
     令 result=0
     若 h { result=网执行(h,head,body,end,max,empty) }
     否则 { result=二联(0,合(err,文(" [E113]"))) }

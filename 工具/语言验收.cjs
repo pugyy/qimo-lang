@@ -73,7 +73,7 @@ function recursion(){
     invoke(cc,['基线',program,base])
     const review=JSON.parse(run('审阅',opt,'--json','--源码',program))
     assert.equal(review.rebuilt,true)
-    const verify=invoke('python',[path.join(__dirname,'展开验收.py'),opt,'只读验收甲乙'])
+    const verify=invoke('python',['-X','utf8',path.join(__dirname,'展开验收.py'),opt,'只读验收甲乙'])
     console.log(verify)
     for(const [kind,n,check,error] of [
         ['sum',998,'498501'],['sum',999,'','调用过深'],['sum',-27,'0'],

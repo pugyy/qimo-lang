@@ -19,6 +19,15 @@
         令 n=0
         派(系统(7,"WinHttpQueryHeaders"),h,36,0,0,址(n),0)
         若 非 n { 存(again,1) }
+        否则 {
+            # 命令行立即返回。只传递有效的秒数供 CI 决定何时再尝试，不输出任意响应头。
+            令 seconds=0; 令 size2=4
+            令 why=合(文("HTTP "),数文(status))
+            若 派(系统(7,"WinHttpQueryHeaders"),h,536870948,0,址(seconds),址(size2),0) {
+                返回 二联(0,合(合(why,文(" Retry-After ")),数文(seconds)))
+            }
+            返回 二联(0,合(why,文(" Retry-After 未指定秒数")))
+        }
     }
     若 status<200 或 status>=300 或 strict 且 status!=200 { 返回 二联(0,合(文("HTTP "),数文(status))) }
     令 get=系统(7,"WinHttpReadData"); 令 eno=系统(0,"GetLastError")
@@ -41,11 +50,11 @@
         加(parts,新文(buf,got))
     }
 }
-函数 网页发送(h,body,mime,strict,again) {
+函数 网页发送(h,body,mime,strict,allowed,again) {
     令 eno=系统(0,"GetLastError")
     # 包和公网入口还禁用 Cookie 与自动认证，普通请求同样禁止自动跳转。
     令 disable=2; 令 policy=0
-    若 strict { disable=7 }
+    若 strict 或 allowed { disable=7 }
     若 非 派(系统(7,"WinHttpSetOption"),h,63,址(disable),4) { 返回 败("无法限制 HTTP 请求") }
     若 非 派(系统(7,"WinHttpSetOption"),h,88,址(policy),4) { 返回 败("无法禁止重定向") }
     令 headers=0; 令 hlen=0; 令 buf=0; 令 n=0
@@ -81,7 +90,7 @@
         p=p-8
     }
 }
-函数 网开(url,method,timeout,flagsOpen,err,strict,allowed) {
+函数 网开(url,method,deadline,flagsOpen,err,strict,allowed) {
     令 checked=0; 令 pin=0
     若 allowed {
         checked=公网主机(url,allowed,err)
@@ -106,7 +115,7 @@
     令 host=宽段(取(uc+24),低字(uc+32))
     若 allowed {
         若 scheme!=2 或 半字(uc+36)!=443 或 非 域名等(checked,窄(host)) { 返回 形错(err,"公网主机解析不一致") }
-        pin=公网解析(checked,err)
+        pin=公网解析(checked,err,deadline)
         若 非 pin { 返回 0 }
     }
     令 path=窄(宽段(取(uc+72),低字(uc+80)))
@@ -124,6 +133,8 @@
     令 session=派(系统(7,"WinHttpOpen"),宽(文("Qimo/1.0")),access,0,0,flagsOpen)
     若 非 session { 返回 形错(err,"启动 HTTP 客户端失败") }
     存(g+机态.网页会话,session)
+    令 timeout=deadline-GetTickCount64()
+    若 timeout<=0 { 返回 形错(err,"HTTP 请求超时") }
     若 非 派(系统(7,"WinHttpSetTimeouts"),session,timeout,timeout,timeout,timeout) { 返回 形错(err,"HTTP 超时设置失败") }
     令 conn=派(系统(7,"WinHttpConnect"),session,host,半字(uc+36),0)
     若 非 conn { 返回 形错(err,"无法连接 HTTP 主机") }
@@ -135,6 +146,7 @@
         # 保留 WinHTTP 原主机用于 Host、SNI 和系统证书校验。禁止重查域名或经由代理。
         若 非 派(系统(7,"WinHttpSetOption"),req,限定解析主机,宽(pin),长(pin)*2) { 返回 形错(err,"当前系统不支持绑定已校验的公网地址") }
     }
+    若 GetTickCount64()>=deadline { 返回 形错(err,"HTTP 请求超时") }
     返回 req
 }
 函数 网页(url,body,mime,strict,allowed) {
@@ -142,9 +154,9 @@
     若 body { method=文("POST") }
     令 delay=250
     当 1 {
-        令 err=0; 令 req=网开(url,method,15000,0,址(err),strict,allowed)
+        令 err=0; 令 req=网开(url,method,GetTickCount64()+15000,0,址(err),strict,allowed)
         令 result=0; 令 again=0
-        若 req { result=网页发送(req,body,mime,strict 或 allowed,址(again)) }
+        若 req { result=网页发送(req,body,mime,strict,allowed,址(again)) }
         否则 { result=二联(0,err) }
         网关句()
         若 非 strict 或 body 或 非 again { 返回 result }

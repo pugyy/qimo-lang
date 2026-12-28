@@ -2,6 +2,13 @@
 # 在创建请求之前检查全部 IPv4 答案，随后绑定其中一个已经检查的地址。
 # https://learn.microsoft.com/windows/win32/winhttp/option-flags
 常量 限定解析主机 = 165
+# Windows x64 OVERLAPPED 和 ADDRINFOEXW。后者的前四个字段均为 32 位，对齐合并成两槽。
+布局 地址事件(32) {
+    状态, 传送, 指针, 事件
+}
+布局 地址结果(72) {
+    标志与族, 类型与协议, 长度, 名称, 地址, 扩展, 扩展长度, 提供者, 下条
+}
 函数 域名等(a,b) {
     若 长(a)!=长(b) { 返回 0 }
     令 i=0
@@ -69,23 +76,51 @@
     若 a==203 且 b==0 且 c==113 { 返回 0 }
     返回 1
 }
-函数 公网解析(host,err) {
+# GetAddrInfoExW 受同一截止时间约束。ADDRINFOEXW 的地址、后继偏移分别是 32、64。
+# https://learn.microsoft.com/windows/win32/api/ws2tcpip/nf-ws2tcpip-getaddrinfoexw
+函数 公网解析(host,err,deadline) {
     网初()
-    令 hints=数据(新文(0,48))
+    令 hints=数据(新文(0,地址结果.大小))
     存低字(hints+4,2); 存低字(hints+8,1); 存低字(hints+12,6)
     令 list=0
-    若 派(系统(2,"GetAddrInfoW"),宽(合(host,文("."))),0,hints,址(list)) 或 非 list { 返回 形错(err,"无法解析公网 IPv4 地址") }
+    令 remaining=deadline-GetTickCount64()
+    若 remaining<=0 { 返回 形错(err,"公网解析超时") }
+    令 limit=(remaining/1000) | (((remaining%1000)*1000)<<32)
+    # 系统同步接口传非空 timeout 会返回 WSAEINVAL。保持输入、结果和事件存活至完成通知。
+    令 ov=数据(新文(0,地址事件.大小))
+    令 name=宽(合(host,文(".")))
+    令 handle=0
+    令 done=CreateEventW(0,1,0,0)
+    若 非 done { 返回 形错(err,"创建公网解析事件失败") }
+    存(ov+地址事件.事件,done)
+    令 rc=派(系统(2,"GetAddrInfoExW"),name,0,12,0,hints,址(list),址(limit),ov,0,址(handle))
+    若 rc==997 {
+        令 left=deadline-GetTickCount64()
+        若 left<=0 或 WaitForSingleObject(done,left)!=0 {
+            # 取消与正常完成可以同时到达，等系统停止写入后再归还栈上指针。
+            若 handle { 派(系统(2,"GetAddrInfoExCancel"),址(handle)) }
+            需(WaitForSingleObject(done,4294967295)==0,"等待公网解析完成失败 [E302]")
+            rc=10060
+        } 否则 { rc=派(系统(2,"GetAddrInfoExOverlappedResult"),ov) }
+    }
+    CloseHandle(done)
+    若 rc 或 非 list {
+        若 list { 派(系统(2,"FreeAddrInfoExW"),list) }
+        若 rc==10060 或 GetTickCount64()>=deadline { 返回 形错(err,"公网解析超时") }
+        返回 形错(err,"无法解析公网 IPv4 地址")
+    }
     令 p=list; 令 pick=0; 令 ok=1
     当 p 且 ok {
-        令 addr=取(p+32)
-        若 低字(p+4)!=2 或 取(p+16)!=16 或 非 addr 或 半字(addr)!=2 { ok=0 }
+        令 addr=取(p+地址结果.地址)
+        若 低字(p+4)!=2 或 取(p+地址结果.长度)!=16 或 非 addr 或 半字(addr)!=2 { ok=0 }
         否则 {
             若 非 公网地址(字节(addr+4),字节(addr+5),字节(addr+6)) { ok=0 }
             若 非 pick { pick=低字(addr+4) }
         }
-        p=取(p+40)
+        p=取(p+地址结果.下条)
     }
-    派(系统(2,"FreeAddrInfoW"),list)
+    派(系统(2,"FreeAddrInfoExW"),list)
+    若 GetTickCount64()>=deadline { 返回 形错(err,"公网解析超时") }
     若 非 ok 或 非 pick { 返回 形错(err,"公网请求拒绝非公网或保留地址") }
     令 ip=数文(pick & 255); 令 i=8
     当 i<32 {

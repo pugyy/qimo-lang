@@ -34,7 +34,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~
 
-## golang.org/x/sys v0.51.0
+## golang.org/x/sys v0.51.0 与 golang.org/x/crypto v0.62.0
+
+两份依赖的 LICENSE 文件逐字节相同，SHA-256 为 `911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad`。
 
 ~~~text
 Copyright 2009 The Go Authors.
