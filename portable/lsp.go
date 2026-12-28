@@ -645,6 +645,13 @@ func (s *editorSession) analyzeObserved(path string, overlay map[string]string, 
 	if e = json.Unmarshal(input, &a.src); e != nil {
 		return a, e
 	}
+	// Validate the full project snapshot and hash it below, including the
+	// icon. Only source files belong in query payloads, links and references.
+	for name := range a.src.Files {
+		if !strings.HasSuffix(name, ".qm") {
+			delete(a.src.Files, name)
+		}
+	}
 	if e = s.c.ctx.Err(); e != nil {
 		return a, e
 	}

@@ -61,8 +61,9 @@
 
 运行 `qimo 体检 docs/借书.qm`，还可以看到第 5 行的保证已经静态证明。只要满足第 4 行要求，剩余册数就不会为负，加回借阅数也恰好等于库存。默认构建仍会执行契约检查。
 
-[打开这段程序](https://pugyy.github.io/qimo-lang/#borrow)，试试两个按钮。
+[打开这段程序](https://pugyy.github.io/qimo-lang/#borrow)，试试这三个按钮。
 
+- **查看证明**　查看编译器对第 5 行的判断，点行号回到源码。换成加号再试一次，就能看到它保留了哪条检查。
 - **借 11 册**　库存不够，第 4 行的 `要求` 会在做减法之前拦住这次调用。
 - **把减号改成加号**　借 3 册，程序算出了 13 册。第 5 行的 `保证` 会指出借出前后总数对不上。
 
@@ -100,7 +101,7 @@
 
 | 入口 | 适合做什么 |
 |---|---|
-| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) | 14 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
+| [浏览器研习台](https://pugyy.github.io/qimo-lang/#borrow) · [单文件离线版](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) | 16 个练习、自由试写、生成变更单。代码在浏览器本地编译和运行，支持单文件终端程序。 |
 | [Windows x64 完整开发包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Windows-x64.zip) | 推荐首次使用。含工作台、编译器、示例、手册、内核源码和离线研习台，可重建整套工具。 |
 | [Windows x64 精简包](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Standalone-Windows-x64.zip) | 同一套编译器、开发命令和工作台，附示例与手册。 |
 
@@ -151,6 +152,8 @@ node 示例/跨语言嵌入/match.cjs 借期.wasm 1 0
 ~~~
 
 第一条输出 `3`。试着把输入从 `dvdf` 换成 `山水山墨`，最长的无重复子串是 `水山墨`，长度为 `3`。这些例子支持在本地练习，在线提交需按判题平台提供的语言环境处理。
+
+想把算法用到订单上，可以试试[配送选路](示例/配送选路)。直送甲店要 980 分，经南站只要 300 分。这个项目用三个锁定的扩展包计算最低运费、核对路径，并让同价的订单按接单先后排队。解压后即可离线运行。
 
 ## 从一份代码到整个项目
 

@@ -210,10 +210,11 @@ func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine boo
 		return nil, e
 	}
 	src := sources{main, map[string]string{main: string(code)}, map[string]string{}}
-	// Ask the Qimo lexer for one level of imports at a time. Never scan the
-	// working directory or guess filenames by matching strings in comments.
+	// The Qimo lexer discovers imports and the entry's optional icon. Never
+	// enumerate the directory or follow a path found in a comment or string.
 	level := map[string]string{}
-	if bytes.Contains(code, []byte("引入")) {
+	iconRead := false
+	if bytes.Contains(code, []byte("引入")) || bytes.Contains(code, []byte("铭牌")) {
 		level[main] = string(code)
 	}
 	total := len(code)
@@ -237,6 +238,21 @@ func (frontEnd compiler) readSources(entry sourceEntry, mode string, machine boo
 		level = map[string]string{}
 		for _, name := range requested {
 			if _, ok := src.Files[name]; ok {
+				continue
+			}
+			if strings.HasSuffix(strings.ToLower(name), ".ico") {
+				if depth != 0 || iconRead || len(src.Files) >= 1024 {
+					return nil, fmt.Errorf("只允许入口声明一份图标 [E402]")
+				}
+				raw, err := readRegular(root, name, 2<<20, false)
+				if observe != nil && fs.ValidPath(name) && !strings.ContainsAny(name, "\\:\x00") {
+					observe(filepath.Join(folder, filepath.FromSlash(name)), raw, err)
+				}
+				if err != nil {
+					return nil, fmt.Errorf("读取入口图标 %s %w [E402]", name, err)
+				}
+				src.Files[name] = base64.StdEncoding.EncodeToString(raw)
+				iconRead = true
 				continue
 			}
 			if !strings.HasSuffix(name, ".qm") || len(src.Files) >= 1024 {
@@ -586,13 +602,19 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 	var project string
 	var flags []string
 	var en, machine, invalid bool
-	for _, arg := range argv {
+	// 体检 has one positional project followed by an optional --json.
+	// Keep scanning invalid arguments so the requested error format still applies.
+	proof := cmd == "体检"
+	for i, arg := range argv {
 		switch {
-		case arg == "--en" && !en:
+		case arg == "--en" && !en && !proof:
 			en = true
 			flags = append(flags, arg)
 		case arg == "--json" && !machine:
 			machine = true
+			if proof && i != 1 {
+				invalid = true
+			}
 			flags = append(flags, arg)
 		case project == "" && arg != "" && !strings.HasPrefix(arg, "--"):
 			project = arg
@@ -603,7 +625,11 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 	var input []byte
 	var err error
 	if project == "" || invalid {
-		err = fmt.Errorf("用法 qimo %s 项目 [--en] [--json] [E001]", cmd)
+		if proof {
+			err = fmt.Errorf("用法 qimo 体检 项目 [--json] [E001]")
+		} else {
+			err = fmt.Errorf("用法 qimo %s 项目 [--en] [--json] [E001]", cmd)
+		}
 	} else {
 		input, err = frontEnd.project(project, flags...)
 	}
@@ -739,7 +765,7 @@ func command(argv []string) error {
 	if cmd == "锁定" || cmd == "核包" {
 		return frontEnd.locks(argv)
 	}
-	if checkCommand(cmd) {
+	if checkCommand(cmd) || cmd == "体检" {
 		return frontEnd.check(cmd, argv[1:])
 	}
 	if cmd == "格式" || cmd == "助写" {
@@ -810,12 +836,9 @@ func command(argv []string) error {
 			if len(args) > 2 {
 				return fmt.Errorf("用法 qimo 中间码 项目 [--测试] [--json] [E001]")
 			}
-		case "目标", "体检":
+		case "目标":
 			if len(args) > 1 || len(args) == 1 && args[0] != "--json" {
 				return fmt.Errorf("用法 qimo %s 项目 [--json] [E001]", cmd)
-			}
-			if cmd == "体检" && len(args) == 1 {
-				return frontEnd.check(cmd, argv[1:])
 			}
 		case "反推", "试判", "求变", "趋势", "生成测试":
 			if len(args) < 1 {

@@ -210,6 +210,17 @@ def validate_reports(src, records, proof, reports, catalog, assets):
         reports[name] = json.loads(read(native / (name + ".json")))
     reports["bootstrap"] = proof
     reports["terminal"] = json.loads(read(native / "terminal.json"))
+    flow = json.loads(read(native / "value-flow.json"))
+    require(flow["schema"] == "qimo/value-check/1" and flow["entries"] == len(catalog["rows"]) and
+            flow["negative"] >= 13 and flow["samples"] >= 5 and
+            re.fullmatch(r"[0-9a-f]{64}", flow["compiler"]["irSHA256"]) and
+            flow["compiler"]["stats"]["functions"] >= 400 and flow["compiler"]["stats"]["instructions"] >= 100000,
+            "缺少入口及编译器自身的值流验收")
+    for check in (flow, flow["compiler"]):
+        require(re.fullmatch(r"[0-9a-f]{64}", check["sha256"]) and
+                all(check["stats"][key] > 0 for key in ("stackPhis", "slotPhis", "integerOps", "directCalls")),
+                "值流报告没有覆盖关键分支")
+    reports["valueFlow"] = flow
     require(reports["registry"]["indexSHA256"] == sha(src["packages/index.json"]) and
             reports["registry"]["publicSHA256"] == sha(src["packages/qimo.qpub"]),
             "官方仓库与本次互验的内容不符")
@@ -235,6 +246,7 @@ def validate_reports(src, records, proof, reports, catalog, assets):
                 and terminal["targets"] == reference["targets"] and terminal_samples(terminal, ran) == common_sample
                 and terminal["rows"] == reference["rows"], "原生映像或实机执行数量不一致 " + target)
         host = {"bootstrap": boot, "ranNative": terminal["ran"], "controlFlow": ran, "sha256": sha(assets[asset])}
+        require(json.loads(read(d / "value-flow.json")) == flow, "值流图或编译器全量验收不一致 " + target)
         for key in ("ir", "catalog", "registry", "box", "review"):
             value = json.loads(read(d / (key + ".json")))
             expected = reports[key]

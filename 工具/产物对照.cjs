@@ -59,6 +59,20 @@ for(const g of graphs){
   assert.deepEqual(g,graphs[0])
 }
 console.log('五路生产控制流和 SSA 一致',graphs[0])
+const values=readReports('value-flow')
+for(const v of values){
+  assert.equal(v.schema,'qimo/value-check/1')
+  assert.equal(v.entries,all[0].rows.length)
+  assert.ok(v.negative>=13 && v.samples>=5)
+  for(const x of [v,v.compiler]){
+    assert.match(x.sha256,/^[0-9a-f]{64}$/)
+    assert.ok(x.stats.stackPhis>0 && x.stats.slotPhis>0 && x.stats.integerOps>0 && x.stats.directCalls>0)
+  }
+  assert.match(v.compiler.irSHA256,/^[0-9a-f]{64}$/)
+  assert.ok(v.compiler.stats.functions>=400 && v.compiler.stats.instructions>=100000)
+  assert.deepEqual(v,values[0])
+}
+console.log('五路目录及编译器工程的值流图一致',values[0].sha256,values[0].compiler.sha256)
 const mixed=readReports('composition')
 for(const [i,x] of mixed.entries()){
   assert.equal(x.schema,'qimo/composition/1')

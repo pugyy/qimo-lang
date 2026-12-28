@@ -151,6 +151,16 @@ for(const [label,name] of [['本机运行库','基座.qm'],['网页运行库','�
 }
 if(mode==='--write')fs.writeFileSync(resolve('docs/自铸.md'),selfCast)
 const labTemplate=read('研习台/界面.html')
+const lessons=JSON.parse(read('研习台/练习.json'))
+assert.equal(new Set(lessons.map(x=>x.id)).size,lessons.length,'研习台练习标识重复')
+for(const [name,label] of [['README.md','个练习'],['README.en.md','exercises'],['docs/独立编译.md','个练习']]){
+    const text=read(name)
+    const pattern=new RegExp('\\b(\\d+) '+label,'g')
+    const next=text.replace(pattern,lessons.length+' '+label)
+    assert.match(next,pattern,name+' 缺少练习数')
+    if(mode==='--write' && text!==next)fs.writeFileSync(resolve(name),next)
+    else assert.equal(next===text,true,name+' 练习数与研习台不符')
+}
 assert.match(labTemplate,/releases\/tag\/v1\.0\.0%2Bbuild\.20261228/,'研习台桌面版链接仍指向旧发布')
 assert.doesNotMatch(labTemplate,/releases\/tag\/v1\.0\.0"/,'研习台桌面版链接仍指向可复用旧标签')
 const sources=fs.readdirSync(resolve('扩展')).filter(f=>f.endsWith('.qm')).sort()

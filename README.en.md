@@ -47,7 +47,7 @@ The shelf starts with ten books. Borrow three. The implementation subtracts. The
 输出（借出（10册，3册））
 ~~~
 
-This prints `7册`. Run `qimo 体检 docs/借书.qm` to see a static proof of the guarantee under its precondition. Runtime checks remain enabled by default. Try borrowing eleven. Then change the minus sign to a plus and borrow three again. The two mistakes fail on different lines.
+This prints `7册`. Run `qimo 体检 docs/借书.qm` to see a static proof of the guarantee under its precondition. Runtime checks remain enabled by default. Select `查看证明` in the lab to inspect the proof, jump to the clause or download its JSON report. Try borrowing eleven. Then change the minus sign to a plus and borrow three again. The two mistakes fail on different lines.
 
 [![Qimo's interactive editor showing seven books left on a shelf.](docs/借书研习台.png)](https://pugyy.github.io/qimo-lang/#borrow)
 
@@ -79,7 +79,7 @@ Download the [full Windows x64 kit](https://github.com/pugyy/qimo-lang/releases/
 
 Open `changes.html` locally. The report compares the two rule definitions without running the application. Only execute trusted programs and tests.
 
-The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) includes 14 exercises and a scratch editor. It compiles single-file programs locally to WebAssembly. Native windows, SQLite, host files and networking require the desktop target.
+The [offline lab](https://github.com/pugyy/qimo-lang/releases/download/v1.0.0%2Bbuild.20261228/Qimo-Lab-Offline.html) includes 16 exercises and a scratch editor. It compiles single-file programs locally to WebAssembly. Native windows, SQLite, host files and networking require the desktop target.
 
 ## How the tools are built
 
@@ -91,7 +91,7 @@ From a full kit, run `.\qimo.exe 自举 rebuild` to regenerate both runtimes and
 
 ## Working on a project
 
-Try the [algorithm examples](示例/算法) or the [binary search library](扩展/有序查找.qm). The language server supports incremental updates, workspace symbols, references and rename. The Windows debug adapter supports conditional breakpoints, expandable values and read-only expressions. For a reproducible build, run `qimo 核包 project --json` to compare imported packages with the project lock. Missing or obsolete entries fail verification.
+Try the [algorithm examples](示例/算法), the [binary search library](扩展/有序查找.qm) or the [delivery planner](示例/配送选路). The planner uses a priority queue to find the cheapest routes and preserves order for deliveries with equal costs. The language server supports incremental updates, workspace symbols, references and rename. The Windows debug adapter supports conditional breakpoints, expandable values and read-only expressions. For a reproducible build, run `qimo 核包 project --json` to compare imported packages with the project lock. Missing or obsolete entries fail verification.
 
 The [validation record](docs/验证.md) separates this build from earlier releases using the same version number. The [audit review](docs/审计复核.md) records fixed findings and remaining boundaries. Security reports belong in [SECURITY.md](SECURITY.md), and the release gates are documented in [docs/发布.md](docs/发布.md). The [build guide](BUILDING.md) covers native bootstrap, Windows and WASI output comparisons, and the 1,000-module incremental build check.
 

@@ -79,6 +79,23 @@ async function run(){
         await until(()=>vscode.languages.getDiagnostics(importer).length===0,'外部恢复依赖')
         assert.equal(consumer.version,version)
         record('dependency watcher E501 repaired')
+        // Only the binary asset changes. Leave the entry open and never open the icon as text.
+        const plate=file('铭牌 𠮷/入口.qm'), icon=file('铭牌 𠮷/图片/印章.ICO')
+        const bytes=fs.readFileSync(path.resolve(__dirname,'../../内核/契墨印.ico'))
+        fs.mkdirSync(path.dirname(icon.fsPath),{recursive:true})
+        fs.writeFileSync(icon.fsPath,bytes,{flag:'wx'})
+        fs.writeFileSync(plate.fsPath,'铭牌 “书房” 版本 “1.0.0” 图标 “图片/印章.ICO”\n函数 余量（） → 整数 { 返回 7 }\n',{flag:'wx'})
+        const entry=await vscode.workspace.openTextDocument(plate)
+        await vscode.window.showTextDocument(entry)
+        await until(async()=> (await cmd('vscode.executeDocumentSymbolProvider',plate))?.some(x=>x.name==='余量'),'铭牌初始解析')
+        const originalVersion=entry.version
+        assert.equal(vscode.languages.getDiagnostics(plate).length,0)
+        fs.writeFileSync(icon.fsPath,Buffer.alloc(40))
+        await until(()=>vscode.languages.getDiagnostics(plate).some(d=>d.code==='E402'),'外部损坏图标')
+        fs.writeFileSync(icon.fsPath,bytes)
+        await until(()=>vscode.languages.getDiagnostics(plate).length===0,'外部恢复图标')
+        assert.equal(entry.version,originalVersion)
+        record('icon watcher E402 repaired')
         if (process.env.QIMO_VSCODE_DEBUG==='1') {
             if (doc.isDirty) assert.ok(await doc.save())
             const schema=extension.packageJSON.contributes.debuggers.find(d=>d.type==='qimo').configurationAttributes.launch.properties

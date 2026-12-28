@@ -24,6 +24,99 @@ function material(name,text) {
     fs.writeFileSync(p,text,{flag:'wx'})
     return p
 }
+function projectIcon(){
+    const dir='图标 工程𠮷'
+    const icon=fs.readFileSync('内核/契墨印.ico')
+    const main=material(dir+'/代码/账单.qm','')
+    material(dir+'/契墨.json','{"名称":"账单","入口":"代码/账单.qm","附带":[]}\n')
+    const name='图/书架 𠮷.ICO'
+    const target=material(dir+'/'+name,icon)
+    const project=file(dir)
+    const setIcon=n=>fs.writeFileSync(main,'# 只有铭牌里的图标是依赖\n铭牌 “书架” 版本 “1.0.0” 图标 “'+n+'”\n权限（终端）\n输出（“已读”）\n')
+    setIcon(name)
+    const valid=()=>assert.equal(JSON.parse(run(['检查',project,'--json'])).ok,true)
+    const reject=()=>{
+        const error=JSON.parse(run(['检查',project,'--json'],'E402'))
+        assert.equal(error.ok,false)
+        assert.equal(error.diagnostics[0].code,'E402')
+    }
+    valid()
+    assert.equal(run(['运行',project]),'已读')
+    assert.equal(JSON.parse(run(['中间码',project,'--json'])).schema,'qimo/ir/2')
+    for(const data of [Buffer.alloc(0),icon.subarray(0,21),Buffer.alloc(122),Buffer.alloc((2<<20)+1)]){
+        fs.writeFileSync(target,data)
+        reject()
+    }
+    fs.writeFileSync(target,icon)
+    valid()
+    for(const n of ['图/缺失.ico','../不可用.ico','图/书架.png','图/CON.ico']){setIcon(n);reject()}
+    fs.writeFileSync(main,'# 铭牌 “书架” 版本 “1.0.0” 图标 “不存在.ico”\n输出（“铭牌 图标 不存在.ico”）\n')
+    valid()
+    console.log('通过  入口铭牌、嵌套路径、图标快照、损坏及缺失诊断，忽略注释与字面量')
+}
+// 独立按路费和跳数各做一次 Floyd–Warshall，不复用示例的堆或路径选择逻辑。
+function routeProof(){
+    const root='示例/配送选路/'
+    for(const name of ['契墨.json','契墨.lock','选路.qm',...fs.readdirSync(root+'包').map(x=>'包/'+x)]){
+        material('路径对照/'+name,fs.readFileSync(root+name))
+    }
+    material('路径对照/主程序.qm',`引入 “选路.qm”
+引入 “@按序排序”
+权限（终端）
+结构 问路（网：列表[列表[路段]]，起：整数，止：整数）
+接 输入 = 标准输入（） 否则 错 { 终止（错） }
+接 各 = 解码（输入，列表[问路]） 否则 错 { 终止（错） }
+遍历 问 在 各 {
+    分辨 最低运费（问.网，问.起，问.止） {
+        成功（值） → { 输出（JSON（值）） }
+        失败（错） → { 输出（JSON（错）） }
+    }
+}
+`)
+    let state = 20261228
+    const next = n => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 9) % n
+    const list = (n,f) => Array.from({length:n},(_,i)=>f(i))
+    const queries = [], oracle=[]
+    for(let i=0; i<28; i++) {
+        const n = 1+i%7
+        const edges = list(n,a => list(next(n+1),()=>({到站:next(n),分值:next(7)})))
+        if (i%3===0) edges[0].push({到站:0,分值:0})
+        if (i%4===0) edges[n-1].push({到站:0,分值:7},{到站:0,分值:3})
+        const dist=list(n,a=>list(n,b=>a===b?0:Infinity))
+        const hops=dist.map(row=>row.slice())
+        const least=dist.map(row=>row.slice())
+        for(let a=0;a<n;a++) for (const {到站:b,分值:x} of edges[a]) {
+            dist[a][b]=least[a][b]=Math.min(dist[a][b],x)
+            hops[a][b]=Math.min(hops[a][b],1)
+        }
+        for(const costs of [dist,hops]) for(let k=0;k<n;k++)for(let a=0;a<n;a++)for(let b=0;b<n;b++) {
+            costs[a][b]=Math.min(costs[a][b],costs[a][k]+costs[k][b])
+        }
+        for(let a=0;a<n;a++)for(let b=0;b<n;b++) {
+            queries.push({网:edges,起:a,止:b})
+            oracle.push({cost:dist[a][b],hops:hops[a][b],least})
+        }
+    }
+    const lines=run(['运行',file('路径对照')],'',JSON.stringify(queries)).split('\n')
+    assert.equal(lines.length,queries.length)
+    let count=0
+    for(let i=0;i<lines.length;i++) {
+        const got=JSON.parse(lines[i]), {cost,hops,least}=oracle[i], {起,止}=queries[i]
+        if(cost===Infinity){assert.equal(got,'终点不可达');continue}
+        assert.equal(got.运费分,cost)
+        assert.equal(got.最少段数,hops)
+        assert.equal(got.途经[0],起)
+        assert.equal(got.途经.at(-1),止)
+        assert.equal(new Set(got.途经).size,got.途经.length)
+        let sum=0
+        for(let j=1;j<got.途经.length;j++)sum+=least[got.途经[j-1]][got.途经[j]]
+        assert.equal(sum,cost)
+        count++
+    }
+    assert.equal(lines.length,560)
+    assert.equal(count,425)
+    console.log('通过  28 张有向图的 560 对起终点、费用、段数、路径连通性和无环约束')
+}
 function catalog(){
     const rows=[]
     for(const name of fs.readdirSync('示例')){
@@ -49,6 +142,10 @@ function entryResult(p,isTest) {
     }
     assert.equal(r.status,0,log)
     if(isTest)assert.match(out,/测试完成\n$/,log)
+    if(!isTest&&p==='示例/配送选路'){
+        assert.equal(out,'总仓 → 丙店 75分 直送已是最低价\n总仓 → 南站 → 甲店 300分 直送980分，多走1段省680分\n总仓 → 北站 → 乙店 300分 直送435分，多走1段省135分\n')
+        assert.equal(err,'')
+    }
     if(!isTest&&p==='示例/回收压力.qm'){
         // 运行库和堆布局不同，检查业务结果与计数器的格式，把测量值单独保留。
         assert.match(out,/^1088890\n\d+ \d+ \d+\n$/,log)
@@ -93,7 +190,7 @@ function verifyCatalog(ruleProof) {
     }
     const result={schema:'qimo/platform/2',built,excluded,tested,ruleProof,rows}
     if(process.argv[3])fs.writeFileSync(process.argv[3],JSON.stringify(result,null,2)+'\n',{flag:'wx'})
-    assert.ok(built>=100&&tested>=53,'可用入口明显减少')
+    assert.ok(built>=102&&tested>=54,'可用入口明显减少')
     console.log('目标核对',built,'个 WASI 入口已编译并执行，',tested,'份测试完成，',excluded,'个入口有明确平台限制')
 }
 function diagnostics() {
@@ -628,6 +725,8 @@ function staticTools(){
     console.log('通过  统一权限、严查、资源检查、证明、规则布局、格式和本地助写')
 }
 function main(){
+    projectIcon()
+    routeProof()
     staticTools()
     countDomain()
     dictUpdate()

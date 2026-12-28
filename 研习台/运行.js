@@ -91,12 +91,21 @@ function wasi(module, args, input, limit) {
   };
   return {code, out: join(output[1]), err: join(output[2])};
 }
-async function perform({mode, source, params=[], args=[], input=""}) {
+async function perform({mode, source, file="", params=[], args=[], input=""}) {
   if (!front) throw Error("编译器尚未就绪。");
   if (enc.encode(source).length>2097152 || enc.encode(input).length>262144) throw Error("网页材料或运行输入过长。");
   const compile = ["运行","测试","下载模块"].includes(mode);
-  const command = mode==="下载模块" ? "运行" : mode;
+  let command = mode==="下载模块" ? "运行" : mode;
+  // 用单文件源卷保留文件名，不接触本机路径。先限制原文大小，不能借工程接口放宽草稿额度。
+  const single = compile || mode==="检查" || mode==="体检";
+  if (single && enc.encode(source).length>262144) throw Error("网页草稿最多 256 KiB，请用桌面版编译大项目。");
+  const named = single && typeof file==="string" && file.length<=240 && /^[\p{L}\p{M}\p{N} _().（）-]+\.qm$/u.test(file);
+  if (named) {
+    source = JSON.stringify({main:file,files:{[file]:source},locks:{}});
+    command = "工程/"+command;
+  }
   const t = performance.now(), m = wasi(front,[command,...params],source,compile ? 8388608 : 1048576);
+  if (named && m.err) m.err=m.err.replaceAll(":工程/"+file+":",file+":");
   m.ms = performance.now()-t;
   if (!compile || m.code) return m;
   const bytes = from64(m.out.trim()), module = await WebAssembly.compile(bytes);

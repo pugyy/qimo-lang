@@ -8,7 +8,7 @@ const os = require('node:os')
 const path = require('node:path')
 const native = path.resolve(process.argv[2] || 'qimo.exe')
 const tools = [native, ...process.argv.slice(3).map(f => path.resolve(f))]
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qimo-proof 证明-'))
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qimo-proof 证明 𠮷-'))
 const file = name => path.join(root, name)
 const rows = [
     ['转借', '库存：整数，借阅：整数', '借阅 > 0 且 借阅 <= 库存', '结果 + 借阅 == 库存 且 结果 >= 0 且 结果 <= 库存', '令 剩余 = 库存 - 借阅\n    返回 剩余', true],
@@ -103,15 +103,40 @@ function run(tool, args, expected) {
 function inspect(tool, source) {
     return JSON.parse(run(tool, ['体检',source,'--json']))
 }
-function diagnostic(tool, name, code) {
-    const p = spawnSync(tool, ['体检',file(name),'--json'], {windowsHide:true, encoding:'utf8', timeout:90000})
+function diagnostic(tool, args, code) {
+    const p = spawnSync(tool, args, {windowsHide:true, encoding:'utf8', timeout:90000})
     if (p.error) throw p.error
-    assert.equal(p.status, 1, p.stdout + p.stderr)
+    assert.equal(p.status, 1, args.join(' ') + '\n' + p.stdout + p.stderr)
     assert.equal(p.stderr, '')
     const doc = JSON.parse(p.stdout)
     assert.equal(doc.schema, 'qimo/check/1')
     assert.equal(doc.ok, false)
-    assert.equal(doc.diagnostics[0].code, code)
+    const d = doc.diagnostics[0]
+    assert.equal(d.code, code, args.join(' '))
+    assert.ok(Number.isInteger(d.line) && Number.isInteger(d.column) && typeof d.file === 'string' && d.message.length)
+}
+function commandHelp(tool) {
+    const json = (...args) => JSON.parse(run(tool, args))
+    const index = json('帮助','--json')
+    const source = file('保证.qm')
+    for (const args of [
+        ['体检','--json'], ['体检','--json',source], ['体检',source,'--json','--json'],
+        ['体检',source,'--未知','--json'], ['体检',source,'--json',source],
+        ['说明','体检','重复名称','--json'], ['帮助','体检','重复名称','--json']
+    ]) diagnostic(tool,args,'E001')
+    for (const cmd of ['检查','体检','运行']) {
+        const item = index.find(i => i.name === cmd)
+        assert.deepEqual(json('说明',cmd,'--json'), item)
+        assert.deepEqual(json('说明','--json',cmd), item)
+    }
+    assert.equal(run(tool,['说明','运行']),run(tool,['帮助','运行']))
+    assert.deepEqual(json('说明','包','--json'),index.filter(i => i.category === '包与签名仓库'))
+    const glossary = json('说明','目录','--json').items
+    for (const name of ['测试','判表','反推','权限','流程']) {
+        assert.equal(json('说明',name,'--json'), glossary.find(i => i.name === name).summary)
+    }
+    if (!index.some(i => i.name === '新建')) diagnostic(tool,['说明','新建','--json'],'E001')
+    assert.equal(json('说明','E107','--en','--json').code,'E107')
 }
 
 // 独立用 BigInt 穷举小整数区间，不依赖契墨的区间表示或代码生成器。
@@ -141,8 +166,9 @@ function finiteCases() {
     return cases
 }
 function verify(tool, generated) {
-    diagnostic(tool,'量纲错.qm','E107')
-    diagnostic(tool,'未创建.qm','E402')
+    commandHelp(tool)
+    diagnostic(tool,['体检',file('量纲错.qm'),'--json'],'E107')
+    diagnostic(tool,['体检',file('未创建.qm'),'--json'],'E402')
     run(tool,['体检',file('量纲错.qm')],'E107')
     for (const sample of ['docs/借书.qm','示例/小书房','示例/分支证明.qm']) {
         const report = inspect(tool, sample)

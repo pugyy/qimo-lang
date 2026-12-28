@@ -131,7 +131,7 @@
     return new Promise(resolve=>{
       pending=resolve;
       timer=setTimeout(()=>restart("已在 8 秒上限停止本次执行"),8000);
-      worker.postMessage({mode,source,params,...io});
+      worker.postMessage({mode,source,params,file:doc.file,...io});
     });
   }
   $("stop").onclick=()=>restart("已停止");
@@ -170,16 +170,21 @@
     if(ok)shelf(text,mode);
     if(result.ms!=null)$("timing").textContent=(result.duration==null ? ms(result.ms) : "编译 "+ms(result.ms)+" · 执行 "+ms(result.duration));
     if(!ok) {
-      const loc=/(草稿\.qm|约定\.qmc|原稿\.qm):(\d+)(?::(\d+))?/.exec(text);
+      // 先定位编译器或运行库的诊断，避免用户程序打印的坐标抢走焦点。
+      const diagnostics=result.err||text;
+      const escaped=origin.file.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+      const named=["运行","测试","检查","体检","下载模块"].includes(mode) &&
+        new RegExp("("+escaped+"):(\\d+)(?::(\\d+))?").exec(diagnostics);
+      const loc=named || /(草稿\.qm|约定\.qmc|原稿\.qm):(\d+)(?::(\d+))?/.exec(diagnostics);
       if(loc) {
-        const isCode=loc[1]==="草稿.qm";
+        const isCode=!!named || loc[1]==="草稿.qm";
         if(isCode) {marked=+loc[2];paintCode()}
         click($("extra"),"定位"+(isCode?"":loc[1])+"第 "+loc[2]+" 行",()=>{
           if(isCode) locate(code,+loc[2],+loc[3]||1);
           else {chooseTab(loc[1]==="约定.qmc"?"守约":"对照");locate($("aux"),+loc[2],+loc[3]||1)}
         },"fail");
       }
-      const id=/\[(E\d{3})\]/.exec(text);
+      const id=/\[(E\d{3})\]/.exec(diagnostics);
       if(id) click($("extra"),"查 "+id[1],()=>reference(id[1]));
     } else if(mode==="生成测试") {
       click($("extra"),"追加到源码",()=>{if(!code.value.includes(text)){replaceCode(code.value.trimEnd()+"\n\n"+text+"\n");code.scrollTop=code.scrollHeight;sync();tip("已追加，请点测试核对。")}else tip("源码中已有这些测试。")});
@@ -297,6 +302,39 @@
     }
     return list;
   }
+  function showProof(result,origin) {
+    // 只从编译器的结构化输出读取证明。保留未证明的条款，也允许下载原始结论。
+    let report;
+    try { report=JSON.parse(result.out); } catch { return false; }
+    const short=site=>site.startsWith(":工程/")?site.slice(4):site;
+    if(result.code){
+      if(report?.schema==="qimo/check/1" && report.diagnostics?.length){
+        const err=report.diagnostics.map(d=>{
+          const at=d.file?short(d.file)+":"+d.line+":"+d.column+"  ":"";
+          return at+d.message+" ["+d.code+"]";
+        }).join("\n");
+        show({...result,err,out:""},"体检",origin);
+        return true;
+      }
+      return false;
+    }
+    if(!Array.isArray(report?.条款))return false;
+    const rows=[], links=[];
+    for(const item of report.条款){
+      const at=short(item.位置), pos=/:(\d+):(\d+)$/.exec(at);
+      rows.push((item.已证?"已证":"保留检查")+" · "+item.函数名+" · "+at+"\n"+item.条文+"\n"+item.说明);
+      if(pos && links.length<12)links.push([Number(pos[1]),Number(pos[2])]);
+    }
+    rows.push(...report.全域已证.map(x=>"全域已证 · "+x),...report.提示);
+    if(!rows.length)rows.push("没有需要证明的保证。试试「借书与契约」的第 5 行。");
+    const title=report.总计?"静态证明 "+report.已证+" / "+report.总计:"静态证明";
+    rows.push("证明假定调用满足要求。网页运行时仍会逐次检查契约。");
+    setLog(title,rows.join("\n\n"),"ok");
+    const extra=$("extra");
+    for(const [line,col] of links)click(extra,"定位第 "+line+" 行",()=>locate(code,line,col));
+    click(extra,"保存证明 JSON",()=>download(origin.file.replace(/\.qm$/i,"")+".proof.json",result.out,"application/json"));
+    return true;
+  }
   async function run(mode,options={}) {
     if(busy||!ready){tip(busy?"请先停止当前执行。":"正在准备编译器。");return}
     const origin=doc, before=code.value, version=doc.version;
@@ -320,11 +358,15 @@
     if(marked){marked=0;paintCode()}
     if(options.main && tab!=="结果") chooseTab("结果");
     setLog("正在"+mode,"");
-    const result=await exec(mode,source,params,io);
+    const result=mode==="证明"?await exec("体检",source,["--json"]):await exec(mode,source,params,io);
     if(result.aborted || origin!==doc)return;
     if(before!==doc.code){setLog("源码已更新","已忽略旧稿的结果，请重新执行。");return}
     if(version!==doc.version){setLog("输入已更新","已忽略旧输入的结果，请重新执行。");return}
     origin.logged=before;
+    if(mode==="证明" && showProof(result,origin)){
+      if(mobile.matches)$("readout").scrollIntoView({block:"nearest"});
+      return;
+    }
     if(result.code===0 && mode==="下载模块") {
       download(doc.file.replace(/\.qm$/i,"")+".wasm",result.binary,"application/wasm");
       setLog("已导出模块",result.binary.byteLength.toLocaleString()+" 字节\n在支持 WASI Preview 1 的环境运行，入口为 _start。","ok");
@@ -476,7 +518,8 @@
         [/返回 库存 [+-] 借阅/,"返回 库存 "+sign+" 借阅"]
       ]);
       for(const n of [3,10,11])act("借 "+n+" 册",()=>borrow(n,"-")).dataset.count=n;
-      act("把减号改成加号",()=>borrow(3,"+"));updateTry();return;
+      act("把减号改成加号",()=>borrow(3,"+"));
+      op("查看证明","证明");updateTry();return;
     }
     if(ex.id==="freight"){
       op("反推免邮","反推","判表");
@@ -502,8 +545,10 @@
     }else if(ex.id==="discount"){
       act("改成严格大于",()=>tryPatch([[/原价 ≥ 100元/,"原价 > 100元"]],"测试"));
     }else if(ex.id==="proof"){
+      op("查看证明","证明");
       act("乘数改为 3",()=>tryPatch([[/件数 × 2/,"件数 × 3"]],"体检"));
     }
+    if(ex.blank)op("查看证明","证明");
     op("体检","体检");
     if(box.children.length<3)op("运行测试","测试");
   }

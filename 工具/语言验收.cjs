@@ -154,6 +154,12 @@ function orders(){
 }
 async function browser(){
     const lab=fs.readFileSync(process.argv[3]||path.join(__dirname,'../契墨研习台.html'),'utf8')
+    // 工作线程单测读取磁盘源码，先核对最终交付的 HTML，避免错测另一版脚本。
+    const normalized=lab.replaceAll('\r\n','\n')
+    for(const name of ['运行.js','交互.js','样式.css']){
+        const src=fs.readFileSync(path.join(__dirname,'../研习台',name),'utf8').replaceAll('\r\n','\n')
+        assert.ok(src.length>0&&normalized.includes(src),'研习台未嵌入当前的 '+name)
+    }
     const examples=JSON.parse(/id="examples">([^]*?)<\/script>/.exec(lab)[1])
     const [,hash,data]=/id="compiler" data-hash="([a-f0-9]{64})">([^]*?)<\/script>/.exec(lab)
     let worker=new Worker(__filename,{workerData:{noCrypto:true}})
@@ -181,7 +187,7 @@ async function browser(){
         assert.ok(examples.length>=16)
         assert.equal(new Set(examples.map(x=>x.id)).size,examples.length)
         for(const x of examples){
-            const r=await request({mode:'运行',source:x.code,input:x.input||''})
+            const r=await request({mode:'运行',source:x.code,file:x.file,input:x.input||''})
             assert.equal(r.code,0,x.id+' '+r.err)
             if(x.id==='borrow')assert.equal(r.out.trim(),'7册')
             if(x.id==='rollback'){
@@ -204,7 +210,40 @@ async function browser(){
                 assert.match(JSON.parse(bad.out).summary,/越界改动/)
             }
         }
-        console.log('通过  离线研习台实际编译器与运行器、练习',examples.length,'及借阅限改')
+        const body=examples.find(x=>x.id==='borrow').code
+        const badUnit=body.replace('单位 册\n\n','单位 册\n单位 元\n').replace('10册，3册','10册，3元')
+        const file='05-Contract (借书).qm'
+        const ready=await request({mode:'下载模块',source:body,file})
+        assert.equal(ready.code,0,ready.err)
+        run('网编',source(file,body),tmp('借书.wasm'))
+        assert.ok(fs.readFileSync(tmp('借书.wasm')).equals(ready.binary),'同名草稿离线导出须与桌面网编逐字节相同')
+        const proof=source=>request({mode:'体检',params:['--json'],source,file})
+        const proven=JSON.parse((await proof(body)).out)
+        assert.equal(proven.已证,1)
+        assert.ok(proven.条款[0].位置.endsWith(file+':5:5'))
+        const kept=JSON.parse((await proof(body.replace('库存 - 借阅','库存 + 借阅'))).out)
+        assert.equal(kept.已证,0)
+        assert.equal(kept.条款[0].已证,false)
+        const errors=JSON.parse((await proof(badUnit)).out)
+        assert.equal(errors.schema,'qimo/check/1')
+        assert.equal(errors.diagnostics[0].code,'E107')
+        for(const [mode,code,site] of [
+            ['检查',badUnit,':10:4'],
+            ['运行',body.replace('10册，3册','10册，11册'),':4:5'],
+            ['运行',body.replace('库存 - 借阅','库存 + 借阅'),':5:5']
+        ]){
+            const r=await request({mode,source:code,file})
+            assert.notEqual(r.code,0)
+            assert.ok(r.err.includes(file+site)&&!r.err.includes(':工程/'),r.err)
+        }
+        for(const file of ['../逃逸.qm','a\\b.qm','备份.qm\n不合法.qm','x:y.qm','@包.qm']){
+            const r=await request({mode:'检查',source:badUnit,file})
+            assert.match(r.err,/草稿\.qm:10:4/)
+        }
+        const large=await request({mode:'检查',source:' '.repeat(262145),file})
+        assert.notEqual(large.code,0)
+        assert.match(large.err,/256 KiB/)
+        console.log('通过  离线研习台实际编译器与运行器、练习',examples.length,'及借阅限改、同名导出、诊断和草稿限额')
     }finally{await worker.terminate()}
 }
 async function main(){

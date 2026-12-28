@@ -35,7 +35,7 @@ async function restart() {
     if (!workspace.isTrusted) return
     const exe = findTool(conf().get('executable',''))
     const version = await inspect(exe)
-    watcher = workspace.createFileSystemWatcher('**/{*.qm,契墨.json,契墨.lock,依赖.lock}')
+    watcher = workspace.createFileSystemWatcher('**/{*.qm,*.[iI][cC][oO],契墨.json,契墨.lock,依赖.lock}')
     const service = new LanguageClient('qimo','契墨',{
         command:exe,args:english()?['语言服务','--en']:['语言服务'],
         options:{cwd:path.dirname(exe),windowsHide:true,shell:false}

@@ -252,7 +252,7 @@ func (c compiler) projectLocks(root *os.Root, src *sources, mode string, machine
 	writing := mode == "锁定"
 	if writing {
 		for path, code := range src.Files {
-			if name, ok := strings.CutPrefix(path, "包/"); ok {
+			if name, ok := strings.CutPrefix(path, "包/"); ok && strings.HasSuffix(name, ".qm") {
 				src.Locks[strings.TrimSuffix(name, ".qm")] = sumText([]byte(code))
 			}
 		}

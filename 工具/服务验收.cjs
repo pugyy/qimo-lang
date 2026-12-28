@@ -6,7 +6,7 @@ const path = require('node:path')
 const { pathToFileURL, fileURLToPath } = require('node:url')
 // 文件系统生成的 URI 可以把 ~ 写成 %7E。打开的编辑缓冲仍须沿用客户端给出的原 URI。
 const canonical = uri=>pathToFileURL(fileURLToPath(uri)).href
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 let tool, work
 const temp = file => path.join(work, file)
 function save(file, text) {
@@ -276,7 +276,111 @@ function dependencyDiagnostics() {
     console.log('通过  传递依赖的诊断、恢复、旧版本过滤、关闭后回读和无关文稿隔离')
 }
 
-function runService(exe) {
+// 图标变化要在上一次检查完成后写入磁盘。每次用无关稿件的请求等待前面的通知处理完毕。
+async function iconUpdates() {
+    const icon = fs.readFileSync(path.resolve(__dirname,'../内核/契墨印.ico'))
+    const dir = '图标 工程𠮷/', name = '图/书架 𠮷.ICO', next = '图/替换.ico'
+    const asURI = f => pathToFileURL(temp(dir+f)).href
+    const src = '# 铭牌 “注释” 版本 “1.0.0” 图标 “图/无关.ico”\n铭牌 “书房” 版本 “1.0.0” 图标 “'+name+'”\n函数 余量（） → 整数 { 返回 7 }\n输出（余量（））\n'
+    const aux = '输出（“铭牌 图标 图/无关.ico”）\n'
+    const main = asURI('代码/入口.qm'), other = asURI('代码/旁支.qm')
+    save(dir+'契墨.json', JSON.stringify({入口:'代码/入口.qm'}))
+    save(dir+'代码/入口.qm',src)
+    save(dir+'代码/旁支.qm',aux)
+    const target = save(dir+name,icon)
+    const invalid = Buffer.from('函数 隐藏图标内容（） → 整数 { 返回 42 }\n')
+    const hidden = ['隐藏图标内容', invalid.toString('base64').slice(0,32),icon.toString('base64').slice(0,40)]
+    const child = spawn(tool,['语言服务'],{windowsHide:true})
+    const done = new Promise(resolve=>child.once('close',resolve))
+    const timer = setTimeout(()=>child.kill(),90000)
+    let data=Buffer.alloc(0), id=0, failure
+    child.on('error',e=>failure=e)
+    child.stdin.on('error',e=>failure=e)
+    child.stderr.on('data',()=>failure=Error('语言服务意外写入诊断流'))
+    const stream = child.stdout[Symbol.asyncIterator](), updates=[]
+    function send(method,params,id) {
+        const raw=JSON.stringify({jsonrpc:'2.0',method,params,id})
+        child.stdin.write('Content-Length: '+Buffer.byteLength(raw)+'\r\n\r\n'+raw)
+    }
+    async function ask(method,params) {
+        send(method,params,++id)
+        for (;;) {
+            if (failure) throw failure
+            const split=data.indexOf('\r\n\r\n')
+            if (split>=0) {
+                const n=Number(data.subarray(0,split).toString().match(/Content-Length:\s*(\d+)/i)[1])
+                assert.ok(n>0 && n<=16<<20)
+                if (data.length>=split+4+n) {
+                    const msg=JSON.parse(data.subarray(split+4,split+4+n))
+                    data=data.subarray(split+4+n)
+                    const body=JSON.stringify(msg)
+                    assert.ok(!hidden.some(mark=>body.includes(mark)),'图标内容不可出现在语言服务应答里')
+                    assert.ok(!msg.error,method)
+                    if (msg.id===id) return msg.result
+                    if (msg.method==='textDocument/publishDiagnostics') {
+                        const p=msg.params
+                        updates.push([p.uri,p.version,p.diagnostics.map(d=>d.code).join(' ')])
+                    }
+                    continue
+                }
+            }
+            const chunk=await stream.next()
+            assert.ok(!chunk.done,'图标检查期间语言服务提前退出')
+            data=Buffer.concat([data,chunk.value])
+        }
+    }
+    const watch = (type,...names) => send('workspace/didChangeWatchedFiles',{
+        changes:names.map(n=>({uri:asURI(n),type}))})
+    async function expect(...items) {
+        await ask('textDocument/documentSymbol',{textDocument:{uri:other}})
+        assert.deepEqual(updates.splice(0),items)
+    }
+    try {
+        await ask('initialize',{rootUri:asURI(''),capabilities:{}})
+        send('initialized',{})
+        for (const [uri,text] of [[main,src],[other,aux]])
+            send('textDocument/didOpen',{textDocument:{uri,text,version:7,languageId:'qimo'}})
+        await expect([main,7,''],[other,7,''])
+        fs.writeFileSync(target,invalid)
+        watch(2,'图/无关.ico')
+        watch(4,name)
+        await expect()
+        watch(2,name,name)
+        await expect([main,7,'E402'])
+        fs.writeFileSync(target,icon)
+        watch(2,name)
+        await expect([main,7,''])
+        fs.unlinkSync(target)
+        watch(3,name)
+        await expect([main,7,'E402'])
+        fs.writeFileSync(target,icon)
+        watch(1,name)
+        await expect([main,7,''])
+        // 未保存的铭牌改用新图标。创建缺失的文件可修复诊断，旧图标不再触发刷新。
+        send('textDocument/didChange',{textDocument:{uri:main,version:8},contentChanges:[{text:src.replace(name,next)}]})
+        await expect([main,8,'E402'])
+        save(dir+next,icon)
+        watch(1,next)
+        await expect([main,8,''])
+        fs.writeFileSync(target,invalid)
+        watch(2,name)
+        await expect()
+        const items=await ask('textDocument/documentSymbol',{textDocument:{uri:main}})
+        assert.ok(items.some(i=>i.name==='余量'))
+        await ask('shutdown',{})
+        send('exit',{})
+        child.stdin.end()
+        assert.equal(await done,0)
+        if (failure) throw failure
+        console.log('通过  铭牌图标损坏、删除、恢复、切换路径、无关事件过滤和诊断版本')
+    } finally {
+        clearTimeout(timer)
+        child.kill()
+        await done
+    }
+}
+
+async function runService(exe) {
     tool = path.resolve(exe)
     work = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'qimo-language-~!% '))
     try {
@@ -284,9 +388,10 @@ function runService(exe) {
         workspaceService()
         changedDependency()
         dependencyDiagnostics()
+        await iconUpdates()
     } finally {
         fs.rmSync(work,{recursive:true,force:true})
     }
 }
 module.exports = runService
-if (require.main === module) runService(process.argv[2])
+if (require.main === module) runService(process.argv[2]).catch(e=>{console.error(e); process.exitCode=1})

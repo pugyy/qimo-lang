@@ -80,6 +80,10 @@ jobs:
           node 工具/IR验证.cjs
           node 工具/控制流验收.cjs
           node 工具/IR验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/ir.json"
+          foreach ($name in '基座.qm','网基.qm') {
+            [IO.File]::Copy((Join-Path $out $name), (Join-Path $PWD "内核/$name"), $false)
+          }
+          node 工具/值流验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/value-flow.json" 内核/编译器.qm
           node 工具/布局验收.cjs "$out/qmcc.exe"
           python -X utf8 工具/展开验收.py --全栈 "$out"
           node --no-warnings 工具/随机散列验收.cjs "$out/qmcc.exe"
@@ -240,7 +244,7 @@ jobs:
           set -euo pipefail
           "./out/$BINARY" 版本 --json
           "./out/$BINARY" 自检
-          node 工具/异源自举.cjs --seed-only --report out/ddc.json
+          node 工具/异源自举.cjs --seed-only --report out/ddc.json --export "$RUNNER_TEMP/qimo-seed"
           node 工具/仓库验收.cjs "./out/$BINARY" out/registry.json
           node 工具/接口验收.cjs "./out/$BINARY" out/review.json
           node 工具/服务验收.cjs "./out/$BINARY"
@@ -251,6 +255,11 @@ jobs:
           node 工具/跨平台验收.cjs "./out/$BINARY" out/catalog.json
           node 工具/目标清单.cjs out/catalog.json --check
           node 工具/IR验收.cjs "./out/$BINARY" out/catalog.json out/ir.json
+          for name in 基座.qm 网基.qm; do
+            test ! -e "内核/$name"
+            cp "$RUNNER_TEMP/qimo-seed/$name" "内核/$name"
+          done
+          node 工具/值流验收.cjs "./out/$BINARY" out/catalog.json out/value-flow.json 内核/编译器.qm
       - name: 以相同种子在本机原生目标或随行 WASI 逐项对照独立整数模型
         shell: bash
         run: |

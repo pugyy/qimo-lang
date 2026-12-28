@@ -725,7 +725,7 @@ async function main() {
     taskBudgets()
     defaultIsolation()
     debug()
-    require('./服务验收.cjs')(tool)
+    await require('./服务验收.cjs')(tool)
     await adapter()
     targets()
     differential()

@@ -122,7 +122,7 @@ label textarea{resize:vertical;min-height:59px;font:14px/1.68 var(--mono)}
 .row label{flex:1 0 90px}
 .row button,#try button,#extra button{padding:5px 10px;font-size:13px}
 #tools .row+.row,#try+.row{margin-top:6px}
-#readout{flex:auto;display:flex;flex-direction:column;min-height:0;background:var(--card)}
+#readout{flex:auto;display:flex;flex-direction:column;min-height:0;overflow:auto;background:var(--card)}
 #loghead{gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}
 #copylog{padding:4px;margin-left:auto}
 .indicator{font-weight:550;font-size:13px;gap:7px}
@@ -131,7 +131,7 @@ label textarea{resize:vertical;min-height:59px;font:14px/1.68 var(--mono)}
 .indicator.fail,#extra .fail{color:var(--red)}
 #timing{font:12px var(--mono);color:var(--faint)}
 #log{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.9 var(--mono);overflow:auto;margin-top:14px;min-height:0;color:var(--ink);tab-size:4}
-#log.simple{font:600 clamp(32px,3.6vw,56px)/1.32 var(--serif);letter-spacing:.04em}
+#log.simple{flex:none;font:600 clamp(32px,3.6vw,56px)/1.32 var(--serif);letter-spacing:.04em}
 #log.wrong{font-size:15px;color:var(--red)}
 #extra:not(:empty){margin-top:14px;overflow:auto;flex:none;max-height:36%}
 #extra .fail{background:var(--alert)}
@@ -139,6 +139,8 @@ label textarea{resize:vertical;min-height:59px;font:14px/1.68 var(--mono)}
 #challenge h2{gap:9px;font-size:15px}
 #challenge h2 svg{color:var(--tone)}
 #challenge p{margin:9px 0 14px}
+#try:has([data-count]){gap:5px}
+#try:has([data-count]) button{padding-inline:7px}
 #try button.selected{color:var(--tone);border-color:var(--tone);background:var(--on)}
 #tip:not(:empty){border-left:2px solid var(--red);padding-left:11px;line-height:1.75;color:var(--muted);margin-top:18px;font-size:13px}
 footer{color:var(--muted);font-size:12px;min-height:68px;gap:15px}
@@ -264,6 +266,11 @@ dialog .bar{position:sticky;top:0;background:var(--card);padding:13px 24px}
 #tools details{margin:-1px 0 10px;font-size:13px;color:var(--muted)}
 #tools summary{cursor:pointer}
 #help{border-bottom:0}
+@media(max-height:910px) and (min-width:821px){
+  #log.simple{font-size:40px;margin-top:8px}
+  #tip:not(:empty){margin-top:12px}
+  #challenge p{margin:7px 0 10px}
+}
 @media(max-height:845px) and (min-width:821px){
   .proof{display:none}
   .shelf{height:62px}
