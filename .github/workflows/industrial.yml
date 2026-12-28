@@ -84,6 +84,7 @@ jobs:
             [IO.File]::Copy((Join-Path $out $name), (Join-Path $PWD "内核/$name"), $false)
           }
           node 工具/值流验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/value-flow.json" 内核/编译器.qm
+          node 工具/逃逸验收.cjs "$out/qimo.exe" "$out/catalog.json" "$out/escape.json"
           node 工具/布局验收.cjs "$out/qmcc.exe"
           python -X utf8 工具/展开验收.py --全栈 "$out"
           node --no-warnings 工具/随机散列验收.cjs "$out/qmcc.exe"
@@ -93,7 +94,7 @@ jobs:
           node 工具/网络验收.cjs "$out/qimo.exe"
           node 工具/格式验收.cjs "$out/qimo.exe" --report "$out/formats.json"
           node 工具/调试验收.cjs "$out/qimo.exe"
-          node 工具/证明验收.cjs "$out/qimo.exe"
+          node 工具/证明验收.cjs "$out/qimo.exe" --report "$out/static-proof.json"
       - name: 分块标准输入、二进制和大账单
         shell: pwsh
         run: node 工具/管道验收.cjs "$env:RUNNER_TEMP/native/qimo.exe"
@@ -148,6 +149,8 @@ jobs:
           node --no-warnings 工具/语义差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/differential.json"
           if ($LASTEXITCODE -ne 0) {throw '整数语义差分失败'}
           node --no-warnings 工具/组合差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --qvm "$env:RUNNER_TEMP/qvm.exe" --count $n --batch 256 --report "$env:RUNNER_TEMP/native/composition.json"
+          if ($LASTEXITCODE -ne 0) {throw '组合语义差分失败'}
+          node 工具/契约差分.cjs --tool "$env:RUNNER_TEMP/native/qimo.exe" --count $n --report "$env:RUNNER_TEMP/native/contracts.json"
       - name: 按提交校验远程索引、签名与包测试
         if: github.event_name == 'push' && github.repository == 'pugyy/qimo-lang'
         shell: pwsh
@@ -260,6 +263,8 @@ jobs:
             cp "$RUNNER_TEMP/qimo-seed/$name" "内核/$name"
           done
           node 工具/值流验收.cjs "./out/$BINARY" out/catalog.json out/value-flow.json 内核/编译器.qm
+          node 工具/逃逸验收.cjs "./out/$BINARY" out/catalog.json out/escape.json
+          node 工具/证明验收.cjs "./out/$BINARY" --check-only --report out/static-proof.json
       - name: 以相同种子在本机原生目标或随行 WASI 逐项对照独立整数模型
         shell: bash
         run: |
@@ -268,6 +273,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then n=100000; fi
           node --no-warnings 工具/语义差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/differential.json
           node --no-warnings 工具/组合差分.cjs --portable --tool "./out/$BINARY" --count "$n" --batch 256 --report out/composition.json
+          node 工具/契约差分.cjs --tool "./out/$BINARY" --count "$n" --report out/contracts.json
       - name: 从 SHA-512 锁和离线缓存分别生成可复现的 VSIX
         if: matrix.target == 'linux-amd64'
         shell: bash

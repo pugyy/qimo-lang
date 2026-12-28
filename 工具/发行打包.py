@@ -221,6 +221,32 @@ def validate_reports(src, records, proof, reports, catalog, assets):
                 all(check["stats"][key] > 0 for key in ("stackPhis", "slotPhis", "integerOps", "directCalls")),
                 "值流报告没有覆盖关键分支")
     reports["valueFlow"] = flow
+    escapes = json.loads(read(native / "escape.json"))
+    require(escapes["schema"] == "qimo/escape-check/1" and re.fullmatch(r"[0-9a-f]{64}", escapes["sha256"]) and
+            escapes["catalog"]["entries"] == len(catalog["rows"]) and
+            0 < escapes["catalog"]["local"] < escapes["catalog"]["sites"] and
+            all(s["functions"] > 0 and s["local"] + s["mayEscape"] == s["sites"] for s in
+                (escapes["sample"], escapes["tests"], escapes["catalog"])), "逃逸分析报告缺失或统计不一致")
+    reports["escape"] = escapes
+    checks = json.loads(read(native / "static-proof.json"))
+    require(checks["schema"] == "qimo/proof-check/1" and checks["cases"] >= 54 and
+            0 < checks["provenCases"] < checks["cases"] and checks["formulas"] >= 284 and
+            0 < checks["proven"] == checks["valid"] < checks["formulas"] and
+            checks["inputs"] >= 20070 and 0 < checks["counterexamples"] < checks["inputs"] and
+            all(re.fullmatch(r"[0-9a-f]{64}", checks[key]) for key in
+                ("sourceSHA256", "modelSHA256", "resultSHA256")), "静态保证或独立枚举不完整")
+    reports["staticProof"] = checks
+    randomized = json.loads(read(native / "contracts.json"))
+    n = reports["differential"]["count"]
+    require(randomized["schema"] == "qimo/contract-diff/1" and randomized["count"] == n and
+            randomized["seed"] == 20261228 and randomized["start"] == 0 and randomized["batch"] == 96 and
+            randomized["tool"] == reports["differential"]["tool"] and randomized["domainSize"] == 343 and
+            n <= randomized["returns"] <= n * 343 and 0 < randomized["branched"] < n and
+            0 < randomized["proven"] <= randomized["valid"] < n and
+            0 < randomized["overflow"] < randomized["failed"] + randomized["overflow"] <= randomized["returns"] and
+            all(re.fullmatch(r"[0-9a-f]{64}", randomized[key]) for key in
+                ("sourceSHA256", "modelSHA256", "resultSHA256")), "随机保证枚举或工具身份不符")
+    reports["contracts"] = randomized
     require(reports["registry"]["indexSHA256"] == sha(src["packages/index.json"]) and
             reports["registry"]["publicSHA256"] == sha(src["packages/qimo.qpub"]),
             "官方仓库与本次互验的内容不符")
@@ -246,8 +272,12 @@ def validate_reports(src, records, proof, reports, catalog, assets):
                 and terminal["targets"] == reference["targets"] and terminal_samples(terminal, ran) == common_sample
                 and terminal["rows"] == reference["rows"], "原生映像或实机执行数量不一致 " + target)
         host = {"bootstrap": boot, "ranNative": terminal["ran"], "controlFlow": ran, "sha256": sha(assets[asset])}
+        require(json.loads(read(d / "static-proof.json")) == checks, "静态保证与枚举结果不一致 " + target)
         require(json.loads(read(d / "value-flow.json")) == flow, "值流图或编译器全量验收不一致 " + target)
-        for key in ("ir", "catalog", "registry", "box", "review"):
+        require(json.loads(read(d / "contracts.json")) == {**randomized, "tool": host["sha256"]},
+                "随机保证与枚举结果不一致 " + target)
+        host["contracts"] = {k: randomized[k] for k in ("count", "modelSHA256", "sourceSHA256", "resultSHA256")}
+        for key in ("ir", "catalog", "registry", "box", "review", "escape"):
             value = json.loads(read(d / (key + ".json")))
             expected = reports[key]
             if key == "catalog":

@@ -73,6 +73,44 @@ for(const v of values){
   assert.deepEqual(v,values[0])
 }
 console.log('五路目录及编译器工程的值流图一致',values[0].sha256,values[0].compiler.sha256)
+const escapes=readReports('escape')
+for(const r of escapes){
+  assert.equal(r.schema,'qimo/escape-check/1')
+  assert.match(r.sha256,/^[0-9a-f]{64}$/)
+  assert.equal(r.catalog.entries,all[0].rows.length)
+  for(const summary of [r.catalog,r.sample,r.tests]){
+    assert.ok(summary.functions>0)
+    assert.equal(summary.local+summary.mayEscape,summary.sites)
+  }
+  assert.ok(r.catalog.local>0 && r.catalog.mayEscape>0)
+  assert.deepEqual(r,escapes[0])
+}
+console.log('五路目录及逃逸分析一致',escapes[0].catalog,escapes[0].sha256)
+const contracts=readReports('static-proof')
+for(const p of contracts){
+  assert.equal(p.schema,'qimo/proof-check/1')
+  assert.ok(p.cases>=54 && p.provenCases>0 && p.provenCases<p.cases)
+  assert.ok(p.formulas>=284 && p.proven===p.valid && p.valid>0 && p.valid<p.formulas)
+  assert.ok(p.inputs>=20070 && p.counterexamples>0 && p.counterexamples<p.inputs)
+  for(const k of ['sourceSHA256','modelSHA256','resultSHA256'])assert.match(p[k],/^[0-9a-f]{64}$/)
+  assert.deepEqual(p,contracts[0])
+}
+console.log('五路静态保证与有限域模型一致',contracts[0])
+const generated=readReports('contracts')
+for(const [i,p] of generated.entries()){
+  assert.equal(p.schema,'qimo/contract-diff/1')
+  assert.equal(p.count,size)
+  assert.equal(p.start,0)
+  assert.equal(p.seed,20261228)
+  assert.equal(p.batch,96)
+  assert.equal(p.domainSize,343)
+  assert.ok(p.branched>0 && p.branched<size && p.returns>=size && p.returns<=size*p.domainSize)
+  assert.ok(p.proven>0 && p.proven<=p.valid && p.valid<size)
+  assert.ok(p.overflow>0 && p.failed>0 && p.overflow+p.failed<=p.returns)
+  for(const k of ['sourceSHA256','modelSHA256','resultSHA256'])assert.match(p[k],/^[0-9a-f]{64}$/)
+  assert.deepEqual(p,{...generated[0],tool:sets[i].tool})
+}
+console.log('五路随机保证与独立整数模型一致',generated[0].count,generated[0].resultSHA256)
 const mixed=readReports('composition')
 for(const [i,x] of mixed.entries()){
   assert.equal(x.schema,'qimo/composition/1')

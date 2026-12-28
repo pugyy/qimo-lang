@@ -120,16 +120,63 @@ function rules(){
     assert.match(run('兼容',current,snap,'--行为',original),/判表行为兼容/)
     console.log('通过  横纵分割、极端端点、依据变更、未改足、越界与行为基线')
 }
-function orders(){
-    const count=100000, file=path.join(__dirname,'一致性/批单.qm')
-    const exe=tmp('批单.exe'), wasm=tmp('批单.wasm')
+function bothTargets(file,check){
+    const exe=tmp('程序.exe'), wasm=tmp('程序.wasm')
     run('构建',file,exe)
     run('网编',file,wasm)
     const runner="const {WASI}=require('node:wasi'); const w=new WASI({version:'preview1',args:process.argv.slice(1)});"+
         "const m=new WebAssembly.Module(require('node:fs').readFileSync(process.argv[1]));"+
         "process.exitCode=w.start(new WebAssembly.Instance(m,{wasi_snapshot_preview1:w.wasiImport}))"
-    const native=invoke(exe,[String(count)]).split('\n')
-    const web=invoke(process.execPath,['--no-warnings','-e',runner,wasm,String(count)]).split('\n')
+    try{
+        return check((args,fail)=>invoke(exe,args,fail),
+            (args,fail)=>invoke(process.execPath,['--no-warnings','-e',runner,wasm,...args],fail))
+    }finally{fs.unlinkSync(exe);fs.unlinkSync(wasm)}
+}
+function listSnapshots(){
+    // 一次编译涵盖空列、最小容量、内嵌槽和外部分配的边界。越界项用参数独立执行。
+    const widths=[0,1,4,5,8,9,16,257]
+    const literals=widths.map(n=>`令 可变 列${n}：列表[整数] = [${Array.from({length:n},(_,i)=>i).join('，')}]
+验列（可变 列${n}，${n}）`).join('\n')
+    const file=source('验证.qm',`操作 验列（可变 列：列表[整数]，宽：整数） {
+    令 前 = 列
+    追加（列，9223372036854775807）
+    令 后 = 列
+    列[宽] = -9223372036854775808
+    断言 长度（前） == 宽 且 长度（列） == 宽 + 1
+    断言 后[宽] == 9223372036854775807 且 列[宽] == -9223372036854775808
+    遍历 i 在 范围（0，宽） { 断言 列[i] == i 且 前[i] == i }
+}
+${literals}
+令 可变 子 = [-9223372036854775808，9223372036854775807]
+令 项 = 参数（）
+若 长度（项） > 0 {
+    令 位 = 整数（项[1]）
+    若 项[0] == “读” { 输出（子[位]） } 否则 { 子[位] = 1 }
+}
+令 可变 树 = [子，子]
+令 旧 = 树
+子[0] = 77
+树[0][0] = 88
+树[1] = 子
+追加（树，子）
+子[0] = 99
+树[2][1] = 0
+遍历 i 在 范围（0，4096） { 追加（树，[i，-i]） }
+断言 树[2][0] == 77 且 树[1][1] == 9223372036854775807 且 子[1] == 9223372036854775807
+输出（长度（树），树[4098][1]，树[0][0]，树[1][0]，树[2][1]，子[0]，旧[0][0]，旧[1][1]）
+`)
+    bothTargets(file,(...targets)=>{
+        for(const execute of targets){
+            assert.equal(execute([]),'4099 -4095 88 77 0 99 -9223372036854775808 9223372036854775807')
+            for(const op of ['读','写'])for(const index of ['-9223372036854775808','9223372036854775807'])
+                assert.match(execute([op,index],'E110'),/下标越界/)
+        }
+    })
+    console.log('通过  原生与 WASI 列表容量边界、嵌套写前快照、扩容及装箱下标越界')
+}
+function orders(){
+    const count=100000, file=path.join(__dirname,'一致性/批单.qm')
+    const [native,web]=bothTargets(file,(...targets)=>targets.map(execute=>execute([String(count)]).split('\n')))
     assert.equal(native.length,count);assert.equal(web.length,count)
     let seed=20261227, failed=0, direct=0
     for(let i=0;i<count;i++){
@@ -145,7 +192,7 @@ function orders(){
         assert.equal(web[i],expected,'WASI 批单 '+i)
     }
     const body=fs.readFileSync(file,'utf8')
-    const invalid=(why,s)=>reject(why,'检查',source('非法.qm',s))
+    const invalid=(why,s)=>reject(why,'检查',source('验证.qm',s))
     invalid('E115','操作 写（可变 甲：整数） → 整数\n    失败还原\n{ 返回 1 }\n')
     invalid('E115',body.replace('    失败还原','    失败还原\n    失败还原'))
     invalid('E115','操作 写（可变 甲：整数，可变 乙：整数） { 甲 = 1 }\n令 可变 值 = 0\n写（可变 值，可变 值）\n')
@@ -247,7 +294,7 @@ async function browser(){
     }finally{await worker.terminate()}
 }
 async function main(){
-    try{recursion();rules();orders();await browser()}
+    try{recursion();rules();orders();listSnapshots();await browser()}
     finally{fs.rmSync(cwd,{recursive:true,force:true,maxRetries:4})}
 }
 main().catch(e=>{console.error(e.message.slice(0,1700));process.exitCode=1})

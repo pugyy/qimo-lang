@@ -47,7 +47,7 @@ The shelf starts with ten books. Borrow three. The implementation subtracts. The
 输出（借出（10册，3册））
 ~~~
 
-This prints `7册`. Run `qimo 体检 docs/借书.qm` to see a static proof of the guarantee under its precondition. Runtime checks remain enabled by default. Select `查看证明` in the lab to inspect the proof, jump to the clause or download its JSON report. Try borrowing eleven. Then change the minus sign to a plus and borrow three again. The two mistakes fail on different lines.
+This prints `7册`. Run `qimo 体检 docs/借书.qm` to see a static proof of the guarantee under its precondition. Runtime checks remain enabled by default. The [shelf capacity example](docs/静态证明.md) shows how signed bounds and short-circuit evaluation affect the result. Select `查看证明` in the lab to inspect the proof, jump to the clause or download its JSON report. Try borrowing eleven. Then change the minus sign to a plus and borrow three again. The two mistakes fail on different lines.
 
 [![Qimo's interactive editor showing seven books left on a shelf.](docs/借书研习台.png)](https://pugyy.github.io/qimo-lang/#borrow)
 
