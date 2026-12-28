@@ -6,6 +6,8 @@ Start with a shelf of ten books. Check how many remain after a loan, review a ch
 
 For the exact rules behind these examples, see the [English language specification](spec.en.md). It covers numeric precision, evaluation order, contract failures, rule changes and the limits of each execution target.
 
+To find the Chinese name for an operation, search the [standard library](reference.en.md) or [extension packages](extensions.en.md). The [command reference](commands.en.md) shows which commands also run on Linux and macOS. Try `qimo 说明 分摊 --en` for a translation of one built-in, `qimo 帮助 变更 --en` for the change report command, or `qimo 语言服务 --en` for editor support.
+
 Use the [full Windows kit](../README.en.md#run-it-locally), or a matching checkout and a verified native `qimo.exe`. Run PowerShell from the directory containing `qimo.exe`, `docs` and `示例` (examples). Keep the same shell open. The first command should report `version` **1.0.0**, `build` **20261228** and `target` **windows-x64**. Compare `toolSHA256` with the [verification record](验证.md).
 
 ~~~powershell

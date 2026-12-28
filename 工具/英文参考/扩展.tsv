@@ -1,0 +1,9 @@
+优先队列	Binary heap. Build the heap, then pass the same strict ordering to push and pop. Peek and pop return an option when the heap is empty. A write may first detach data shared with a snapshot.
+取整	Clamp an integer to an inclusive interval. The lower bound cannot exceed the upper bound.
+并查集	Disjoint sets. Create the collection with 新并查集 and use indices from zero through the size minus one. Query a representative or set size, merge sets or test membership in the same set.
+按序排序	Stable merge sort. Supply a pure function that returns true only when its first argument must precede the second. The sort returns a new list and uses linear auxiliary space.
+有向图	Directed graph algorithms. Use zero-based adjacency lists. Parallel edges are allowed. The functions validate the graph and return a minimum-edge path or a topological order in a receipt.
+有序查找	Binary search in an ascending integer list. 下界 finds the first element at least as large as the target. 上界 finds the first strictly larger element. Both return the list length when there is no such element.
+校对	Test whether any text remains after trimming whitespace.
+流式JSON	Read a top-level JSON array or JSON Lines in chunks. Each feed returns completed values in their original spelling. Always call 结束JSON to process the end of input and detect truncation.
+计词	Count tokens using the bundled example vocabulary. The package also exposes addition and subtraction for aggregation examples.

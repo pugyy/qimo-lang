@@ -17,6 +17,7 @@ async function until(fn,label,timeout=15000) {
 async function run(){
     const home=process.env.QIMO_VSCODE_TEST
     assert.ok(home&&path.isAbsolute(home))
+    const english=process.env.QIMO_VSCODE_EN==='1'
     const dir=path.join(home,'demo')
     assert.equal(path.relative(fs.realpathSync(vscode.workspace.workspaceFolders[0].uri.fsPath),fs.realpathSync(dir)),'')
     assert.ok(vscode.workspace.isTrusted)
@@ -40,6 +41,9 @@ async function run(){
         const position = new vscode.Position(4,3)
         const hover=await cmd('vscode.executeHoverProvider',uri,position)
         assert.match(hover.flatMap(h=>h.contents).map(md=>md.value??md).join(' '),/借期/)
+        const builtIn=await cmd('vscode.executeHoverProvider',uri,new vscode.Position(10,1))
+        assert.match(builtIn.flatMap(h=>h.contents).map(md=>md.value??md).join(' ').replaceAll('&nbsp;', ' '),english?/Print a line to standard output/:/写一行/)
+        record((english?'English':'Chinese')+' built-in hover')
         const lenses=await cmd('vscode.executeCodeLensProvider',uri)
         assert.ok(lenses.some(l=>l.command?.command==='qimo.compare'))
         const found=await cmd('vscode.executeWorkspaceSymbolProvider','借期')
@@ -51,7 +55,7 @@ async function run(){
         record('hover codelens workspace references rename')
         assert.match(await cmd('qimo.review',uri),/源码契单/)
         assert.match(await cmd('qimo.targets',uri),/WASI/)
-        assert.match(await cmd('qimo.check',uri),/通过/)
+        assert.match(await cmd('qimo.check',uri),english?/Check passed/:/通过/)
         assert.match(await cmd('qimo.test',uri),/通过/)
         record('review targets check test')
         const end=doc.lineAt(doc.lineCount-1).range.end
@@ -59,6 +63,7 @@ async function run(){
         changes.insert(uri,end,'\n输出（“🙂”，未知量）\n')
         await vscode.workspace.applyEdit(changes)
         const diagnostic=await until(()=>vscode.languages.getDiagnostics(uri).find(d=>d.code==='E107'),'实时诊断')
+        if(english) assert.match(diagnostic.message,/Type, binding or argument mismatch|Compare the declared types/)
         assert.equal(diagnostic.range.start.character,'输出（“🙂”，'.length)
         const repair=new vscode.WorkspaceEdit()
         repair.delete(uri,new vscode.Range(end,doc.lineAt(doc.lineCount-1).range.end))

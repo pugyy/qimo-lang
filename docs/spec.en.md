@@ -6,11 +6,14 @@ The [Chinese specification](规范.md) is authoritative if the texts differ. Sec
 
 | Question | Where to look |
 |---|---|
-| How do I run a program? | [English guide](guide.en.md) and [diagnostics](诊断.en.md) |
+| How do I run a program? | [English guide](guide.en.md), [commands](commands.en.md) and [diagnostics](诊断.en.md) |
+| Where are the APIs? | [Standard library and syntax](reference.en.md) and [extension packages](extensions.en.md) |
 | How does a program parse and type-check? | [Source and tokens](#2-source-and-tokens), [types and values](#3-types-and-values) |
 | When is an argument read or written back? | [Evaluation](#4-evaluation), [contracts](#5-calls-contracts-and-write-back), [failures](#6-failures-and-resources) |
 | Which decisions may change? | [Tables, expectations and workflows](#7-tables-expectations-and-workflows) |
 | What can a host observe or restrict? | [Concurrency and memory](#8-concurrency-and-memory), [capabilities and targets](#9-capabilities-targets-and-interfaces), [migration](#10-conformance-and-migration) |
+
+For names such as `版本` that can also refer to a command, `qimo 说明 版本 --词目 --en` selects the metadata field and `qimo 帮助 版本 --en` selects the command. The glossary includes contextual words. Inclusion alone does not reserve a name.
 
 ## 1 Scope and conformance
 
@@ -255,7 +258,8 @@ The path and the interface type determine whether execution can continue. An err
 Databases, cursors, connections, listeners, streams and channels have lifetimes. Copying a handle still designates the same underlying object. Resources cannot escape a call by return, storage in ordinary containers, capture by closures or snapshots through `原值`.
 
 - `使用 a = …，b = … { … }` opens resources from left to right. Each initializer can use earlier resources. If one fails, close those already opened in reverse order before entering failure handling. Reverse-order cleanup also applies at normal block exit and on `返回`, `跳出` and `继续`. `资源检查` applies stricter checks to manual lifetimes.
-- `事务 库 { … }` uses an open database and cannot nest on that database. **Only reaching the end of the block naturally attempts a commit.** An early return, including a success receipt, a loop jump leaving the block or a propagated failure rolls back. A failure handled entirely inside the block does not cause automatic rollback.
+- `事务 库 { … }` uses an open database and cannot nest on that database. **Only reaching the end of the block naturally attempts a commit.** An early return, including a success receipt, a loop jump leaving the block or a propagated failure rolls back. Handling an ordinary business failure inside the block, such as a rejected integer conversion, still allows a commit.
+- If `执行SQL` or `查询SQL` fails on the managed connection, the runtime marks the transaction for rollback. Even when the code handles the error and reaches the end, the transaction rolls back and takes its failure path. Run `qimo 测试 示例/调拨.qm` to check these cases in the [stock transfer example](../示例/调拨.qm).
 - `失败还原` restores mutable parameter values. Database transactions govern database writes. A later failure cannot undo an earlier commit, a file write or a message already sent. External effects require their own recovery protocols.
 
 ## 7 Tables, expectations and workflows

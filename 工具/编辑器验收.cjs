@@ -2,15 +2,18 @@
 const {spawn,execFileSync}=require('node:child_process')
 const fs=require('node:fs'), os=require('node:os'), path=require('node:path')
 const assert=require('node:assert/strict')
-const [bin,exe,dev=path.resolve('编辑器/VSCode')]=process.argv.slice(2).map(p=>path.resolve(p))
-if(!bin||!exe) throw Error('node 工具/编辑器验收.cjs Code的绝对路径 qimo的路径 [扩展开发目录]')
+const inputs=process.argv.slice(2)
+const english=inputs.at(-1)==='--en'
+if(english)inputs.pop()
+const [bin,exe,dev=path.resolve('编辑器/VSCode')]=inputs.map(p=>path.resolve(p))
+if(!bin||!exe) throw Error('node 工具/编辑器验收.cjs Code的绝对路径 qimo的路径 [扩展开发目录] [--en]')
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'qimo-vscode-'))
 const profile=path.join(root,'profile'), demo=path.join(root,'demo')
 const extensions=path.join(root,'extensions')
 const record=path.join(root,'result.log')
 for(const f of [path.join(profile,'User'),extensions,demo])fs.mkdirSync(f,{recursive:true})
 fs.writeFileSync(path.join(profile,'User/settings.json'),JSON.stringify({
-    'qimo.executable':exe,'telemetry.telemetryLevel':'off','extensions.autoUpdate':false,
+    'qimo.executable':exe,'qimo.englishDiagnostics':english,'telemetry.telemetryLevel':'off','extensions.autoUpdate':false,
     'extensions.autoCheckUpdates':false,'update.mode':'none','workbench.startupEditor':'none',
     'git.enabled':false,'chat.disableAIFeatures':true
 }))
@@ -24,7 +27,7 @@ const native=JSON.parse(execFileSync(exe,['版本','--json'],{windowsHide:true})
 const args=['--new-window','--disable-workspace-trust','--disable-updates','--disable-extensions','--skip-release-notes','--skip-welcome',
     '--user-data-dir='+profile,'--extensions-dir='+extensions,
     '--extensionDevelopmentPath='+dev,'--extensionTestsPath='+path.resolve(__dirname,'../编辑器/VSCode/test.cjs'),demo]
-const env={...process.env,QIMO_VSCODE_TEST:root,QIMO_VSCODE_DEBUG:native?'1':'0'}
+const env={...process.env,QIMO_VSCODE_TEST:root,QIMO_VSCODE_EN:english?'1':'0',QIMO_VSCODE_DEBUG:native?'1':'0'}
 delete env.ELECTRON_RUN_AS_NODE
 delete env.VSCODE_IPC_HOOK_CLI
 const child=spawn(bin,args,{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']})

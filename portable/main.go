@@ -691,17 +691,29 @@ func (frontEnd compiler) check(cmd string, argv []string) error {
 	return err
 }
 
-func command(argv []string) error {
+// A command's help flag must immediately follow its name. Arguments after
+// the project path belong to the program, including --help and --en.
+func helpAlias(argv []string) []string {
 	if len(argv) == 0 {
-		argv = []string{"帮助"}
+		return []string{"帮助"}
 	}
 	if argv[0] == "--help" || argv[0] == "-h" {
-		argv = append([]string{"帮助"}, argv[1:]...)
-	} else if len(argv) == 2 && argv[0] != "帮助" && (argv[1] == "--help" || argv[1] == "-h") {
-		argv = []string{"帮助", argv[0]}
+		return append([]string{"帮助"}, argv[1:]...)
 	}
-	if len(argv) > 1 && argv[0] == "--en" && (checkCommand(argv[1]) || argv[1] == "说明" || argv[1] == "语言服务") {
-		argv = append(append([]string(nil), argv[1:]...), "--en")
+	if len(argv) >= 2 && argv[0] != "帮助" && (argv[1] == "--help" || argv[1] == "-h") {
+		return append([]string{"帮助", argv[0]}, argv[2:]...)
+	}
+	return argv
+}
+
+func command(argv []string) error {
+	if len(argv) > 1 && argv[0] == "--en" {
+		args := helpAlias(argv[1:])
+		if checkCommand(args[0]) || args[0] == "说明" || args[0] == "语言服务" || args[0] == "帮助" {
+			argv = append(append([]string(nil), args...), "--en")
+		}
+	} else {
+		argv = helpAlias(argv)
 	}
 	cmd := argv[0]
 	if cmd == "版本" || cmd == "--version" {

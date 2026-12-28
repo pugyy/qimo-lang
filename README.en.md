@@ -6,6 +6,10 @@
 
 **[Try Qimo in your browser](https://pugyy.github.io/qimo-lang/#borrow)** · [Get V1.0.0](https://github.com/pugyy/qimo-lang/releases/tag/v1.0.0%2Bbuild.20261228) · [Hands-on guide](docs/guide.en.md) · [Language specification](docs/spec.en.md) · [简体中文](README.md)
 
+[Standard library and syntax](docs/reference.en.md) · [Command reference](docs/commands.en.md) · [Extension packages](docs/extensions.en.md) · [Diagnostics](docs/诊断.en.md)
+
+For offline help, try `qimo 说明 保证 --en` for the guarantee clause or `qimo 帮助 变更 --en` for the change report command.
+
 ## Video tutorials
 
 | Episode | English · YouTube | 中文 · Bilibili | Follow along |

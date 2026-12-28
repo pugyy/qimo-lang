@@ -16,6 +16,54 @@ function save(file, text) {
     return target
 }
 
+// 同一份源码在两种语言下各查一次。补全后再问悬停和签名，覆盖随行会话的续查。
+function sendHelpQueries(send) {
+    const uri = pathToFileURL(temp('调用提示.qm')).href
+    const lines = ['# 取出指定位置的字符','函数 取字（源：文本，始：整数） → 文本',
+        '    要求 始 >= 0','{ 返回 截取（源，始，1） }','输出（取字（“🙂契”，1））']
+    const at = (line,token) => ({textDocument:{uri},position:{line,character:lines[line].indexOf(token)}})
+    send('textDocument/didOpen',{textDocument:{uri,languageId:'qimo',version:7,text:lines.join('\r\n')}})
+    send('textDocument/completion',at(3,'截取'),'提示')
+    send('textDocument/hover',at(3,'截取'),'内置')
+    send('textDocument/signatureHelp',at(3,'始'),'内置签名')
+    send('textDocument/hover',at(2,'要求'),'契约')
+    send('textDocument/hover',at(4,'取字'),'注释')
+    send('textDocument/signatureHelp',at(4,'1'),'用户签名')
+    send('textDocument/didClose',{textDocument:{uri}})
+}
+function checkHelp(replies,en) {
+    const items = replies.get('提示')
+    const detail = name => items.find(item=>item.label===name).detail
+    const builtIn = replies.get('内置签名')
+    assert.match(detail('截取'),/^截取（文本，起点，个数） → 文本   /)
+    assert.match(detail('截取'),en ? /substring/i : /起点从 0 开始/)
+    assert.equal(replies.get('内置').contents.value,detail('截取'))
+    assert.equal(builtIn.signatures[0].label,detail('截取'))
+    assert.deepEqual(builtIn.signatures[0].parameters.map(p=>p.label),['文本','起点','个数'])
+    assert.equal(builtIn.activeParameter,1)
+    const contract = replies.get('契约').contents.value
+    assert.match(contract,en ? /precondition/i : /函数执行前检查输入/)
+    const catalog=spawnSync(tool,['说明','目录','--json',...(en?['--en']:[])],
+        {windowsHide:true,encoding:'utf8',timeout:30000,maxBuffer:2<<20})
+    if(catalog.error) throw catalog.error
+    assert.equal(catalog.status,0,catalog.stderr)
+    const expected=JSON.parse(catalog.stdout).items
+    for(const {name,summary} of expected) {
+        const found=items.filter(item=>item.label===name)
+        assert.equal(found.length,1,name)
+        assert.equal(found[0].detail,summary,name)
+    }
+    assert.equal(detail('要求'),contract)
+    if (en) {
+        assert.match(detail('列表'),/elements/i)
+        assert.equal(items.filter(item=>item.label==='列表').length,1)
+    }
+    assert.match(replies.get('注释').contents.value,/取出指定位置的字符/)
+    assert.match(detail('取字'),/取字.*源.*文本.*始.*整数/)
+    assert.equal(replies.get('用户签名').signatures[0].label,detail('取字'))
+    assert.equal(replies.get('用户签名').activeParameter,1)
+}
+
 function languageServer() {
     const frames = []
     const send = (method, params, id) => {
@@ -44,6 +92,7 @@ function languageServer() {
     change(6,[{text}])
     send('textDocument/didClose',{textDocument:{uri}})
     send('workspace/symbol',{query:''},6)
+    sendHelpQueries(send)
     send('shutdown',{},7)
     send('exit',{})
     const r = spawnSync(tool, ['语言服务','--en'], {input:frames.join(''), timeout:30000,windowsHide:true})
@@ -76,6 +125,7 @@ function languageServer() {
     assert.deepEqual(replies.get(5),[])
     assert.deepEqual(replies.get(6),[])
     assert.equal(replies.get(7),null)
+    checkHelp(replies,true)
     console.log('通过  语言服务、UTF-16、CRLF、折叠、符号与错误恢复')
 }
 
@@ -114,6 +164,7 @@ function workspaceService() {
     send('textDocument/rename',{...at,newName:'减少'},10)
     change(4,[{text:src}])
     send('textDocument/prepareRename',at,11)
+    sendHelpQueries(send)
     send('shutdown',{},12)
     send('exit',{})
     const r = spawnSync(tool, ['语言服务'], {input:frames.join(''), timeout:30000, windowsHide:true})
@@ -144,6 +195,8 @@ function workspaceService() {
     assert.deepEqual(replies.get(9),[])
     assert.equal(replies.get(10).code,-32801)
     assert.deepEqual(replies.get(11),decl)
+    checkHelp(replies,false)
+    console.log('通过  中英文内置补全、契约悬停、参数签名与用户注释')
     assert.equal(fs.readFileSync(temp('甲项目/调用.qm'),'utf8'),client)
     console.log('通过  增量同步、多根工作区、跨模块重命名、冲突拒绝与失步恢复')
 }

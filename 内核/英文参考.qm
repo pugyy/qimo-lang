@@ -1,0 +1,522 @@
+# 命令行、语言服务与英文参考共用词义。用法、签名、选项仍由中文目录给出。
+函数 词义英文（名：文本） → 文本 {
+    # 上下文词和语法
+    若 名 == “真” { 返回 "Boolean true. Use it as a condition or a Boolean table input." }
+    若 名 == “假” { 返回 "Boolean false. Both literals have type 布尔." }
+    若 名 == “非” { 返回 "Negate a Boolean expression." }
+    若 名 == “且” { 返回 "Logical AND. Evaluate the right operand only if the left operand is true." }
+    若 名 == “或” { 返回 "Logical OR. Evaluate the right operand only if the left operand is false." }
+    若 名 == “在” { 返回 "Introduce the collection or range of a loop. Iteration uses a snapshot from the start of the loop." }
+    若 名 == “为” { 返回 "Assign a module alias. In a table filter this word also introduces the value to match." }
+    若 名 == “需要” { 返回 "Limit the capabilities of an operation. Include the effects of operations it can call." }
+    若 名 == “文件” { 返回 "Declare file access. The runner still decides which files are accessible." }
+    若 名 == “终端” { 返回 "Declare console access, including standard input and output." }
+    若 名 == “网络” { 返回 "Declare network operations. Host policy determines which connections are available." }
+    若 名 == “窗口” { 返回 "Declare window and control operations. Desktop applications require the native Windows runtime." }
+    若 名 == “时钟” { 返回 "Declare access to the host clock, timers and sleep operations." }
+    若 名 == “删除” { 返回 "Declare the additional permission needed to delete a file." }
+    若 名 == “进程” { 返回 "Declare the ability to start external tools. The default isolated runner does not grant this capability." }
+    若 名 == “密码服务” { 返回 "Declare access to secure random bytes and the seal and open operations." }
+    若 名 == “版本” { 返回 "Set the version in the program metadata. Use qimo 版本 to inspect the toolchain version." }
+    若 名 == “作者” { 返回 "Record the author in the program metadata." }
+    若 名 == “版权” { 返回 "Set a copyright notice in the program metadata." }
+    若 名 == “说明” { 返回 "Write a short description in the program metadata. Use qimo 帮助 说明 for help on the command." }
+    若 名 == “图标” { 返回 "Select an icon file inside the project." }
+    若 名 == “则” { 返回 "Introduce the result of a matching rule row." }
+    若 名 == “因” { 返回 "Give a reason for a rule result. An external expectation can check both the value and its reason." }
+    若 名 == “据” { 返回 "Give the reason for a compact table row or annotate a workflow transition." }
+    若 名 == “满” { 返回 "Match inputs greater than or equal to the lower bound." }
+    若 名 == “未满” { 返回 "Match inputs strictly below the upper bound." }
+    若 名 == “超过” { 返回 "Match inputs strictly above the lower bound." }
+    若 名 == “至多” { 返回 "Match inputs less than or equal to the upper bound." }
+    若 名 == “至” { 返回 "Specify a closed interval in a table condition. Both endpoints are included. The range function 范围 excludes its end." }
+    若 名 == “约定” { 返回 "State a required result, reason or trend in a separate .qmc file." }
+    若 名 == “起点” { 返回 "Declare the initial state of a workflow." }
+    若 名 == “终点” { 返回 "Declare a terminal state of a workflow." }
+    若 名 == “经” { 返回 "Name the action that triggers a transition from the state on the left to the destination." }
+    若 名 == “边界” { 返回 "Select boundary samples based on the parameter type. Passing the samples covers only those values." }
+    若 名 == “随机” { 返回 "Generate repeatable test cases from a seed and a count. Supply an optional pair of bounds for a numeric domain." }
+    若 名 == “限时” { 返回 "Set a time limit in milliseconds for a task group. Cancellation depends on cooperative checks." }
+    若 名 == “中” { 返回 "Separate the source table from the filter and grouping clauses of an aggregation." }
+    若 名 == “按” { 返回 "Choose the column used to group rows before summing amounts." }
+    若 名 == “汇总” { 返回 "Choose the amount column to sum for each group." }
+    若 名 == “升序” { 返回 "Order groups from the smallest total to the largest." }
+    若 名 == “降序” { 返回 "Order groups from the largest total to the smallest." }
+    # 声明与作用域
+    若 名 == “引入” { 返回 "Import a module and use its public names directly, or give it an alias with 为 and qualify the names. Relative paths start at the importing module." }
+    若 名 == “私有” { 返回 "Keep a function, operation or constant private to its declaring module." }
+    若 名 == “常量” { 返回 "Define a constant evaluated at compile time. Its initializer can use literals, earlier constants and permitted constant expressions." }
+    若 名 == “令” { 返回 "Bind a name to an initial value. The compiler infers its type unless you supply one. Add 可变 to allow reassignment." }
+    若 名 == “可变” { 返回 "Make a binding writable or mark an operation parameter and its argument for write-back. Mutable arguments must name distinct writable locals. Their values are read after all ordinary arguments have been evaluated." }
+    若 名 == “函数” { 返回 "Declare a pure function. It can update its own local values but cannot perform I/O or change external state." }
+    若 名 == “操作” { 返回 "Declare an operation that can perform external effects or accept mutable parameters. Use 需要 to limit its capabilities. Omitting the result type means it returns 空." }
+    若 名 == “函数值” { 返回 "Describe a pure function value. The last type is the result and all preceding types are inputs. A single type describes a function with no arguments." }
+    若 名 == “绑定” { 返回 "Create a function value by fixing leading arguments of a pure function. Bound arguments are saved by value, and the remaining arguments can be bound later." }
+    若 名 == “函” { 返回 "Create an anonymous pure function from an expression. The closure captures the values of the outer bindings it uses when it is created." }
+    若 名 == “返回” { 返回 "End the current call after evaluating the return expression. On normal return, applicable postconditions run before mutable arguments are written back." }
+    若 名 == “结构” { 返回 "Declare a record with named, typed fields. Updating a field through a mutable binding leaves earlier snapshots unchanged." }
+    若 名 == “枚举” { 返回 "Declare a finite set of named values. Qualify each member with its enum type." }
+    若 名 == “成员” { 返回 "Return a list of all members of an enum or all states of a workflow." }
+    若 名 == “试枚举” { 返回 "Look up an enum member or workflow state by its unqualified text name. Return a success receipt with the typed value or a failure for an unknown name." }
+    若 名 == “联合” { 返回 "Declare a tagged union whose variants can carry different fields. Use 分辨 to match each variant and bind its payload." }
+    若 名 == “分支” { 返回 "Name the JSON field that identifies a tagged union variant. The decoder uses this tag to select the fields and types to check." }
+    若 名 == “布尔” { 返回 "Represent true or false as 真 or 假. Conditions require a Boolean. The logical operators 且 and 或 short-circuit." }
+    若 名 == “空” { 返回 "Indicate that a call returns no value. Use 返回 空 to return early from such a call." }
+    若 名 == “权限” { 返回 "Set the capability ceiling for the main entry point. This declaration does not grant operating system access." }
+    若 名 == “测试权限” { 返回 "Set a separate capability ceiling for the test entry point. An empty declaration permits no external capabilities." }
+    若 名 == “铭牌” { 返回 "Declare application metadata on the first nonempty line of the entry file. Supply a name and a version with three or four components. You may also give the author, copyright, description and an ICO file within the project." }
+    # 分支与错误处理
+    若 名 == “若” { 返回 "Evaluate a Boolean condition and run the selected branch. Chain further conditions with 否则 若." }
+    若 名 == “否则” { 返回 "Provide the alternative branch of a conditional or handle a failure from 接, 使用 or 事务." }
+    若 名 == “当” { 返回 "Repeat a block while its Boolean condition holds. The condition is checked before each iteration, including the first. In a decision table this word also introduces a row." }
+    若 名 == “遍历” { 返回 "Iterate over a snapshot taken on entry. Two loop names bind a zero-based index and an element for a sequence. Dictionaries visit sorted keys and optionally bind each corresponding value." }
+    若 名 == “跳出” { 返回 "Break out of the innermost loop. A positive integer literal selects how many enclosing loops to leave." }
+    若 名 == “继续” { 返回 "Skip the rest of this iteration. An optional positive integer literal selects the loop to continue, counting outward from one." }
+    若 名 == “分辨” { 返回 "Match a Boolean, enum, workflow state, tagged union, option or receipt. Cover each case exactly once. Only the selected arm runs, and expression arms must agree on the result type." }
+    若 名 == “回执” { 返回 "Represent a recoverable outcome carrying either a success value or a text failure reason. Handle it with 接 or 分辨, or return a compatible receipt to the caller." }
+    若 名 == “成功” { 返回 "Wrap a value in a success receipt. Its type determines the payload type of the receipt." }
+    若 名 == “失败” { 返回 "Construct a failure receipt carrying a text reason. The expected receipt type determines the type of a successful result." }
+    若 名 == “接” { 返回 "Bind the success value of a receipt. An explicit failure branch must leave the current path. A call that returns a receipt can omit the branch to propagate the failure." }
+    若 名 == “可选” { 返回 "Represent a value that may be absent. Absence is distinct from zero, false and empty text." }
+    若 名 == “有值” { 返回 "Wrap a supplied value as the present case of an option." }
+    若 名 == “缺值” { 返回 "Construct the absent case of an option for the specified payload type." }
+    若 名 == “已填” { 返回 "Test whether an option contains a value. Zero, false and empty text all count as present." }
+    若 名 == “取或” { 返回 "Return the value of a present option or the supplied default if absent. Both arguments are evaluated even when the option is present." }
+    若 名 == “使用” { 返回 "Acquire resources in order and release them in reverse order on scope exit. If acquisition fails, release earlier resources before handling or propagating the failure." }
+    若 名 == “终止” { 返回 "Report an error and abort execution. You can supply an error code and an explicit file, line and column. A receipt handler cannot catch this abort." }
+    若 名 == “退出程序” { 返回 "Exit the program with the specified integer status. Tests cannot call this operation directly or indirectly." }
+    # 契约与测试
+    若 名 == “要求” { 返回 "Check a precondition before entering the body. Preconditions run in source order. A false condition aborts the call before any parameter write-back." }
+    若 名 == “保证” { 返回 "Check a postcondition on normal return. For receipts the default clause checks only success. Use 保证 失败时 for a failure receipt." }
+    若 名 == “原值” { 返回 "Evaluate a pure expression using the parameter values at call entry. Evaluation happens only when a postcondition needs the expression, so short-circuiting still applies." }
+    若 名 == “结果” { 返回 "Refer to the return value in a postcondition. For a successful receipt, this name denotes the unwrapped payload." }
+    若 名 == “失败时” { 返回 "Restrict a postcondition to failure receipts, including failures propagated by 接. Mutable arguments still receive updates unless the operation declares 失败还原." }
+    若 名 == “失败还原” { 返回 "Restore all mutable parameters to their entry values before checking failure postconditions. This applies to synchronous operations returning receipts and does not undo external effects." }
+    若 名 == “失败原因” { 返回 "Read the text reason from a failure receipt inside a 保证 失败时 clause." }
+    若 名 == “断言” { 返回 "Check a Boolean assertion at the point where it appears. A false assertion aborts execution and reports the source location." }
+    若 名 == “测试” { 返回 "Declare a named test block. The test entry point runs these blocks independently of the main program." }
+    若 名 == “穷举” { 返回 "Exercise a function over combinations from finite input domains. Skip candidates that fail its preconditions and check postconditions on the rest. The test fails if no candidate qualifies." }
+    若 名 == “穷举分区” { 返回 "Check representative inputs from the decision table partitions selected by the column conditions." }
+    # 规则与流程
+    若 名 == “规则” { 返回 "Declare a decision table using 当, 则 and 因. Each row supplies a result and a reason. The compiler rejects missing or overlapping cases." }
+    若 名 == “判表” { 返回 "Declare a decision table in compact row form. Each input combination must match exactly one row, which supplies the result and its reason." }
+    若 名 == “任意” { 返回 "Match the entire legal domain of one input column in a rule, decision table, expectation or partition test." }
+    若 名 == “依据” { 返回 "Return the reason text from the row selected by a decision table call." }
+    若 名 == “反推” { 返回 "Find input regions that yield a specified decision table result. Use 任意 for columns you want to leave unrestricted." }
+    若 名 == “随” { 返回 "Declare a trend constraint on a decision table output as one input varies. The compiler checks the whole domain while holding other inputs fixed." }
+    若 名 == “不增” { 返回 "Require a nonincreasing result as the selected input increases. Equal successive results are allowed." }
+    若 名 == “不减” { 返回 "Require a nondecreasing result as the selected input increases. Boolean order places false before true." }
+    若 名 == “不变” { 返回 "Require the result to stay constant as one input varies and the others stay fixed. Different rows may give different reasons for the same result." }
+    若 名 == “每步变化不超过” { 返回 "Bound the absolute change in the result between adjacent legal input values. At fixed-point precision two, one step is 0.01." }
+    若 名 == “流程” { 返回 "Declare a finite workflow with one start state, named transitions and terminal states. Every state must be reachable from the start and able to reach a terminal state." }
+    若 名 == “可做” { 返回 "List the action names available from the current workflow state." }
+    若 名 == “推进” { 返回 "Apply an action to the current workflow state. Return a receipt with the next state or a reason the transition failed. The caller decides whether to store the next state." }
+    若 名 == “已结束” { 返回 "Test whether the given workflow state is terminal." }
+    若 名 == “最短路径” { 返回 "Find the shortest sequence of actions between two states in the same workflow. The success receipt contains an empty list if the states coincide. An unreachable target yields a failure receipt." }
+    # 数值与单位
+    若 名 == “单位” { 返回 "Declare a distinct unit of measure. Addition and comparison require matching dimensions. Multiplication and division combine and cancel units." }
+    若 名 == “数量” { 返回 "Extract the numeric value from a simple or compound quantity without rescaling it. The result keeps its integer, floating-point or fixed-point type." }
+    若 名 == “整数” { 返回 "Parse text as a signed 64-bit integer. Invalid or out-of-range input aborts execution. Use 试整数 for recoverable input errors." }
+    若 名 == “是整数” { 返回 "Test whether text represents a signed integer within the 64-bit range. Invalid input returns false." }
+    若 名 == “试整数” { 返回 "Convert text or a unitless fixed-point value to a signed 64-bit integer. Return a failure receipt for invalid text, a fractional value or overflow." }
+    若 名 == “整除” { 返回 "Divide two integers and truncate the quotient toward zero. A zero divisor or an unrepresentable quotient aborts execution." }
+    若 名 == “绝对值” { 返回 "Return the absolute value with its type and units unchanged. The minimum signed 64-bit integer overflows because its positive counterpart is out of range." }
+    若 名 == “小数” { 返回 "Parse text or convert a number to double precision. Integer conversion must be exact and preserves any units." }
+    若 名 == “试小数” { 返回 "Parse text as a finite floating-point number. Return a failure receipt if the text cannot be converted." }
+    若 名 == “小数位型” { 返回 "Return the raw IEEE 754 binary64 bit pattern as a signed 64-bit integer. This preserves the distinction between positive and negative zero." }
+    若 名 == “定点” { 返回 "Construct an exact decimal with up to 38 digits and 18 fractional places. Numeric literals are read directly from their decimal spelling, including percentages. Use 试定点 for text supplied at runtime." }
+    若 名 == “试定点” { 返回 "Parse text into a fixed-point decimal. Return a failure receipt for invalid syntax or a value outside the supported precision." }
+    若 名 == “定点文本” { 返回 "Format a fixed-point value with the requested number of decimal places and no unit suffix. Trailing zeros are added as needed. If digits would be lost, round explicitly first." }
+    若 名 == “舍入” { 返回 "Round a fixed-point value to 0 through 18 decimal places, preserving units. Choose nearest with ties away from zero or ties to even, ceiling, floor, truncation or rounding away from zero." }
+    若 名 == “约乘” { 返回 "Multiply integer or fixed-point quantities and round the final product once to the requested scale. The result is fixed-point with the product dimension." }
+    若 名 == “约除” { 返回 "Divide integer or fixed-point quantities and round the quotient once at the requested scale. The result is fixed-point with the quotient dimension. A zero divisor aborts execution." }
+    若 名 == “分摊” { 返回 "Split a total using nonnegative integer weights with a positive sum. Allocate remaining ticks by largest remainder, breaking ties in input order. For a negative total, negate each share." }
+    若 名 == “精度” { 返回 "Specify 0 through 18 decimal places for a fixed-point table column or result. The scaled value must fit in a signed 64-bit integer." }
+    若 名 == “按刻度” { 返回 "Interpret an integer as a fixed-point value at the specified scale. At scale two, 1234 represents 12.34." }
+    若 名 == “试刻度” { 返回 "Convert a fixed-point quantity to a unitless signed 64-bit count of ticks at the requested scale. Return a failure receipt if rounding would be needed or the count would overflow." }
+    若 名 == “人民币” { 返回 "Format an integer number of fen as a yuan amount with two decimal places and the suffix 元." }
+    若 名 == “解析金额” { 返回 "Parse a yuan amount into an integer number of fen. The leading yuan sign and trailing 元 are optional. Invalid text, more than two fractional digits or overflow produce a failure receipt." }
+    若 名 == “折后分” { 返回 "Compute the amount payable in fen at a rate of 0 to 10,000 basis points. A rate of 8,000 charges 80 percent of the original price. Half-fen ties round away from zero." }
+    若 名 == “换算时间” { 返回 "Convert an integer duration between 毫秒, 秒, 分钟, 小时 and 天. The result must be an exact integer in the target unit." }
+    若 名 == “换算距离” { 返回 "Convert an integer distance between 毫米, 厘米, 米 and 公里. 千米 is another name for 公里. The result must be an exact integer in the target unit." }
+    # 列表与字典
+    若 名 == “列表” { 返回 "Store an ordered sequence of elements of one type. Indices start at zero. Supply an element type when an empty list has no other type context." }
+    若 名 == “字典” { 返回 "Store values of one type under text keys. Indexing returns an option so a missing key is distinct from a stored zero or empty string." }
+    若 名 == “长度” { 返回 "Count Unicode code points in text, bytes in a byte string, elements in a list or entries in a dictionary." }
+    若 名 == “范围” { 返回 "Generate consecutive integers from the inclusive start to the exclusive end. A start at or above the end gives an empty range. In exhaustive tests the bounds can carry the same unit." }
+    若 名 == “追加” { 返回 "Append one element to a mutable list. Earlier snapshots keep their original length and contents." }
+    若 名 == “置” { 返回 "Replace the element at an existing zero-based index in a mutable list. An out-of-bounds index aborts execution." }
+    若 名 == “插入” { 返回 "Insert an element before the given index in a mutable list. An index equal to the length appends the element. Other out-of-range positions abort execution." }
+    若 名 == “移除” { 返回 "Remove a list element by index or a dictionary entry by key. Return the old value as an option. An invalid index or missing key leaves the container unchanged and returns absence." }
+    若 名 == “弹出” { 返回 "Remove and return the last element of a mutable list as an option. An empty list yields absence." }
+    若 名 == “扩入” { 返回 "Append all elements of a list of the same type in order. A list can extend itself using a snapshot of its original elements." }
+    若 名 == “清空” { 返回 "Remove every element or entry from a mutable list or dictionary. Existing snapshots keep their contents." }
+    若 名 == “更新” { 返回 "Return a new list with one element replaced at an existing index. The input list stays unchanged. An invalid index aborts execution." }
+    若 名 == “改写” { 返回 "Return a new record with one named field replaced. Supply the field name directly and a replacement of the declared field type." }
+    若 名 == “查项” { 返回 "Look up a list element, byte or text code point by zero-based index. A negative or out-of-range index yields an absent option." }
+    若 名 == “查键” { 返回 "Look up a dictionary entry by text key. Return an option containing the stored value or indicating that the key is absent." }
+    若 名 == “取值” { 返回 "Return the value stored under a dictionary key or a default of the same type. The default expression is evaluated even when the key exists." }
+    若 名 == “记入” { 返回 "Insert a text key and value into a mutable dictionary or replace the value already stored under that key." }
+    若 名 == “键集” { 返回 "Return a new list of dictionary keys in sorted order." }
+    若 名 == “子列” { 返回 "Return a new list containing the requested number of elements from a zero-based start. The entire slice must fit within the input." }
+    若 名 == “拼列” { 返回 "Concatenate two lists of the same element type into a new list, preserving their order." }
+    若 名 == “铺开” { 返回 "Flatten one level of a nested list while preserving the order of the inner lists and their elements." }
+    若 名 == “排序” { 返回 "Return a new list in ascending order or supply a pure comparator that reports whether its first argument strictly precedes its second. The sort is stable, so equivalent elements keep their original order." }
+    若 名 == “映射” { 返回 "Apply a pure function to each list element and return a new list of results in input order. The result element type can differ from the input type." }
+    若 名 == “归并” { 返回 "Fold a list from left to right, passing the accumulator and each element to a pure function. An empty list returns the initial accumulator." }
+    若 名 == “筛选” { 返回 "Return a new list of the elements for which a pure predicate returns true, preserving their original order." }
+    若 名 == “试映射” { 返回 "Apply a pure function returning a receipt to each list element. Return the collected success values in order or report the first failure with its one-based position." }
+    # 文本与中文处理
+    若 名 == “文本” { 返回 "Convert a value to its display text. Records retain their field names. The compiler rejects tasks, task groups and resource handles." }
+    若 名 == “字符” { 返回 "Convert a Unicode scalar value to one character of text. Surrogates and values outside U+0000 through U+10FFFF cause an abort." }
+    若 名 == “码点” { 返回 "Return the integer Unicode code point of exactly one character. Empty text or multiple code points cause an abort." }
+    若 名 == “字节长度” { 返回 "Count the bytes in the UTF-8 encoding of the text. A single code point may occupy several bytes." }
+    若 名 == “分行” { 返回 "Split text at LF or CRLF line endings. Empty input yields no lines, and a final line ending adds no extra line." }
+    若 名 == “分割” { 返回 "Split on a literal separator, retaining empty fields between adjacent separators and after a trailing one. An empty separator splits the text into Unicode code points." }
+    若 名 == “拼接” { 返回 "Join a list of strings with the separator between successive items. An empty list yields empty text." }
+    若 名 == “截取” { 返回 "Extract a substring by zero-based start and count, both measured in Unicode code points. An out-of-bounds range aborts execution." }
+    若 名 == “包含” { 返回 "Test whether the first string contains the second as a literal substring. An empty substring matches." }
+    若 名 == “开头” { 返回 "Test whether the text starts with the given literal prefix. The comparison is case-sensitive." }
+    若 名 == “结尾” { 返回 "Test whether the text ends with the given literal suffix. The comparison is case-sensitive." }
+    若 名 == “替换” { 返回 "Replace nonoverlapping occurrences of a literal substring. An empty search string inserts the replacement between successive code points." }
+    若 名 == “去空白” { 返回 "Trim leading and trailing characters from U+0000 through U+0020. Fullwidth spaces remain in the text." }
+    若 名 == “大写” { 返回 "Convert characters with an uppercase mapping to uppercase. Other characters retain their original spelling." }
+    若 名 == “小写” { 返回 "Convert characters with a lowercase mapping to lowercase. Other characters retain their original spelling." }
+    若 名 == “转拼音” { 返回 "Transliterate supported Chinese characters to pinyin with tone marks, separating adjacent readings with spaces. The lookup uses one reading per character, so review names and context-dependent pronunciations." }
+    若 名 == “分词” { 返回 "Tokenize text using the longest matching entry in the optional word list. Otherwise group runs of ASCII letters, digits and underscores, and take other characters one at a time. Skip ASCII whitespace." }
+    若 名 == “转简体” { 返回 "Convert supported characters to Simplified Chinese. Review proper names and characters with multiple possible mappings." }
+    若 名 == “转繁体” { 返回 "Convert supported characters to Traditional Chinese. Review proper names and characters with multiple possible mappings." }
+    若 名 == “正则匹配” { 返回 "Search the first argument for a match of the regular expression in the second. No match yields a successful false result. An invalid pattern yields a failure receipt." }
+    若 名 == “正则查找” { 返回 "Return the full text of each nonoverlapping regular expression match in input order. No match yields an empty list. More than 100,000 matches cause failure." }
+    若 名 == “正则替换” { 返回 "Replace successive regular expression matches using the third argument as a template. Use $& for the whole match, $1 for the first capture and $$ for a literal dollar sign." }
+    # 日期与时间
+    若 名 == “当前时间” { 返回 "Return the local date and time as text with a four-digit year, month, day and 24-hour time to the second." }
+    若 名 == “时间戳” { 返回 "Return the current Unix timestamp in whole seconds since midnight UTC on 1 January 1970." }
+    若 名 == “计时” { 返回 "Read a high-resolution counter in nanoseconds. Subtract two readings to measure elapsed time." }
+    若 名 == “解析日期” { 返回 "Parse the entire input with the supplied calendar pattern and return Unix seconds in UTC. Invalid dates, repeated fields and mismatched separators yield a failure receipt." }
+    若 名 == “日期格式” { 返回 "Format Unix seconds in UTC using yyyy for the year and M, d, H, m and s for month, day, hour, minute and second. Double the latter fields for two digits and enclose literal pattern letters in single quotes." }
+    若 名 == “中文日期” { 返回 "Format Unix seconds as a UTC calendar date in the form yyyy年M月d日. Dates outside years 1 through 9999 cause an abort." }
+    若 名 == “日期加天” { 返回 "Shift a timestamp by a signed number of days, each exactly 86,400 seconds. The resulting UTC date must stay within years 1 through 9999." }
+    若 名 == “暂停” { 返回 "Pause the current task for the requested number of milliseconds, from 0 through 60,000. The wait observes cooperative cancellation." }
+    # 字节与编码
+    若 名 == “字节串” { 返回 "Build an immutable byte string from integers in the range 0 through 255. An invalid byte value aborts execution." }
+    若 名 == “字节列表” { 返回 "Expand a byte string into a list of integers from 0 through 255. Convert at most 4 MiB at a time." }
+    若 名 == “子字节串” { 返回 "Extract bytes by zero-based starting offset and byte count. Negative or out-of-bounds ranges abort execution." }
+    若 名 == “查字节” { 返回 "Find the first occurrence of a byte at or after the starting offset and return its absolute zero-based index. Return -1 for a missing byte, an invalid offset or a target outside 0 through 255." }
+    若 名 == “拼字节串” { 返回 "Concatenate byte strings in list order without separators. The result can contain at most 64 MiB." }
+    若 名 == “编码UTF8” { 返回 "Encode text as UTF-8 bytes without adding a byte order mark. Embedded zero characters are preserved." }
+    若 名 == “解码UTF8” { 返回 "Decode a byte string as strict UTF-8. Invalid or incomplete sequences yield a failure receipt." }
+    若 名 == “编码文本” { 返回 "Encode text using UTF-8, UTF-8-BOM, UTF-16, UTF-16LE, UTF-16BE, GB18030, GBK, Big5 or ASCII. A character that the encoding cannot represent causes failure." }
+    若 名 == “解码文本” { 返回 "Decode bytes using the named character encoding. The 自动 mode recognizes UTF-8 and byte-order-marked UTF-16. Specify legacy encodings such as GBK explicitly." }
+    若 名 == “大端读取” { 返回 "Read a big-endian integer from 1 through 8 bytes represented as hexadecimal text. The zero-based offset counts bytes, with two hex digits per byte." }
+    若 名 == “大端编码” { 返回 "Encode the low 1 through 8 bytes of an integer as uppercase hexadecimal text, most significant byte first. The second argument sets the width in bytes." }
+    若 名 == “小端读取” { 返回 "Read a little-endian integer from 1 through 8 bytes represented as hexadecimal text. The zero-based offset counts bytes, with two hex digits per byte." }
+    若 名 == “小端编码” { 返回 "Encode the low 1 through 8 bytes of an integer as uppercase hexadecimal text, least significant byte first. The second argument sets the width in bytes." }
+    若 名 == “十六编码” { 返回 "Encode a byte string or the UTF-8 bytes of text as uppercase hexadecimal, using two digits per byte." }
+    若 名 == “十六解码” { 返回 "Decode pairs of hexadecimal digits into UTF-8 text. Odd lengths, invalid digits and incomplete or invalid UTF-8 yield a failure receipt." }
+    若 名 == “解析十六” { 返回 "Parse hexadecimal pairs into a byte string of up to 64 MiB. Arbitrary binary data is allowed." }
+    若 名 == “Base64编码” { 返回 "Encode bytes as a single line of standard Base64 text with padding where required." }
+    若 名 == “Base64解码” { 返回 "Decode standard Base64 text to bytes. Invalid characters, whitespace and incorrect padding cause failure." }
+    若 名 == “字节摘要” { 返回 "Compute the SHA-256 digest of a byte string or of bytes supplied as hexadecimal text. Return the digest as lowercase hexadecimal." }
+    若 名 == “SHA256” { 返回 "Compute the SHA-256 digest of the UTF-8 bytes of the input text and return 64 lowercase hexadecimal digits." }
+    若 名 == “HMAC256” { 返回 "Compute HMAC-SHA-256 using the first text argument as the message and the second as the key. Both use UTF-8 and the result is lowercase hexadecimal." }
+    若 名 == “安全随机” { 返回 "Request 1 through 1,048,576 bytes from the system cryptographic random source. A key for 密封 requires 32 bytes." }
+    若 名 == “密封” { 返回 "Seal a byte string with AES-256-GCM using a 32-byte key and associated data. The result contains a random 12-byte nonce, the ciphertext and a 16-byte authentication tag in that order. Plaintext is limited to 8 MiB and associated data to 1 MiB." }
+    若 名 == “开封” { 返回 "Authenticate and decrypt a sealed byte string using the original key and identical associated data. Authentication failure returns a failure receipt with no plaintext." }
+    若 名 == “压缩文本” { 返回 "Compress up to 8 MiB of UTF-8 text with gzip and return the compressed bytes as Base64 text." }
+    若 名 == “解压文本” { 返回 "Decode Base64 and decompress one gzip member into UTF-8 text. Invalid UTF-8 or output larger than 8 MiB causes failure." }
+    若 名 == “压缩字节” { 返回 "Compress up to 32 MiB of raw bytes into a single gzip member without character conversion." }
+    若 名 == “解压字节” { 返回 "Decompress one gzip member into a byte string, checking the recorded length and CRC. Output is limited to 32 MiB." }
+    # 表格与数据交换
+    若 名 == “读表” { 返回 "Parse CSV text into equal-width rows of text fields. An initial UTF-8 byte order mark is skipped. Quoted fields can contain commas, doubled quotes and line breaks." }
+    若 名 == “读表为” { 返回 "Convert CSV text or a table of text rows into records by matching the header to field names. A unit can appear in a header such as 金额[元]. For optional fields, the default missing marker is empty text and the third argument can replace it." }
+    若 名 == “制表” { 返回 "Serialize a table or list of records as CSV text. Records generate a header and can use a custom missing-value marker. A table supplies its own rows and must have consistent column counts." }
+    若 名 == “表格化” { 返回 "Convert records to a table of text rows with an automatically generated header. The optional second argument sets the missing-value marker. The result can be passed to 写工作簿." }
+    若 名 == “从” { 返回 "Group rows of a text table and summarize amounts in ascending or descending order of the totals. An optional equality filter selects rows before grouping." }
+    若 名 == “分组汇总” { 返回 "Return a table of group names, row counts, totals and averages in yuan. Pass empty text for both filter arguments to include every row. Amounts must be exact to the cent, and ties in the average round away from zero." }
+    若 名 == “读工作簿” { 返回 "Read the first worksheet of an XLSX workbook into text rows. Formula cells cause failure, so convert formulas to values before importing." }
+    若 名 == “合并工作簿” { 返回 "Combine the first worksheets of 1 through 100 XLSX files in the order supplied. Their headers must match exactly and appear once in the result." }
+    若 名 == “写工作簿” { 返回 "Create a new XLSX file with one worksheet of text cells. Supply a nonempty rectangular table with at most 50,000 rows, 1,024 columns and 250,000 cells." }
+    若 名 == “JSON” { 返回 "Serialize a value as JSON text. Record fields become named properties of a JSON object." }
+    若 名 == “校验JSON” { 返回 "Validate one complete JSON value, accepting valid number spellings without converting them to machine numbers. Reject duplicate keys and report errors by byte position. Limits are 16 MiB, 262,144 nodes and 64 levels." }
+    若 名 == “解码” { 返回 "Decode JSON text into the specified target type. Malformed input or a value incompatible with the target type yields a failure receipt." }
+    若 名 == “取JSON” { 返回 "Validate the entire JSON value and return the selected subtree as JSON text. The path contains object keys or zero-based array indices written as text, and an empty path selects the root. Number spellings are preserved, though whitespace and string escapes can change." }
+    若 名 == “取JSON文本” { 返回 "Validate the entire JSON object and return the decoded string in a named top-level field. Numbers in other fields need not fit a machine numeric type." }
+    若 名 == “生成压卷” { 返回 "Build an in-memory ZIP archive from paired lists of entry names and hexadecimal payloads. The result is hexadecimal text. Supply up to 256 entries, at most 16 MiB each and 20 MiB in total before compression." }
+    若 名 == “读取压卷” { 返回 "Read a ZIP archive supplied as hexadecimal text and return a dictionary mapping entry names to hexadecimal contents. The archive may contain up to 256 entries with at most 20 MiB of expanded data in total." }
+    # 终端与程序
+    若 名 == “输出” { 返回 "Print a line to standard output, separating successive values with spaces. Await tasks first and print the result instead of a task or resource handle." }
+    若 名 == “写出” { 返回 "Write text or raw bytes to standard output without appending a newline. Use a pipe or redirected file for binary output." }
+    若 名 == “写诊断” { 返回 "Write a text message to standard error without appending a newline. The receipt reports whether the write succeeded." }
+    若 名 == “标准输入” { 返回 "Read the remaining standard input to end of stream as UTF-8 text, up to 16 MiB. Incomplete or invalid UTF-8 yields a failure receipt." }
+    若 名 == “读入块” { 返回 "Read up to the requested number of bytes from standard input, from 1 through 1,048,576. Consume buffered input first and allow short reads, even inside a UTF-8 character. An empty successful result signals end of stream." }
+    若 名 == “输入” { 返回 "Read a line of text from standard input and remove its line ending. End of input or a read failure produces empty text." }
+    若 名 == “输入行” { 返回 "Read a line from standard input without its line ending. A blank line succeeds with empty text, while end of input or a read error yields a failure receipt." }
+    若 名 == “参数” { 返回 "Return the command-line arguments passed to the program, in order, excluding the executable name." }
+    若 名 == “程序路径” { 返回 "Return the path of the currently running executable." }
+    若 名 == “运行工具” { 返回 "Launch a tool whose absolute path is allowed by QIMO_TOOLS, passing each list item as a separate argument. Return its standard output on success. A nonzero exit yields a failure receipt." }
+    若 名 == “诊断格式” { 返回 "Select diagnostic output mode 0 to reset, 1 for text, 2 for check JSON or 3 for inspection JSON. An optional dictionary supplies hints keyed by diagnostic code." }
+    若 名 == “主动回收” { 返回 "Request garbage collection on the current heap and return the number of managed bytes reclaimed." }
+    若 名 == “内存统计” { 返回 "Return integer counters for the current heap, including managed bytes, cumulative allocation and collection, peak object count and heap limits. Channel statistics cover the process." }
+    # 文件与目录
+    若 名 == “绝对路径” { 返回 "Resolve a path to an absolute path using the current working directory where needed. The target need not exist." }
+    若 名 == “合并路径” { 返回 "Join two path components, inserting a separator where needed. A rooted or drive-qualified second path takes precedence." }
+    若 名 == “路径目录” { 返回 "Return the path prefix through the last slash or backslash, including that separator. Return empty text if there is no separator." }
+    若 名 == “路径文件” { 返回 "Return the name after the last slash or backslash. A trailing separator gives an empty name." }
+    若 名 == “数据目录” { 返回 "Ensure the named application has a directory under Qimo in the current user's local application data folder. Return its path with a trailing separator." }
+    若 名 == “临时文件” { 返回 "Create an empty temporary file and return its path. The file already exists when the call succeeds." }
+    若 名 == “存在” { 返回 "Test whether the host can find a file or directory at the given path." }
+    若 名 == “文件种类” { 返回 "Classify a path as 文件 for a file, 目录 for a directory or 链接 for a reparse point on Windows. 无 means the path was unavailable or invalid." }
+    若 名 == “文件摘要” { 返回 "Compute the SHA-256 digest of the file's raw bytes as lowercase hexadecimal text. Any byte order mark is part of the digest." }
+    若 名 == “建目录” { 返回 "Create missing parent directories and the requested directory, then return its absolute path. An existing directory also counts as success." }
+    若 名 == “列目录” { 返回 "List the sorted names of the immediate directory entries. The result excludes the current and parent directory markers." }
+    若 名 == “读取” { 返回 "Read a UTF-8 text file, removing an initial byte order mark. An unreadable file or invalid UTF-8 aborts execution." }
+    若 名 == “试读” { 返回 "Read a UTF-8 file and strip an initial byte order mark. Return a failure receipt if the file cannot be read or decoded." }
+    若 名 == “试读原文” { 返回 "Read a UTF-8 text file while retaining an initial byte order mark. Reading or decoding errors yield a failure receipt." }
+    若 名 == “试读字节” { 返回 "Read file bytes into uppercase hexadecimal text. The native reader accepts up to 32 MiB of file data." }
+    若 名 == “写入” { 返回 "Save UTF-8 text, replacing an existing file at the destination. A failed write aborts execution." }
+    若 名 == “试建” { 返回 "Create a new UTF-8 text file. If the destination already exists, leave it unchanged and return a failure receipt." }
+    若 名 == “试建字节” { 返回 "Create a new file from hexadecimal byte pairs. An existing destination yields a failure receipt and remains unchanged. Invalid hex aborts execution." }
+    若 名 == “写字节” { 返回 "Write hexadecimal byte pairs to a new file. Invalid hexadecimal data or failure to create the file aborts execution." }
+    若 名 == “试存” { 返回 "Save UTF-8 text to a new or existing file and report success or failure in a receipt." }
+    若 名 == “比较保存” { 返回 "Save new text only if the file still matches the expected SHA-256 digest of its raw bytes. An empty digest requests creation only. The lock coordinates writers following the same protocol." }
+    若 名 == “改名” { 返回 "Rename or move a file or directory to an unused destination path. A conflicting name yields a failure receipt." }
+    若 名 == “删除文件” { 返回 "Delete the named file. A missing file or a failed deletion yields a failure receipt." }
+    # 文件流
+    若 名 == “读流” { 返回 "A binary input stream for reading a file in chunks. Bind it in a 使用 block to close it on scope exit." }
+    若 名 == “写流” { 返回 "A binary output stream for a new file. Call 完成写入 to commit the bytes before leaving the 使用 block, or discard them with 放弃写入." }
+    若 名 == “读二进制” { 返回 "Read the entire file as a byte string without decoding it as text. The native reader accepts up to 64 MiB." }
+    若 名 == “新建二进制” { 返回 "Create a new file from a byte string without text or hexadecimal conversion. An existing destination causes failure." }
+    若 名 == “打开读流” { 返回 "Open a file as a binary input stream positioned at its first byte. The receipt contains the stream on success." }
+    若 名 == “新建写流” { 返回 "Open a binary output stream for an unused destination. Writes remain pending until 完成写入 succeeds." }
+    若 名 == “流大小” { 返回 "Return the total size of an open input stream in bytes, independent of its current position." }
+    若 名 == “定位读流” { 返回 "Seek to an absolute zero-based byte offset in the input stream. The end position is valid, but an offset beyond it causes failure." }
+    若 名 == “读块” { 返回 "Read up to the requested byte count from an input stream, from 1 byte through 16 MiB per call. A successful empty byte string signals end of file." }
+    若 名 == “读定长” { 返回 "Read exactly the requested number of bytes from standard input as UTF-8 text, from 0 through 16 MiB. Early end of input or an incomplete character yields a failure receipt." }
+    若 名 == “写块” { 返回 "Write a byte string to the pending output stream and return the number of bytes written. An incomplete write prevents a later commit." }
+    若 名 == “关闭读流” { 返回 "Close an input stream and release its resources. A 使用 block handles this automatically." }
+    若 名 == “完成写入” { 返回 "Commit the pending output as a new file and finish the stream. If the destination already exists, the commit fails without replacing it." }
+    若 名 == “放弃写入” { 返回 "Close the output stream and discard uncommitted bytes. Leaving its 使用 block without a successful commit also discards pending output." }
+    # 数据库
+    若 名 == “数据库” { 返回 "A handle to an open SQLite connection. Use 使用 to scope its lifetime and 事务 to group related writes." }
+    若 名 == “打开库” { 返回 "Open a SQLite database for reading and writing, creating the file if necessary. The connection enables foreign keys and sets a busy timeout of 3 seconds." }
+    若 名 == “关库” { 返回 "Close a manually managed database connection. A busy connection can return a failure receipt, so finish any open cursors first." }
+    若 名 == “绑定SQL” { 返回 "Wrap a scalar or optional scalar for a SQL placeholder. An absent value binds as SQL NULL, distinct from empty text or an empty byte string." }
+    若 名 == “SQL值” { 返回 "A bound SQL parameter. Use 绑定SQL to put values of different scalar types in the same parameter list." }
+    若 名 == “执行SQL” { 返回 "Run one parameterized SQL statement that returns no columns. Return SQLite's change count on success." }
+    若 名 == “查询SQL” { 返回 "Run one query and collect its rows as dictionaries keyed by unique column names. Values are text, SQL NULL becomes empty text and BLOB columns require a typed query." }
+    若 名 == “查询为” { 返回 "Collect query results as records of the specified type. Column names and count must match the fields even for an empty result, but column order may differ. Use optional fields for SQL NULL." }
+    若 名 == “查询流” { 返回 "Open a read-only query as a typed cursor inside 使用. Fetch one record at a time with 下一行 instead of building a list of all rows." }
+    若 名 == “游标” { 返回 "A scoped cursor over typed query results. The enclosing 使用 block releases it even if iteration stops early." }
+    若 名 == “下一行” { 返回 "Advance a cursor and return an optional record. End of results gives a successful receipt with an absent value, while a read or conversion error gives a failure receipt." }
+    若 名 == “事务” { 返回 "Run a managed transaction on an open connection. Only a normal exit at the end of the block attempts to commit. An early return, a jump out of the block or a failed SQL operation on that connection causes a rollback." }
+    若 名 == “开始事务” { 返回 "Begin a manual transaction on an open database connection. The same connection cannot already be in a transaction." }
+    若 名 == “提交事务” { 返回 "Commit a manual transaction. Check the receipt and handle any necessary rollback if the commit fails." }
+    若 名 == “回滚事务” { 返回 "Roll back a manual transaction, discarding its uncommitted changes." }
+    # 并行与任务
+    若 名 == “并行度” { 返回 "Return the suggested worker count. On Windows it ranges from 1 to 8 and QIMO_JOBS can lower it. WASI and standalone Linux and macOS terminal programs report 1." }
+    若 名 == “并行映射” { 返回 "Apply a pure function to each item and return the results in input order. The runtime may process the list sequentially." }
+    若 名 == “并行试映射” { 返回 "Map a pure function that returns a receipt over a list. Return the ordered values on success or report the first failure in input order." }
+    若 名 == “并行归并” { 返回 "Map a pure function over the list, then fold the mapped values in input order starting from the initial accumulator. An empty list returns the initial value." }
+    若 名 == “并行执行” { 返回 "Run a named operation for each item with a concurrency limit of 1 to 8. Results follow input order, but external effects may occur in any order." }
+    若 名 == “并行试执行” { 返回 "Run a named operation that returns a receipt for each item, with a concurrency limit of 1 to 8. The first failure in input order reports its one-based item number and reason. Completed effects are not rolled back." }
+    若 名 == “任务组” { 返回 "Scope a group of child tasks. Normal exit collects outstanding children in spawn order and propagates the first unhandled error, including an uncollected failure receipt." }
+    若 名 == “任务” { 返回 "A task handle created by 发起 within a task group. Check completion with 就绪 or retrieve the result with 等待." }
+    若 名 == “发起” { 返回 "Spawn a call in the current task group and bind its handle. The child sees a snapshot of argument values at spawn time." }
+    若 名 == “等待” { 返回 "Wait for a task and return its result. Repeated waits use the cached result. A child abort propagates to the caller." }
+    若 名 == “就绪” { 返回 "Check whether a task has finished without waiting for it. A task whose result was already collected is also ready." }
+    若 名 == “限时等待” { 返回 "Wait for a task result with a timeout of 0 to 60,000 milliseconds. A timeout returns a failure receipt and allows another wait. A task returning a receipt passes it through directly, while a successful task with no return value yields 真." }
+    若 名 == “先完成” { 返回 "Wait for either of two tasks to finish and return its zero-based index without collecting its result. Pass 0 milliseconds to poll. A timeout returns a failure receipt." }
+    若 名 == “取消” { 返回 "Request cooperative cancellation of a task group. Children check for cancellation at safe points and during interruptible waits, so a blocking host call can delay group exit." }
+    # 通道
+    若 名 == “通道” { 返回 "Create a FIFO channel with room for 1 to 65,536 messages of a transferable type. Omitting the type creates a text channel. Use 使用 for automatic cleanup." }
+    若 名 == “通道发送” { 返回 "Send a snapshot of a value, waiting up to 5 seconds on Windows if the channel is full. A timeout or a closed channel aborts the call. Use 限时发送 for a failure receipt." }
+    若 名 == “通道接收” { 返回 "Receive the oldest queued value, waiting up to 5 seconds on Windows if the queue is empty. After closure, queued values remain readable. A timeout or a closed and empty channel aborts the call." }
+    若 名 == “限时发送” { 返回 "Send a snapshot with a timeout of 0 to 60,000 milliseconds. Pass 0 for a single immediate attempt. Timeout or closure returns a failure receipt." }
+    若 名 == “限时接收” { 返回 "Receive one value with a timeout of 0 to 60,000 milliseconds. Pass 0 to poll. A timeout or a closed and empty channel returns a failure receipt." }
+    若 名 == “关闭通道” { 返回 "Close a channel and wake waiting senders and receivers. New sends are rejected, but receivers can drain the queue." }
+    若 名 == “择发” { 返回 "Send one snapshot to exactly one writable channel among 2 to 32 distinct channels of the same type. Return its zero-based index. Use a timeout of 0 to 60,000 milliseconds, with 0 for a single attempt." }
+    若 名 == “择收” { 返回 "Receive one message from 2 to 32 distinct channels of the same type. Pass 0 milliseconds to poll once and read the source index and value from 到件. A timeout or a set of closed and empty channels returns a failure receipt." }
+    若 名 == “到件” { 返回 "The record returned by a successful 择收. 序号 is the zero-based position of the source channel among the arguments and 内容 is the received value." }
+    # 网络
+    若 名 == “连接” { 返回 "A TCP connection handle obtained by connecting to a host or accepting a client. Exchange UTF-8 lines or raw byte strings over it." }
+    若 名 == “连接到” { 返回 "Open a TCP connection to a host and port using IPv4 or IPv6. The optional timeout is 1 to 120,000 milliseconds and defaults to 10,000." }
+    若 名 == “本机监听” { 返回 "Start a TCP listener on the IPv4 loopback address. Pass port 0 to let the system choose a free port." }
+    若 名 == “监听器” { 返回 "A local TCP listener handle. Use 监听端口 to inspect the bound port and 接受连接 to wait for clients." }
+    若 名 == “监听端口” { 返回 "Return the TCP port actually bound to a listener, including the system-selected port when 本机监听 received 0." }
+    若 名 == “接受连接” { 返回 "Wait for a client and return a new TCP connection. The optional timeout defaults to 10,000 milliseconds." }
+    若 名 == “发送字节” { 返回 "Send the entire byte string and return the number of bytes sent. A failure can follow a partial write, so close the connection before retrying the exchange." }
+    若 名 == “接收块” { 返回 "Read up to the requested number of bytes, from 1 byte to 16 MiB. A short read is valid and an empty byte string means the peer ended the stream." }
+    若 名 == “接收定长” { 返回 "Read exactly the requested number of bytes, from 1 byte to 16 MiB. A timeout or end of stream before the count is reached returns a failure receipt." }
+    若 名 == “发送行” { 返回 "Send a single UTF-8 line of up to 1 MiB and append LF. The input must contain neither CR nor LF. The default timeout is 10 seconds." }
+    若 名 == “接收行” { 返回 "Read a UTF-8 line of up to 1 MiB and strip its LF or CRLF ending. An incomplete line at end of stream is an error. The default timeout is 10 seconds." }
+    若 名 == “断开” { 返回 "Close a manually managed TCP connection. A connection opened in 使用 is closed automatically when the block exits." }
+    若 名 == “停止监听” { 返回 "Stop accepting new connections by closing a manually managed listener. Connections already accepted have their own handles." }
+    若 名 == “网址编码” { 返回 "Percent-encode the UTF-8 bytes of one URL path segment or query component. ASCII letters, digits and the characters -._~ are preserved." }
+    若 名 == “网址解码” { 返回 "Decode a percent-encoded URL component as UTF-8. A plus sign stays literal and malformed escapes return a failure receipt." }
+    若 名 == “网页请求” { 返回 "Send an HTTP or HTTPS request with optional headers, body bytes, total timeout and response size limit. The defaults are 15 seconds and 8 MiB. Redirects are never followed and a seventh argument enables the public host allowlist." }
+    若 名 == “网页响应” { 返回 "An HTTP response with a numeric status, a dictionary of lowercase header names mapping to lists of values, and a byte string body. Inspect the status even on success because 3xx, 4xx and 5xx responses are returned too." }
+    若 名 == “网页读取” { 返回 "Fetch an HTTP or HTTPS URL with GET and return up to 8 MiB of UTF-8 text. Only 2xx responses succeed and a leading UTF-8 BOM is removed." }
+    若 名 == “公网读取” { 返回 "Fetch UTF-8 text over HTTPS on port 443 from a host that exactly matches the allowlist. The connection is restricted to a validated public IPv4 address and uses neither redirects nor proxies." }
+    若 名 == “严格下载” { 返回 "Download up to 8 MiB of UTF-8 text with GET, accepting only HTTP 200 and preserving a leading BOM. Redirects are disabled and selected transient errors can trigger up to two retries." }
+    若 名 == “网页提交” { 返回 "POST a text body to a URL using the supplied media type. Return up to 8 MiB of UTF-8 response text on a 2xx status. Redirects are not followed." }
+    若 名 == “网页来信” { 返回 "A received HTTP request with method, raw target, escaped path, decoded query parameters, headers and body bytes. Repeated query parameters and headers retain multiple values." }
+    若 名 == “接收请求” { 返回 "Read one HTTP/1.0 or HTTP/1.1 request with a fixed-length body on a local connection. The timeout defaults to 10 seconds and the body limit to 8 MiB. Chunked requests are rejected." }
+    若 名 == “回复请求” { 返回 "Send a final HTTP response with a status from 200 to 599 and return the number of body bytes sent. For a HEAD request, send headers only and return 0. Status codes 204, 205 and 304 require an empty body." }
+    # 窗口与控件
+    若 名 == “原生窗口” { 返回 "Open a native Windows window and run its event loop until it closes. The handler receives an event source and event name, starting with 窗口 and 打开. Only one window can be active at a time." }
+    若 名 == “可调窗口” { 返回 "Enable resizing and set the minimum width and height. The width must be at least 240 and the height at least 160, with neither exceeding 16,384." }
+    若 名 == “开窗” { 返回 "Open a list-based task panel with a title and prompt. The handler receives an action, the selected index and the input text, then returns a 面板 describing the next view." }
+    若 名 == “控件” { 返回 "Describe a native control by kind, name, text, position and size. Each control needs a nonempty name unique within its window." }
+    若 名 == “面板” { 返回 "Describe the status text, row titles, tags and actions displayed by 开窗. Supply one tag per title and at most ten actions." }
+    若 名 == “取窗” { 返回 "Read a text value stored under a key in the current window. A missing key returns empty text." }
+    若 名 == “记窗” { 返回 "Store or replace a text value under a key for the lifetime of the current window. Use 取窗 to retrieve it in later event handlers." }
+    若 名 == “取控件” { 返回 "Read a named control's value as text. Lists and drop-downs return the selected item or empty text, and checkboxes return 真 or 假." }
+    若 名 == “设控件” { 返回 "Set a named control's value from text. Use newline-separated items for lists and drop-downs, 真 to check a checkbox, and a number from 0 to 100 for a progress bar." }
+    若 名 == “启用控件” { 返回 "Enable a named control with 真 or disable it with 假. A disabled control remains visible unless separately hidden." }
+    若 名 == “显示控件” { 返回 "Show a named control with 真 or hide it with 假 without removing it from the window." }
+    若 名 == “移动控件” { 返回 "Move and resize a named control using four integers for x, y, width and height, in that order. Each value must be between 0 and 65,536." }
+    若 名 == “控件样式” { 返回 "Apply a named style such as 主按钮, 警告 or 标题 to a control. Styling takes effect when the 青黛 theme is active." }
+    若 名 == “设标题” { 返回 "Replace the title of the current window." }
+    若 名 == “窗口主题” { 返回 "Choose the 系统 or 青黛 theme before opening a window. Windows high contrast settings take precedence over custom colors." }
+    若 名 == “窗口尺寸” { 返回 "Return the current client area's width and height in that order, in the same layout units used for controls." }
+    若 名 == “窗口计时” { 返回 "Set a repeating window timer with an interval of 10 to 3,600,000 milliseconds. The handler receives a 计时 event. Pass 0 to stop the timer." }
+    若 名 == “聚焦” { 返回 "Request keyboard focus for a named control. The control must be visible and the window in the foreground." }
+    若 名 == “拦截关闭” { 返回 "Pass 真 to route a user close request to the handler as 请求关闭. Call 关闭窗口 to approve the close or pass 假 to restore normal closing." }
+    若 名 == “关闭窗口” { 返回 "Post a request to close the current window from an event handler. This bypasses any pending close interception." }
+    若 名 == “快捷键” { 返回 "Enable or disable the window's built-in keyboard shortcuts. When enabled, shortcuts such as Ctrl+S and F5 reach the handler under 快捷键." }
+    若 名 == “选文件” { 返回 "Show a file picker with a title and filename filter. The second argument chooses Save with 真 or Open with 假. Canceling returns a successful receipt with an empty path." }
+    若 名 == “询问” { 返回 "Show a yes or no dialog using the first argument as its title and the second as its message. Return 真 only for Yes." }
+    若 名 == “可展示” { 返回 "Check whether text is free of embedded NUL characters. This does not check font support or whether every character is printable." }
+    # 编辑器与词法
+    若 名 == “光标” { 返回 "Return the line and column at the start of the selection in a named text control. Both are one-based and columns count Unicode code points." }
+    若 名 == “光标词” { 返回 "Return the selected text or, if the selection is empty, the identifier around the caret. Return empty text when no word can be read." }
+    若 名 == “命中词” { 返回 "Return the zero-based indices of all tokens that exactly match dictionary keys, in token order." }
+    若 名 == “定位字节” { 返回 "Resolve relocation markers in hexadecimal code using a target address list and the segment origin. Return hex text with the relative offsets encoded as four little-endian bytes." }
+    若 名 == “定位编号” { 返回 "Extract relocation IDs written as an @ sign followed by seven decimal digits. Preserve encounter order and repeated IDs." }
+    若 名 == “定位行” { 返回 "Select a whole line in the named editor and scroll it into view. Lines start at 1 and an out-of-range line returns 假." }
+    若 名 == “定位行列” { 返回 "Move the caret to a one-based line and column in a named editor and report whether positioning succeeded. Columns count Unicode code points." }
+    若 名 == “定位集合” { 返回 "Collect relocation IDs at or above the given minimum from a list of segments. Scan for @ followed by seven decimal digits and keep each ID only at its first occurrence." }
+    若 名 == “标记行号” { 返回 "Update a line-number gutter with up to 128 one-based breakpoint lines and the current paused line. Use 0 for the paused line to clear that marker." }
+    若 名 == “查找下一处” { 返回 "Find and select the next exact text match starting at the end of the current selection. The search wraps around once and returns 假 if no match is selected." }
+    若 名 == “核括号” { 返回 "Check nesting of parentheses, brackets and braces across a token list. Return an empty list on success or the zero-based token index and a reason code on failure. Code 1 means depth over 192, 2 a mismatched closer and 3 a missing closer." }
+    若 名 == “闭合位” { 返回 "Return the zero-based index of the matching closing delimiter or -1 if none is found. Only delimiters of the same kind affect the search, so use 核括号 to check mixed nesting." }
+    若 名 == “帧槽数” { 返回 "Compute the number of frame slots required by an encoded instruction stream and its parameter count. Include local slots and temporary bindings used by pattern matching." }
+    若 名 == “源码行” { 返回 "Tokenize one source line and return three lists containing normalized tokens, column labels and original token spellings. The last entry of the third list holds the trailing comment or empty text." }
+    若 名 == “编辑替换” { 返回 "Replace the entire contents of a named code editor and restore the previous selection range where possible. Return whether the resulting text matches the replacement after line ending normalization." }
+    若 名 == “滚至末行” { 返回 "Scroll a multiline text control, code editor or log view to the bottom." }
+    若 名 == “词元行” { 返回 "Tokenize one source line and return parallel lists of normalized tokens and location strings. The second argument supplies the location prefix. The token list ends with a line terminator and three 末尾 markers." }
+    若 名 == “词元页” { 返回 "Tokenize a complete source file with an ID from 0 to 32,767 and return a recoverable receipt. Each line contributes a trailing semicolon token, including blank lines." }
+    若 名 == “核词页” { 返回 "Tokenize a source file and return its token page. On lexical errors, report up to 24 diagnostics in source order, at most one per line, and abort. Use 词元页 for a recoverable failure." }
+    若 名 == “词序” { 返回 "Find the first exact match for a word in text separated by ASCII spaces. Return its zero-based position or -1 if absent." }
+    若 名 == “词页” { 返回 "A token page pairs 词 entries with packed source positions in 址. The low 24 bits hold the column, the next 24 the line and the remaining high bits the file ID. Lines and Unicode code point columns start at 1." }
+    若 名 == “词页摘要” { 返回 "Compute a SHA-256 digest of a token range given its zero-based start and count. For each token, hash its UTF-8 length in bytes as a four-byte integer, its packed position as an eight-byte integer and its UTF-8 text. Both integers are little-endian." }
+    返回 “”
+}
+
+函数 命令英文（名：文本，随行：布尔） → 文本 {
+    若 随行 {
+        若 名 == “自检” { 返回 "Check the compiler and isolated runner with the built-in contract example." }
+        若 名 == “运行” { 返回 "Run a terminal program under WASI without mounting a host directory." }
+        若 名 == “测试” { 返回 "Run tests under WASI. Use 沙箱 to supply copies of input files." }
+        若 名 == “构建” { 返回 "Build a WASI module for a .wasm path. Other output paths select the native terminal compiler." }
+        若 名 == “格式” { 返回 "Print formatted source or check formatting. This command leaves the file intact." }
+        若 名 == “原编” { 返回 "Build a standalone terminal program. On a supported Linux or macOS host the default target matches the host." }
+        若 名 == “沙箱” { 返回 "Run with bounded in-memory files. The parent process writes the requested results to new host paths." }
+        若 名 == “密钥” { 返回 "Read a passphrase from standard input and create an encrypted private key file and a shareable public key." }
+        若 名 == “签库” { 返回 "Sign the registry index with an encrypted key. Supply its passphrase on standard input." }
+        若 名 == “帮助” { 返回 "List the portable commands or show arguments for one command. Use --en for English descriptions." }
+    }
+    若 名 == “自检” { 返回 "Check the toolchain with working programs and an intentional contract failure." }
+    若 名 == “新建” { 返回 "Create a project in a new directory. Choose 规则 for a policy with an earlier version, independent expectations and sample records." }
+    若 名 == “运行” { 返回 "Build and run the entry point. Use a single hyphen for source on standard input." }
+    若 名 == “检查” { 返回 "Check the source without running the project. Add --en --json for machine-readable English diagnostics." }
+    若 名 == “测试” { 返回 "Run test blocks, exhaustive checks and property tests." }
+    若 名 == “构建” { 返回 "Build a Windows x64 executable at a new path. Use --测试 for the test entry point." }
+    若 名 == “格式” { 返回 "Print formatted source. The --检查 option checks formatting only. With --写回 the tool checks the file before updating it." }
+    若 名 == “说明” { 返回 "Look up a diagnostic, language feature, built-in or command. Use --词目 to select a language entry or 帮助 for the command." }
+    若 名 == “目标” { 返回 "Check capabilities and possible targets separately for the main program and tests. Review any migration advice." }
+    若 名 == “原编” { 返回 "Build a standalone terminal program for Linux x64, Linux ARM64 or macOS ARM64." }
+    若 名 == “网编” { 返回 "Build a WASI Preview 1 terminal module." }
+    若 名 == “中间码” { 返回 "Export functions, basic blocks, control flow and SSA values without executing the project." }
+    若 名 == “沙箱” { 返回 "Run in AppContainer with copies of the named inputs. Specify an output name and a new destination to take a file back." }
+    若 名 == “清理沙箱” { 返回 "Preview Windows sandbox registrations for this account. Confirm one ticket to remove its inactive configuration." }
+    若 名 == “调试” { 返回 "Debug from the command line. The default session runs in isolation." }
+    若 名 == “重放” { 返回 "Call a pure function with the supplied JSON arguments." }
+    若 名 == “体检” { 返回 "Show which conditions the compiler can prove and which still need runtime checks." }
+    若 名 == “权限” { 返回 "List capabilities reachable from the entry point and tests." }
+    若 名 == “严查” { 返回 "Check that reachable capabilities stay within the declared limits." }
+    若 名 == “资源检查” { 返回 "Check whether the program manages resources as required." }
+    若 名 == “巡检” { 返回 "Combine static checks with optional expectations, a baseline and an explicit test run." }
+    若 名 == “覆盖” { 返回 "Run the tests and measure coverage. Optionally enforce a minimum or full decision table coverage and write LCOV." }
+    若 名 == “竞争检查” { 返回 "Check observed file accesses for conflicts using the ordering of task and channel events." }
+    若 名 == “剖析” { 返回 "Measure calls, time, direct allocations and live data after collection. Optionally export a trace and metrics." }
+    若 名 == “连编” { 返回 "Keep a compiler process open for check and build requests. Its cache lives in memory." }
+    若 名 == “调试协议” { 返回 "Start a Debug Adapter Protocol session. The default debuggee runs in AppContainer." }
+    若 名 == “语言服务” { 返回 "Serve the Language Server Protocol on standard input and output." }
+    若 名 == “判表” { 返回 "List decision tables, parameters and possible results as JSON without executing the project." }
+    若 名 == “试判” { 返回 "Evaluate one decision and show the result, reason and source location." }
+    若 名 == “反推” { 返回 "List all input regions that produce the requested result." }
+    若 名 == “求变” { 返回 "Find changes that would reach a target result while keeping the named columns fixed." }
+    若 名 == “趋势” { 返回 "Inspect direction, maximum change and samples at the boundaries." }
+    若 名 == “对照” { 返回 "Compare results and reasons across input regions of two table versions." }
+    若 名 == “影响” { 返回 "List affected records by ID for the supplied CSV file." }
+    若 名 == “变更” { 返回 "Report changed regions and affected records. Constrain permitted changes with --限改 or export reproducible samples with --样本." }
+    若 名 == “守约” { 返回 "Check the explicit expectations in a .qmc file." }
+    若 名 == “严守” { 返回 "Also require the expectations to cover the complete input domain of every rule." }
+    若 名 == “生成测试” { 返回 "Generate source tests from table boundaries for review and inclusion in the project." }
+    若 名 == “布局” { 返回 "Inspect how the compiler dispatches decision table inputs." }
+    若 名 == “助写” { 返回 "Prepare a prompt locally from a requirements file. The command does not contact a model." }
+    若 名 == “审稿” { 返回 "Review declarations and check full coverage against separately written expectations." }
+    若 名 == “流程” { 返回 "Show valid states, actions and transitions." }
+    若 名 == “路径” { 返回 "Find a shortest path to a target state." }
+    若 名 == “回放” { 返回 "Check a sequence of workflow actions one transition at a time." }
+    若 名 == “批量判定” { 返回 "Evaluate many decisions through standard input and output." }
+    若 名 == “导出C” { 返回 "Generate a C header for a decision table." }
+    若 名 == “刻印” { 返回 "Compile one supported table to an EXE, DLL or standalone Wasm artifact. Optionally enforce full expectations first." }
+    若 名 == “契单” { 返回 "Show the public interface and a project summary." }
+    若 名 == “接口快照” { 返回 "Save public declarations. With --行为 include table behavior and optionally run terminal or file samples twice in isolation." }
+    若 名 == “兼容” { 返回 "Check declarations against a snapshot. With --行为 compare results and reasons across table domains and verify any recorded samples." }
+    若 名 == “验收” { 返回 "Run tests before building an executable and its acceptance record." }
+    若 名 == “核单” { 返回 "Check an executable against its acceptance record and optionally rebuild it from source." }
+    若 名 == “打包” { 返回 "Bundle the accepted program, its record and project attachments in a ZIP archive." }
+    若 名 == “核卷” { 返回 "Check files and acceptance records inside a ZIP archive." }
+    若 名 == “审阅” { 返回 "Inspect the executable format, imports and build metadata without starting the program." }
+    若 名 == “密钥” { 返回 "Create a key pair. The current Windows account protects the private key file. Share only the public key." }
+    若 名 == “签单” { 返回 "Sign an existing acceptance record with the specified private key." }
+    若 名 == “验签” { 返回 "Verify the signature with a public key you already trust." }
+    若 名 == “制包” { 返回 "Build a single-file library package." }
+    若 名 == “装包” { 返回 "Install a single-file library into a project." }
+    若 名 == “列包” { 返回 "List packages in the project." }
+    若 名 == “锁定” { 返回 "Write a lock file for the dependencies you have reviewed." }
+    若 名 == “核包” { 返回 "Compare local dependencies with the lock file." }
+    若 名 == “入库” { 返回 "Register a version from one source file or a package directory in a local registry." }
+    若 名 == “弃用” { 返回 "Mark a version as deprecated. Exact installation and restoration remain available." }
+    若 名 == “撤回” { 返回 "Withdraw a registered version from future resolution." }
+    若 名 == “验库” { 返回 "Resolve dependencies and run the bundled tests of each available version in isolation." }
+    若 名 == “签库” { 返回 "Sign a registry index with a revision, validity period and optional handover to the next public key." }
+    若 名 == “逛包” { 返回 "Search a local or HTTPS registry. For HTTPS, supply a trusted public key and, for older formats, a pinned index digest." }
+    若 名 == “取包” { 返回 "Resolve version ranges and install the locked dependencies into a new package directory." }
+    若 名 == “加包” { 返回 "Add direct dependencies and check version compatibility." }
+    若 名 == “升包” { 返回 "Change direct dependency constraints and resolve the dependency graph again." }
+    若 名 == “删包” { 返回 "Remove direct dependencies and any transitive dependencies they no longer need. This works offline." }
+    若 名 == “复装” { 返回 "Restore dependencies from an existing lock file." }
+    若 名 == “自举” { 返回 "Rebuild the toolchain from trusted kernel source and compare two successive generations." }
+    若 名 == “铸端” { 返回 "Build a standalone terminal compiler or its source bundle from trusted kernel source." }
+    若 名 == “研习台” { 返回 "Build an offline browser lab or its WebAssembly compiler from trusted inputs." }
+    若 名 == “铸网” { 返回 "Rebuild the WebAssembly runtime from trusted source." }
+    若 名 == “版本” { 返回 "Show the version. Equivalent to --version." }
+    若 名 == “帮助” { 返回 "Get usage for a command or list the command catalog. Add --随行 for the portable catalog. Use --en for English descriptions." }
+    返回 “”
+}
+
+函数 命令组英文（类：文本） → 文本 {
+    若 类 == “入门和日常开发” { 返回 "Everyday commands" }
+    若 类 == “测试、调试和分析” { 返回 "Tests and diagnostics" }
+    若 类 == “查规则和改动” { 返回 "Decisions and changes" }
+    若 类 == “流程和互通” { 返回 "Workflows and integration" }
+    若 类 == “验收与交付” { 返回 "Verification and delivery" }
+    若 类 == “包与签名仓库” { 返回 "Packages and signed registries" }
+    若 类 == “工具链” { 返回 "Toolchain" }
+    返回 类
+}

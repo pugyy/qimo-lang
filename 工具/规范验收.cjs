@@ -51,8 +51,86 @@ function rejected(text,from,to,code,line) {
     invoke('运行',file,[],{code,line})
 }
 
+// 命令名和示例始终是契墨源码。--en 只切换说明、分组和诊断，不能改变参数与权限。
+function bilingual() {
+    const readJSON=(...args)=>JSON.parse(invoke(args[0],args[1],args.slice(2).concat('--json')))
+    const version=JSON.parse(invoke('版本','--json'))
+    const embedded=version.schema==='qimo/portable/1'
+    assert.ok(embedded||version.schema==='qimo/version/1')
+    const base=readJSON('说明','目录')
+    const en=readJSON('说明','目录','--en')
+    const terms=readJSON('说明','内置','--en')
+    const ref=sample('docs/reference.en.md')
+    assert.equal(en.schema,'qimo/reference/1')
+    assert.equal(en.items.length,391)
+    assert.equal(new Set(en.items.map(t=>t.name)).size,en.items.length)
+    assert.equal(base.items.length,en.items.length)
+    assert.deepEqual(terms,en.items.map(t=>t.summary))
+    for(const [i,item] of en.items.entries()) {
+        const orig=base.items[i]
+        assert.deepEqual({...item,summary:orig.summary},orig)
+        const [usage,note,...more]=item.summary.split('   ')
+        assert.ok(usage && !more.length && /^[A-Z].*\.$/.test(note),item.name)
+        assert.notEqual(item.summary,orig.summary)
+        const escaped=note.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+        assert.ok(ref.includes('| `'+item.name+'` | `'+usage+'` | '+escaped+' |'),item.name)
+    }
+    for(const key of ['分摊','字节摘要','失败还原','事务','测试','分支','布尔']) {
+        const term=en.items.find(t=>t.name===key)
+        assert.equal(readJSON('说明',key,'--en'),term.summary,key)
+    }
+    assert.match(invoke('--en','说明',['分摊']),/weight/i)
+    for (const name of ['说明','版本','则','因','未满','需要','在','限时']) {
+        assert.equal(readJSON('说明',name,'--词目','--en'),en.items.find(t=>t.name===name).summary)
+        if(name==='说明'||name==='版本') {
+            assert.deepEqual(readJSON('说明',name),readJSON('帮助',name))
+            assert.deepEqual(readJSON('说明',name,'--en'),readJSON('帮助',name,'--en'))
+        }
+    }
+    // 程序实参中的帮助、语言和 JSON 标记必须原样送给程序。
+    const echo=path.join(tmp,'原样.qm')
+    fs.writeFileSync(echo,'输出（拼接（参数（），“/”））\n')
+    assert.equal(invoke('运行',echo,['--','--help','--en','--json']),'--help/--en/--json\n')
+    const source=sample('docs/commands.en.md')
+    const menu=readJSON('帮助','--en'),cn=readJSON('说明','命令')
+    assert.equal(menu.length,embedded?48:80)
+    assert.equal(cn.length,menu.length)
+    assert.deepEqual(menu,readJSON('说明','命令','--en'))
+    assert.deepEqual(menu,readJSON('--en','--help'))
+    assert.deepEqual(readJSON('说明','包','--en'),menu.filter(t=>t.category==='Packages and signed registries'))
+    assert.equal(new Set(menu.map(t=>t.category)).size,7)
+    for(const [i,item] of menu.entries()) {
+        const orig=cn[i]
+        assert.deepEqual({...item,category:orig.category,description:orig.description},orig)
+        assert.match(item.description,/^[A-Z].*\.$/)
+        assert.ok(source.includes('## '+item.category+'\n'))
+        assert.ok(source.includes(item.description),item.name)
+    }
+    const imprint=menu.find(item=>item.name==='刻印')
+    assert.deepEqual(readJSON('帮助','刻印','--en'),imprint)
+    assert.deepEqual(readJSON('说明','刻印','--en'),imprint)
+    assert.deepEqual(readJSON('刻印','--help','--en'),imprint)
+    assert.deepEqual(readJSON('--en','帮助','测试'),menu.find(item=>item.name==='测试'))
+    assert.match(invoke('帮助','变更',['--en']),/--限改/)
+    if(!embedded) {
+        const travel=readJSON('帮助','--随行','--en')
+        assert.equal(travel.length,48)
+        assert.ok(travel.every(t=>source.includes(t.description)))
+        assert.deepEqual(readJSON('帮助','构建','--随行','--en'),travel.find(t=>t.name==='构建'))
+    }
+    for(const args of [['说明','分摊','--en','--en'],['--en','帮助','刻印','--en'],
+                       ['帮助','--en','--json','--json'],['帮助','未知入口','--en'],
+                       ['说明','--词目'],['说明','版本','--词目','--词目'],['说明','E301','--词目']]) {
+        const r=spawnSync(tool,args,{cwd:root,windowsHide:true,encoding:'utf8',timeout:30000})
+        if(r.error)throw r.error
+        assert.ok(r.status>0 && (r.stderr+r.stdout).includes('E001'),args.join(' '))
+    }
+    console.log('通过  英文词目',en.items.length,'命令',menu.length,'分组、签名、权限、别名和拒绝例')
+}
+
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qimo-doc-'))
 try {
+    bilingual()
     const zh=blocks('README.md','text')
     const en=blocks('README.en.md','qm')
     const guide=blocks('docs/guide.en.md','qm')

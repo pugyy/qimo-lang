@@ -99,7 +99,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "description": "诊断先给出英文建议，再显示原文。"
+          "description": "诊断先给出英文建议，再显示原文。内置补全、悬停与签名帮助也使用英文解释。"
         }
       }
     },
